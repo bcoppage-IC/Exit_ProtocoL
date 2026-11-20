@@ -43,6 +43,59 @@ const CLUES=[
   {id:"L",kind:"ERROR",where:"Sign-in screen",found:"The title ends in a capital L. Systems don't make typos by accident.",hint:"Something on the very first screen was spelled wrong."},
   {id:"id",kind:"WATCHER",where:"Your badge",found:"Your intern ID says ATTEMPT 02. You have been here before.",hint:"Your badge flickered. Did you read it closely?"},
   {id:"loop",kind:"LOOP",where:"SOP trial",found:"One SOP step told you to repeat forever. You left it out.",hint:"One step in the procedure didn't belong."}];
+/* Level 3, Presentation Day: connect every team's machine, pull up the signed deck, hold the room.
+   The audience attention meter is the trial timer; mistakes drain it faster. Attention left = score. */
+const MIR_TEAMS=[
+  {id:"kestrel",n:"Team Kestrel",port:"HDMI",me:true},
+  {id:"wren",n:"Team Wren",port:"USB-C"},
+  {id:"finch",n:"Team Finch",port:"AirLink"},
+  {id:"heron",n:"Team Heron",port:"VGA"}];
+const MIR_CABLES=["HDMI","USB-C","AirLink","VGA"];
+const MIR_FILES=[
+  {n:"MEDLINE_deck_v1_draft.pptx"},
+  {n:"MEDLINE_deck_v2_client_comments.pptx"},
+  {n:"MEDLINE_deck_v3_CLIENT_SIGNED.pptx",ok:1},
+  {n:"MEDLINE_budget_v3.xlsx"},
+  {n:"team_retro_cat_video.mp4"},
+  {n:"DO_NOT_OPEN.exe"}];
+const MIR_QA=[
+  {q:"The client asks: \u201cSo what is the difference between an Incident and a Problem?\u201d In the dry run that answer was muddy. What do you do?",
+   a:["Read the definition off the tablet, word for word.",
+      "Give a one-line plain-English answer, then a real example from the Medline data.",
+      "Say you will follow up by email and move on."],ok:1,
+   why:"Plain language plus a real example is what landed with Medline."},
+  {q:"A teammate freezes mid-answer and the room goes quiet. What is your move?",
+   a:["Step in with one sentence that hands them an easy next line.",
+      "Wait it out. They will find their place.",
+      "Take over the rest of the answer yourself."],ok:0,
+   why:"A quiet hand-off keeps them in the presentation and keeps the room with you."},
+  {q:"Medline leans in: \u201cYour timeline slipped twice already. Why should we trust the new date?\u201d",
+   a:["Repeat the new date, louder, and move on.",
+      "Own the slips in one sentence, then show the two guardrails that hold the date.",
+      "Blame the vendor and promise to escalate."],ok:1,
+   why:"Owning the miss and showing the guardrails is what rebuilt trust in the dry run."}];
+const MIR_DANCE_CAP=45;   // the dance crew can only hold so much attention
+const MIR_ARROWS=["left","up","right","down"];
+const MIR_ARROW_GLYPH={left:"←",up:"↑",right:"→",down:"↓"};
+const MIR_TRAVEL=10;       // ticks a note spends sliding toward the hit frame (2 s)
+/* The choreography the bot dancers perform when you are not on their crew: random every presentation. */
+function mirSeq(){const out=[];while(out.length<64){const d=MIR_ARROWS[Math.floor(Math.random()*MIR_ARROWS.length)];
+  const n=out.length;if(n>1&&out[n-1]===d&&out[n-2]===d)continue;out.push(d)}
+  return out}
+const MIR_MOVES=["does the spreadsheet shuffle","hits the debugger dab","moonwalks past the projector","does the merge-conflict wiggle","spins like a loading icon"];
+const MIR_WHY=["a wifi hiccup","a frozen screen","a cat on the keyboard","a VPN drop","a headset firmware update","an untimely system update"];
+const MIR_LOBBY_TICKS=120;   // 30 seconds to get everyone into the call, then the doors close
+const MIR_SIG_ZONE=14;       // width of the green band on the signal sweep
+/* When you draw the dance crew, the setup crew works through this schedule on its own (in ticks). */
+const MIR_BOT_SETUP=[[16,"connected every machine"],[40,"locked the house sound"],[64,"cleared the mic check"],[88,"pulled up the signed deck"],[112,"survived the Q&A"],[136,"wrapped up"]];
+/* phase: 0 = the connect-the-team lobby, 2 = the crew reveal, 1 = showtime (you play your own crew's game). */
+const freshMirror=()=>({phase:0,pen:0,links:{},rack:[],rackBag:null,rackNext:0,fileTried:[],fileOrder:null,fileShuffleAt:0,deck:false,qaIdx:0,qaRight:0,qaDeadline:0,msg:"",out:false,fail:false,
+  login:null,lobbyT:0,roles:null,readyT:0,baseBoost:0,danceBoost:0,combo:0,seq:mirSeq(),beat:-1,t:0,cam:0,camMsg:"",stumble:0,
+  notes:[],nextNote:0,lastN:[],avatarMove:"",bsetup:0,
+  sound:45,soundOk:false,hold:0,spikeAt:0,micRound:0,micIdx:0,micOk:false,micSeq:null,micHideAt:0});
+
+/* Trials past this level are still being built; their Next card stays locked. */
+const BUILT_LEVELS=3;
 /* Anomalies: the 3 CLUES above are the only ones that count. Ghosts give hints only. */
 const anomaliesFound=()=>CLUES.filter(c=>S.found[c.id]).length;
 const STEPS=["Sign in","Menu","Wardrobe","Work style","Arrival","Briefing","Open Floor","Trial","Glitch Report","Stats Update"];
@@ -58,6 +111,29 @@ const FAC=[
   ["All-hands meeting in the Conference Room. Each player may accuse one teammate.","Then open the 30-second gift window. Glitches lock in when it closes."],
   ["Win = 4 points, Loss = 2, glitched = 1. Bonuses: correct accusation +1, Skim, Cash Out. Players place points before the next trial is revealed. Hearts refill by 1."]];
 const MEMOS=[["From: Management","Performance reviews are mandatory. Exit is not guaranteed."],["From: IT","We are aware of a typo on the sign-in screen. It is not a typo."],["From: Facilities","The Kitchen coffee machine has been restocked. Again. And again. And again."]];
+/* Host script lines for the in-level steps, per current level. Steps 0 to 4 stay as listed in FAC. */
+function facLines(step){
+  if(step<=4)return FAC[step];
+  const r=R(),an=AN[r.attr];
+  if(step===5)return[`Reveal: ${r.name} tests ${an}. Every player pays ${r.cost} ${an} after the trial.`];
+  if(step===6)return FAC[6];
+  if(step===7)return r.trialKind==="sop"?FAC[7]
+    :r.trialKind==="mirror"?["Presentation Day: teams connect their machines, find the signed deck and hold the room. Attention left when the deck wraps up is the score (0 to 7)."]
+    :["This trial is a stand-in run by the System while its mini-game is being built. Read the result, then call the all-hands."];
+  if(step===8)return FAC[8];
+  return FAC[9];
+}
+/* Briefing content per level (step 5). The trial attribute and cost come from the rules. */
+const BRIEFINGS={
+  1:{title:"Boot Up: Team Week",
+     memo:"Your first client, a national medical supply company, has sent a Request for Proposal. Before Sprint 1 starts on Sep 8, your team must show it has the grit to see a task through: write a Standard Operating Procedure everyone can follow.",
+     phase:"Weeks 1\u20132: Team Week, teams formed, Medline RFP, SOP challenge",shops:"LW2A Know Your Lens · LW2B Team Agreement"},
+  2:{title:"Sprint 1: Against the Timer",
+     memo:"Sprint 1 is on. The backlog is in Plaky, the first Medline meeting is booked, and there is more work than time. Back-plan the sprint and hold your priorities when the clock starts.",
+     phase:"Weeks 3\u20135: Sprint 1, backlog in Plaky, back-planning, first client meeting",shops:"Prioritization workshop · Status updates"},
+  3:{title:"The Mirror: Presentation Day",
+     memo:"Today your team gives its initial client presentation to Medline. Grab every teammate's signal in the green before the doors close, then the deal splits the team at random: the setup crew patches the rack off a moving cable belt, holds the sound steady while the crowd spikes it, taps back three rounds of mic orders from memory and grabs the signed deck out of a reshuffling drive, while the dance crew keeps the room alive on the rhythm lane. You play whichever crew you draw. Then the Q&A gauntlet comes rapid-fire, and every question is on a clock.",
+     phase:"Weeks 5\u20136: The Mirror, initial client presentation, feedback and Q&A",shops:"Verbal Presence · Professional Presence"}};
 
 /* ---------- state ---------- */
 const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:"",found:{},
@@ -66,6 +142,7 @@ const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:"",found:{},
   room:"studio",arrived:false,arr:"elev",arrLine:0,doorsDone:false,pos:{x:100,y:710},visited:{elevator:true},panel:false,wroom:"elevator",nearGhost:0,
   of:{msg:""},mmHidden:false,prog:{level:0,done:0},/* badge: highest level reached, levels completed */
   sop:{pile:[],inTime:true},/* pile: display order only. The board itself is in Game (G.sopBoard). */
+  mirror:freshMirror(),
   pay:null,acc:{target:"",result:null},gw:{received:[],sent:[]},   /* countdowns: Game deadlines */
   });
 let S=fresh();
@@ -95,6 +172,12 @@ function savedName(em){const k=nameKey(em);if(NAMES[k])return NAMES[k];try{retur
 function saveName(em,name){const k=nameKey(em);if(!k||!name)return;NAMES[k]=name;try{const all=JSON.parse(localStorage.getItem("ep.names")||"{}");all[k]=name;localStorage.setItem("ep.names",JSON.stringify(all))}catch(e){}}
 function signOut(){saveName(S.email,S.name);endSession();S=fresh();render()}
 function startLevel(){if(!G.round){if(G.timer)G.closeTimer();else G.startNextRound()}S.prog.level=Math.max(S.prog.level,G.level);go(5)}
+const nextLevel=()=>EP.Round.LEVELS[R().n]||null;
+const canStartNext=()=>{const nx=nextLevel();return roundDone()&&!!nx&&nx.n<=BUILT_LEVELS};
+/* Per-round screen state resets when a new level starts (the rules keep the history). */
+function resetRoundScreen(){S.sop={pile:[],inTime:true};S.pay=null;S.acc={target:"",result:null};S.gw={received:[],sent:[]};S.of={msg:""};S.panel=false;S.mirror=freshMirror()}
+/* The previous level is done: start the next one at its briefing. */
+function startNextLevel(){if(!canStartNext())return;resetRoundScreen();G.startNextRound();S.prog.level=Math.max(S.prog.level,G.level);go(5)}
 const R=()=>G&&G.round?G.round:new EP.Round(1);
 
 /* ---------- helpers ---------- */
@@ -115,17 +198,18 @@ const flag=s=>`<span class="flag ${s==="At risk"?"risk":s}">${s}</span>`;
 const HEART=on=>`<svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 20.5 3.2 12A5.3 5.3 0 0 1 12 4.6 5.3 5.3 0 0 1 20.8 12Z" fill="${on?"#e0394d":"#3a1520"}" stroke="#0b0e13" stroke-width="2.4" stroke-linejoin="round"/>${on?'<path d="M7 8.5a2.5 2.5 0 0 1 3-1.5" stroke="#ffb3bd" stroke-width="1.8" fill="none" stroke-linecap="round"/>':""}</svg>`;
 /* Timers live in Game (Part 13): each timed step has a deadline. The countdown reads it.
    One page clock asks Game to close any timer that ran out (G.tick), then follows on screen. */
-function drawTimer(){const e=$("#tmr");if(!e)return;const s=G?G.secondsLeft():null;e.textContent=fmt(s==null?0:s);e.classList.toggle("low",s!=null&&s<=10)}
+function drawTimer(){const e=$("#tmr");if(!e)return;const s=G?G.secondsLeft():null;e.hidden=s==null;e.textContent=fmt(s==null?0:s);e.classList.toggle("low",s!=null&&s<=10)}
 function afterClose(closed){
   for(const n of closed){
     if(n==="intermission"){S.prog.level=Math.max(S.prog.level,G.level);if(S.step===4){go(5);continue}}
     else if(n==="openFloor"){if(S.step===6){go(7);continue}}
     else if(n==="sop"){S.sop.inTime=false;sopScored()}
+    else if(n==="mirror"){S.mirror.out=true}   /* time up: the room walks out, the last score stands */
     else if(n==="glitchReport"){S.acc.target="";S.acc.result=null}   /* time up: Skip */
     else if(n==="statsUpdate")S.prog.done=Math.max(S.prog.done,G.level);
   }
   render()}
-setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer()},250);
+setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();mirrorTick()},250);
 
 /* ---------- navigation ---------- */
 function canBack(){if(S.step===0)return false;if(S.maxStep>=5&&S.step<=4)return false;return true}
@@ -140,7 +224,7 @@ function fwd(){
     case 6:return{label:"Ready for trial ▶",ok:true,cls:"red"};
     case 7:return{label:"All-hands ▶",ok:sopDone(),cls:"red"};
     case 8:return{label:"Stats Update ▶",ok:gwClosed(),cls:"red"};
-    case 9:return{label:roundDone()?`Level ${R().n+1} locked`:"Lock in points",ok:!roundDone()&&placeLeft()===0,cls:roundDone()?"soft":"green"};
+    case 9:{const nx=nextLevel();return roundDone()?(canStartNext()?{label:`Start Level ${nx.n} \u25b6`,ok:true,cls:"red"}:{label:`Level ${R().n+1} locked`,ok:false,cls:"soft"}):{label:"Lock in points",ok:placeLeft()===0,cls:"green"}}
   }
 }
 function goForward(){
@@ -154,7 +238,7 @@ function goForward(){
     case 5:if(G.step==="briefing")G.advance();go(6);return;   /* Briefing > Open Floor (Game resumes Attendance) */
     case 6:applyOpenFloorEnd();go(7);return;
     case 7:payCost();go(8);return;
-    case 9:lockPoints();return;
+    case 9:roundDone()?startNextLevel():lockPoints();return;
     default:go(S.step+1);
   }
 }
@@ -163,7 +247,7 @@ function updateNav(){
   b.hidden=S.step===0;b.disabled=!canBack();
   b.textContent=S.step===1?"◀ Sign out":"◀ Back";
   n.textContent=f.label;n.disabled=!f.ok;n.className="btn "+f.cls;
-  $("#navMid").textContent=f.ok||S.step===9?STEPS[S.step]:({2:"Type a name to continue",3:"Pick a style and place all 15 points",7:"Submit your SOP first",8:"Finish the accusation and gift window"}[S.step]||STEPS[S.step]);
+  $("#navMid").textContent=f.ok||S.step===9?STEPS[S.step]:({2:"Type a name to continue",3:"Pick a style and place all 15 points",7:"Finish the trial first",8:"Finish the accusation and gift window"}[S.step]||STEPS[S.step]);
 }
 
 /* ---------- chrome ---------- */
@@ -180,7 +264,7 @@ function chrome(){
   $("#stage").classList.toggle("boxed",S.step>=3);
   $("#steps").hidden=S.step<=1||(S.step===4&&!S.arrived);
   $("#steps").innerHTML=STEPS.map((t,i)=>`<li class="${i===S.step?"on":i<S.step?"done":""}">${t}</li>`).join("");
-  $("#fac").innerHTML=`<span class="label">Host script · ${STEPS[S.step]}</span><ul>${FAC[S.step].map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`;
+  $("#fac").innerHTML=`<span class="label">Host script · ${STEPS[S.step]}</span><ul>${facLines(S.step).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`;
   const bl=S.step===8?(!accDone()?"Glitch Report":!gwClosed()?"Gift Window":null):S.step===9?(roundDone()?null:"Stats Update"):BANNER[S.step];
   const cin=S.step===4&&!S.arrived;
   const showB=!cin&&!!bl&&!(S.step===4&&S.maxStep>=5)&&!(S.step===7&&sopDone())&&!(S.step===6&&!floorOpen());
@@ -246,7 +330,7 @@ V[1]=()=>`<div class="client">
       <button class="small" data-menu="badge" aria-pressed="${S.menu==="badge"}">${IC.badge}My badge</button>
       <button class="small" disabled aria-label="Settings, coming soon">${IC.wrench}<span>Settings <span class="soon">Coming soon</span></span></button>
     </div>
-    <span class="ver">v0.6 · cycle_60 · build 060-02</span>
+    <span class="ver">v1.1 · cycle_60 · build 060-10</span>
   </div>
   <div class="screen">${screenContent()}</div></div>`;
 
@@ -291,21 +375,266 @@ const shownScore=x=>Math.min(EP.Trial.MAX_BASE,Math.max(0,Math.round(x)));
 function gradChecks(){const c=ME.gradChecks(),GT=EP.Player.GRAD_TOTAL,GM=EP.Player.GRAD_MIN;
   return `<div class="check"><span class="${c.totalOk?"y":"x"}">${c.totalOk?"✓":"✗"}</span><span>Total points ${c.total} (need ${GT}+)</span></div><div class="check"><span class="${c.lowestOk?"y":"x"}">${c.lowestOk?"✓":"✗"}</span><span>Lowest attribute ${c.lowest} (need ${GM}+)</span></div><div class="check"><span class="${c.glitchesOk?"y":"x"}">${c.glitchesOk?"✓":"✗"}</span><span>Glitches ${c.glitches} (stuck at ${EP.Player.STUCK_AT})</span></div>`}
 
-V[5]=()=>`<div><span class="chip r">System Briefing · Level 1</span><h2 style="margin-top:8px">Boot Up: Team Week</h2></div>
-<div class="memo"><span class="label">Interoffice memo</span><p><b>To:</b> ${esc(S.name)}, Team Kestrel</p><p>Your first client, a national medical supply company, has sent a Request for Proposal. Before Sprint 1 starts on Sep 8, your team must show it has the grit to see a task through: write a Standard Operating Procedure everyone can follow.</p></div>
+V[5]=()=>{const b=BRIEFINGS[R().n]||{title:R().name,memo:`Level ${R().n}: ${R().trialName}.`,phase:"To be scheduled",shops:"To be announced"};
+return `<div><span class="chip r">System Briefing · Level ${R().n}</span><h2 style="margin-top:8px">${b.title}</h2></div>
+<div class="memo"><span class="label">Interoffice memo</span><p><b>To:</b> ${esc(S.name)}, Team Kestrel</p><p>${b.memo}</p></div>
 <div class="cols"><div class="panel"><span class="label">This trial tests</span><h3>${AN[R().attr]}</h3></div><div class="panel"><span class="label">Cost for every player</span><h3>${R().cost} points</h3></div><div class="panel"><span class="label">Your ${AN[R().attr]}</span><h3>${ME.attrs[R().attr]}${isBonus(R().attr)?' <span class="tag b">bonus</span>':""}</h3><span class="hint">${ME.coversFromPoints(R().attr,R().cost)?"You can cover this.":"You'll need hearts to cover this."}</span></div></div>
-<div class="cols"><div class="panel"><span class="label">Real phase</span><span>Weeks 1–2: Team Week, teams formed, Medline RFP, SOP challenge</span></div><div class="panel"><span class="label">Workshops</span><span>LW2A Know Your Lens · LW2B Team Agreement</span></div></div>`;
+<div class="cols"><div class="panel"><span class="label">Real phase</span><span>${b.phase}</span></div><div class="panel"><span class="label">Workshops</span><span>${b.shops}</span></div></div>`};
 
 V[6]=()=>`<div class="row" style="justify-content:space-between"><div><span class="chip b">Open Floor</span><h2 style="margin-top:8px">Walk the office</h2></div><span class="hint">${!floorOpen()?"Open Floor is over. Press Ready for trial to continue.":"Kitchen = gift a teammate · Breakout Room = sabotage (Contrarians) · High Tea = network with a guest · Ghosts = whispers"}</span></div>
 ${worldHTML("floor")}`;
 
-V[7]=()=>{const s=S.sop,built=G.sopBoard(MYTEAM),res=(G.round.sopResults||{})[MYTEAM.id]||{right:0,endlessOut:false},rank=G.round.trial.ranking||[];const hit=G.round.drainOn(ME);return `<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">Write the coffee SOP</h2></div>
+function sopView(){const s=S.sop,built=G.sopBoard(MYTEAM),res=(G.round.sopResults||{})[MYTEAM.id]||{right:0,endlessOut:false},rank=G.round.trial.ranking||[];const hit=G.round.drainOn(ME);return `<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">Write the coffee SOP</h2></div>
 ${hit?`<div class="toast"><b>&gt; ALERT:</b> someone on your team sabotaged you. ${AN[R().attr]} −${hit}. Remember this at the all-hands.</div>`:""}
 <p class="hint">Tap the steps in order. Leave out anything that doesn't belong. Tap a placed step to send it back. Score: 1 point per step in the right place, +1 for leaving out the step that doesn't belong (0 to 7). The top half of teams win.</p>
 <div class="sop"><div><span class="label">Available steps</span><div class="pile">${sopPile().map((t,i)=>`<button class="scard" data-pile="${i}" ${sopDone()?"disabled":""}><span class="num">·</span><span>${esc(t)}</span></button>`).join("")||'<span class="hint">All steps placed.</span>'}</div></div>
 <div><span class="label">Team SOP</span><div class="built">${built.map((t,i)=>`<button class="scard ${sopDone()?(SOP[i]===t?"right":"wrong"):""}" data-built="${i}" ${sopDone()?"disabled":""}><span class="num">${i+1}.</span><span>${esc(t)}</span></button>`).join("")||'<span class="hint">Nothing yet.</span>'}</div></div></div>
 ${sopDone()?`<div class="result"><b style="color:${MYTEAM.won?"var(--ok)":"var(--bad)"}">Team ${MYTEAM.won?"WIN":"LOSS"}. Score ${shownScore(rank.find(x=>x.team===MYTEAM).score)} of ${EP.Trial.SopTrial.MAX_SCORE}.</b><span class="hint">${res.right} of 6 steps in place${!built.length?", no steps placed":res.endlessOut?", extra step left out":", extra step included"}${s.inTime?"":", time ran out"}. Your team's ${AN[R().attr]} can move the score a little.</span><span class="hint">Ranking: ${rank.map(x=>`${x.place}. ${esc(x.team.name)} (${shownScore(x.score)})`).join(" · ")}. Top ${EP.Trial.winners(rank.length)} of ${rank.length} teams win.</span><span class="hint">Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.</span></div>`
 :`<div class="row"><button class="btn green" id="check" ${built.length?"":"disabled"}>Submit SOP</button><button class="btn soft" id="reset">Start over</button></div>`}`};
+
+/* The Trial screen depends on the level's trial kind. Level 1: SOP board (above).
+   Level 3: Presentation Day. Levels with no mini-game yet: a stand-in run by the System. */
+V[7]=()=>R().trialKind==="sop"?sopView():R().trialKind==="mirror"?mirrorView():autoView();
+
+function trialResult(extra=""){const rank=G.round.trial.ranking||[];const mine=rank.find(x=>x.team===MYTEAM);
+  return `<div class="result"><b style="color:${MYTEAM.won?"var(--ok)":"var(--bad)"}">Team ${MYTEAM.won?"WIN":"LOSS"}. Score ${shownScore(mine.score)} of ${EP.Trial.MAX_BASE}.</b>${extra}
+  <span class="hint">Ranking: ${rank.map(x=>`${x.place}. ${esc(x.team.name)} (${shownScore(x.score)})`).join(" · ")}. Top ${EP.Trial.winners(rank.length)} of ${rank.length} teams win.</span>
+  <span class="hint">Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.</span></div>`}
+
+/* Stand-in trial for levels whose mini-game is not built yet. */
+function autoView(){const hit=G.round.drainOn(ME);
+  return `<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().trialName)}</h2></div>
+${hit?`<div class="toast"><b>&gt; ALERT:</b> someone on your team sabotaged you. ${AN[R().attr]} −${hit}. Remember this at the all-hands.</div>`:""}
+<p class="hint">This trial's mini-game is still being built by the team. For now the System runs it: your team's ${AN[R().attr]} nudges the outcome, and the top half of teams win.</p>
+${sopDone()?trialResult():`<div class="row"><button class="btn green" id="runTrial">Run the trial</button></div>`}`}
+
+/* Audience attention: the trial timer counts down from 100%; mistakes drain it faster.
+   baseBoost resets the meter to full when showtime starts; danceBoost is the dance crew holding the room. */
+const mirAtt=()=>{const s=G?G.secondsLeft():null;const base=s==null?0:s/EP.Game.STEP_SECONDS.mirrorTrial*100;const m=S.mirror;return Math.max(0,Math.round(Math.min(100,base+m.baseBoost+m.danceBoost-m.pen)))};
+/* The deal: everyone who made the call is shuffled, then dealt into two crews.
+   Even split, the extra person lands on setup when odd. You play whichever crew you draw, never both. */
+function mirRoles(){const m=S.mirror;
+  if(m.roles)return m.roles;
+  const inCall=m.login?m.login.filter(x=>x.in).map(x=>x.name):MYTEAM.members.map(p=>p.name);
+  const pool=shuffle(MYTEAM.members.filter(p=>inCall.includes(p.name)));
+  const setupN=Math.ceil(pool.length/2);
+  m.roles={crew:pool.slice(0,setupN),hype:pool.slice(setupN)};
+  return m.roles}
+const meOnSetup=()=>mirRoles().crew.includes(ME);
+/* The lobby: a signal-grab timing game, one sweeper per teammate. Built lazily. */
+function mirLogin(){const m=S.mirror;if(m.login)return m.login;
+  m.login=MYTEAM.members.map(p=>({name:p.name,me:p===ME,in:false,
+    pos:Math.floor(Math.random()*100),dir:Math.random()<.5?-1:1,speed:7+Math.floor(Math.random()*4),
+    zone:10+Math.floor(Math.random()*(100-MIR_SIG_ZONE-20)),miss:0}));
+  return m.login}
+function pushMirrorScore(){if(!G||!G.round||R().trialKind!=="mirror"||sopDone()||S.mirror.phase!==1)return;G.setMirrorScore(MYTEAM,mirAtt())}
+function endMirror(out){if(sopDone())return;pushMirrorScore();S.mirror.out=!!out;G.closeTimer();render()}
+function afterMirrorAction(){pushMirrorScore();if(S.mirror.phase===1&&mirAtt()<=0)endMirror(true);else render()}
+/* Signal grab: tap a teammate when the sweep crosses their green band. A miss wobbles the line and speeds it up. */
+function grabSignal(i){const m=S.mirror,L=mirLogin()[i];
+  if(m.phase!==0||L.in)return;
+  if(L.pos>=L.zone&&L.pos<=L.zone+MIR_SIG_ZONE){L.in=true;m.msg=L.name+" is in the call.";
+    if(m.login.every(x=>x.in)){m.phase=2;m.readyT=0;
+      const r=mirRoles();m.msg="Everyone is in. "+r.crew.length+" on setup, "+r.hype.length+" on dance. Showtime."}}
+  else{L.miss++;L.speed=Math.min(16,L.speed+2);m.msg=L.name+" lost the signal ("+MIR_WHY[Math.floor(Math.random()*MIR_WHY.length)]+"). The sweep comes back faster."}
+  render()}
+/* The doors close: teammates still outside miss the presentation. If that includes you, the trial fails on the spot. */
+function closeLobby(){const m=S.mirror;if(m.phase!==0)return;
+  if(!mirLogin().find(x=>x.me).in){m.fail=true;m.msg="The doors closed with you still outside. The client presented to an empty chair.";endMirror(true);return}
+  m.phase=2;m.readyT=0;
+  const lost=mirLogin().filter(x=>!x.in).map(x=>x.name),r=mirRoles();
+  m.msg=(lost.length?"Doors closed. "+lost.join(", ")+" never made it in. ":"Everyone made it. ")+r.crew.length+" on setup, "+r.hype.length+" on dance.";
+  render()}
+/* The dance game: notes slide left down the lane. Hit the matching arrow as one crosses the frame. */
+function spawnNote(m){let d;do{d=MIR_ARROWS[Math.floor(Math.random()*MIR_ARROWS.length)]}while(m.lastN.length>1&&m.lastN[m.lastN.length-1]===d&&m.lastN[m.lastN.length-2]===d);
+  m.lastN.push(d);if(m.lastN.length>2)m.lastN.shift();
+  m.notes.push({d,t0:m.t,j:null,jT:0})}
+const noteGap=m=>m.notes.length>40?4:m.notes.length>20?5:6;   // the tempo ramps up the longer you dance
+function notesHTML(m){return `<span class="hitframe"><b class="perfect"></b></span>`+m.notes.map(n=>{if(n.j&&m.t-n.jT>2)return "";
+  const prog=(m.t-n.t0)/MIR_TRAVEL;
+  return `<span class="note ${n.j?"j"+n.j:""}" style="left:${Math.max(-6,(1-prog)*100)}%">${MIR_ARROW_GLYPH[n.d]}</span>`}).join("")}
+function danceHit(dir){const m=S.mirror;
+  if(S.step!==7||!G||!G.round||R().trialKind!=="mirror"||sopDone()||m.phase!==1||meOnSetup())return;
+  let best=null,bd=99;
+  for(const n of m.notes){if(n.j||n.d!==dir)continue;const d=Math.abs(m.t-(n.t0+MIR_TRAVEL));if(d<bd){bd=d;best=n}}
+  if(best&&bd<=2){const perfect=bd<=1;best.j=perfect?"perfect":"good";best.jT=m.t;
+    m.danceBoost=Math.min(MIR_DANCE_CAP,m.danceBoost+(perfect?3:2));m.combo++;m.avatarMove=dir;
+    m.camMsg=(perfect?"PERFECT. the crowd is with you":"good. "+MIR_MOVES[m.cam++%MIR_MOVES.length])}
+  else{m.combo=0;m.stumble=3;m.pen+=1;m.camMsg="off beat. the crowd winces (attention −1)"}
+  afterMirrorAction()}
+addEventListener("keydown",e=>{if(e.ctrlKey||e.shiftKey||e.altKey||e.metaKey)return;
+  const d={ArrowLeft:"left",ArrowUp:"up",ArrowRight:"right",ArrowDown:"down"}[e.key];
+  if(d&&S.step===7&&G&&G.round&&R().trialKind==="mirror"&&!sopDone()&&S.mirror.phase===1&&!meOnSetup()){e.preventDefault();danceHit(d)}});
+/* When you dance, the setup crew works the deck on its own schedule, with the odd hiccup. */
+function botSetupTick(m){const i=m.bsetup;if(i>=MIR_BOT_SETUP.length||m.t<MIR_BOT_SETUP[i][0])return;
+  m.bsetup++;
+  if(Math.random()<.3&&i<MIR_BOT_SETUP.length-1){m.pen+=3;m.camMsg="setup crew: "+MIR_BOT_SETUP[i][1]+", after a hiccup (attention −3)"}
+  else m.camMsg="setup crew: "+MIR_BOT_SETUP[i][1];
+  if(i===MIR_BOT_SETUP.length-1)endMirror(false);else render()}
+/* The patch bay: cables ride a conveyor toward the plug frame. Click the machine that takes the cable inside the frame. */
+const MIR_PLUG_TRAVEL=11;   // ticks a cable rides before it reaches the plug frame
+function rackBag(m){if(m.rackBag&&m.rackBag.length)return m.rackBag;
+  const need=MIR_TEAMS.filter(t=>!m.links[t.id]).map(t=>t.port);
+  m.rackBag=shuffle(need.concat(need));   // doubles keep the belt moving while you hunt
+  return m.rackBag}
+const rackNeeds=t=>MIR_TEAMS.some(x=>!S.mirror.links[x.id]&&x.port===t);
+function spawnCable(m){let type=null,bag=rackBag(m);
+  while(bag.length){const c=bag.pop();if(rackNeeds(c)){type=c;break}}
+  if(type)m.rack.push({type,t0:m.t,j:null,jT:0});else m.rackBag=null}
+const rackGap=m=>Object.keys(m.links).length>2?4:Object.keys(m.links).length>0?5:6;   // the belt speeds up as you connect machines
+function rackHTML(m){return `<span class="hitframe plug"><b></b></span>`+m.rack.map(c=>{if(c.j&&m.t-c.jT>2)return "";
+  const prog=(m.t-c.t0)/MIR_PLUG_TRAVEL;
+  return `<span class="note cablebit ${c.j?"j"+c.j:""}" style="left:${Math.max(-14,(1-prog)*100)}%">${c.type}</span>`}).join("")}
+function plugCable(id){const m=S.mirror;
+  if(S.step!==7||!G||!G.round||R().trialKind!=="mirror"||sopDone()||m.phase!==1||!meOnSetup())return;
+  const t=MIR_TEAMS.find(x=>x.id===id);
+  if(!t||m.links[id])return;
+  let best=null,bd=99;
+  for(const c of m.rack){if(c.j||c.type!==t.port)continue;const d=Math.abs(m.t-(c.t0+MIR_PLUG_TRAVEL));if(d<bd){bd=d;best=c}}
+  if(best&&bd<=2){best.j="plug";best.jT=m.t;m.links[id]=t.port;
+    const left=MIR_TEAMS.filter(x=>!m.links[x.id]).length;
+    m.msg=t.n+" is on the projector. "+(left?left+" to go.":"Every machine is live. Sound check next.")}
+  else{m.pen+=3;m.msg="Spark. "+t.n+" takes "+t.port+" and there is no "+t.port+" cable in the frame (attention \u22123)."}
+  afterMirrorAction()}
+/* Mic memory: three rounds, longer every round, flashed then hidden. */
+const mirMicSeq=len=>Array.from({length:len},()=>1+Math.floor(Math.random()*4));
+/* Page clock: the lobby sweep, the reveal, then showtime on whichever side you drew. */
+function mirrorTick(){if(S.step!==7||!G||!G.round||R().trialKind!=="mirror"||sopDone())return;
+  const m=S.mirror;
+  if(m.phase===0){m.lobbyT++;
+    if(m.lobbyT>=MIR_LOBBY_TICKS){closeLobby();return}
+    mirLogin().forEach((L,i)=>{if(L.in)return;L.pos+=L.dir*L.speed;
+      if(L.pos>=100){L.pos=100;L.dir=-1}else if(L.pos<=0){L.pos=0;L.dir=1}
+      const f=$("#sig"+i+" i");if(f){f.style.left=L.pos+"%";f.classList.toggle("hot",L.pos>=L.zone&&L.pos<=L.zone+MIR_SIG_ZONE)}});
+    const cd=$("#lobbyCd");if(cd)cd.textContent=Math.ceil((MIR_LOBBY_TICKS-m.lobbyT)/4)+"s";
+    return}
+  if(m.phase===2){m.readyT++;   // one breath to read the deal, then showtime
+    if(m.readyT>=4){m.phase=1;const s=G.secondsLeft();m.baseBoost=100-(s==null?0:s/EP.Game.STEP_SECONDS.mirrorTrial*100);render()}
+    return}
+  m.t++;
+  const hype=mirRoles().hype;
+  if(meOnSetup()){
+    const advanced=m.t%6===0;
+    if(advanced){m.beat=(m.beat+1)%m.seq.length;
+      const mv=$("#mvNow");if(mv)mv.textContent=MIR_ARROW_GLYPH[m.seq[m.beat]];
+      const nx=$("#mvNext");if(nx)nx.textContent=[1,2].map(k=>MIR_ARROW_GLYPH[m.seq[(m.beat+k)%m.seq.length]]).join(" ");
+      $$(".dancer").forEach(x=>{x.className="dancer";void x.offsetWidth;x.classList.add("mv-"+m.seq[m.beat])})}
+    const dt=Math.max(6,12-2*hype.length);   // the dance crew holds the floor on its own
+    if(m.t%dt===0&&hype.length&&m.danceBoost<MIR_DANCE_CAP){m.danceBoost++;m.camMsg=hype[m.cam%hype.length].name+" "+MIR_MOVES[m.cam%MIR_MOVES.length];m.cam++}
+    const rackDone=MIR_TEAMS.every(t2=>m.links[t2.id]);
+    if(!rackDone){   // the belt keeps feeding cables until every machine is live
+      if(m.t>=m.rackNext){spawnCable(m);m.rackNext=m.t+rackGap(m)}
+      for(const c of m.rack){if(!c.j&&m.t-(c.t0+MIR_PLUG_TRAVEL)>2){c.j="past";c.jT=m.t;
+        if(rackNeeds(c.type)){rackBag(m).push(c.type);m.msg="the "+c.type+" cable slid past the frame. back on the belt."}}}
+      const rl=$("#rackLane");if(rl)rl.innerHTML=rackHTML(m)}
+    if(!m.soundOk&&rackDone){   // the house level keeps sliding back to 45, and the crowd spikes it
+      if(!m.spikeAt)m.spikeAt=m.t+12+Math.floor(Math.random()*6);
+      if(m.t>=m.spikeAt){m.sound=Math.min(110,m.sound+8+Math.floor(Math.random()*10));
+        m.spikeAt=m.t+12+Math.floor(Math.random()*9);m.msg="The crowd whoops and the level jumps. Pull it back.";render()}
+      m.sound=Math.max(0,Math.min(110,m.sound+(m.sound>45?-2:m.sound<45?2:0)+Math.round(Math.random()*3.4-1.7)));
+      if(m.sound>=100){m.sound=45;m.hold=0;m.pen+=4;m.msg="FEEDBACK. The front row covers its ears. Back to 45 (attention −4).";render()}
+      else{if(m.sound>=70&&m.sound<=85){m.hold++;
+          if(m.hold>=12){m.soundOk=true;m.micSeq=mirMicSeq(3);m.micHideAt=m.t+9;m.msg="Steady. Sound locked at "+m.sound+". Mic check, round 1 of 3.";render()}}
+        else m.hold=0;
+        const f=$("#soundFill");if(f){f.style.width=Math.min(100,m.sound)+"%";f.classList.toggle("zone",m.sound>=70&&m.sound<=85)}
+        const v=$("#soundVal");if(v)v.textContent=m.sound;
+        const h=$("#holdN");if(h)h.textContent="holding "+(m.hold/4).toFixed(1)+"s of 3.0s"}}
+    if(m.soundOk&&!m.micOk&&m.micSeq){const d2=$("#micSeqDisp");if(d2)d2.textContent=m.t<m.micHideAt?m.micSeq.join(" · "):"? ".repeat(m.micSeq.length).trim()+" (from memory)"}
+    if(m.micOk&&!m.deck){   // the shared drive reshuffles itself every couple of seconds
+      if(m.fileOrder===null){m.fileOrder=shuffle(MIR_FILES.map((f,i2)=>i2));m.fileShuffleAt=m.t+8}
+      if(m.t>=m.fileShuffleAt){m.fileOrder=shuffle(MIR_FILES.map((f,i2)=>i2));m.fileShuffleAt=m.t+8;
+        m.fileOrder.forEach((fi,pos)=>{const fb=$("#fileBtn"+fi);if(fb)fb.style.order=pos})}}
+    if(m.deck&&m.qaIdx<MIR_QA.length){   // rapid-fire Q&A: answer before the bar empties
+      if(!m.qaDeadline)m.qaDeadline=m.t+29;
+      const leftT=Math.max(0,m.qaDeadline-m.t),qb=$("#qaCd i");
+      if(qb){qb.style.width=Math.round(leftT/29*100)+"%";qb.classList.toggle("low",leftT<=8)}
+      if(leftT<=0){m.pen+=5;m.qaIdx++;m.qaDeadline=m.qaIdx<MIR_QA.length?m.t+29:0;
+        m.msg="You hesitate and the room cools (attention −5).";render()}}
+  }else{
+    botSetupTick(m);
+    if(sopDone())return;   // the setup crew just wrapped the trial
+    if(m.t>=m.nextNote){spawnNote(m);m.nextNote=m.t+noteGap(m)}
+    for(const n of m.notes){if(!n.j&&m.t-(n.t0+MIR_TRAVEL)>2){n.j="miss";n.jT=m.t;m.combo=0;m.stumble=3;m.pen+=2;m.camMsg="a missed note. the crowd dips (attention −2)"}}
+    const lane=$("#lane");if(lane)lane.innerHTML=notesHTML(m);
+    const ds=$$(".dancer");
+    if(m.stumble>0){m.stumble--;ds.forEach(x=>{x.className="dancer stumble"})}
+    else if(m.avatarMove)ds.forEach(x=>{x.className="dancer mv-"+m.avatarMove});
+  }
+  const a=mirAtt();pushMirrorScore();
+  const bar=$("#attnBar i");if(bar){bar.style.width=a+"%";bar.classList.toggle("low",a<=25)}
+  const t=$("#attnPct");if(t)t.textContent=a+"%";
+  const cam=$("#danceCam");if(cam)cam.textContent="> "+(m.camMsg||"waiting for the first move");
+  const cb=$("#comboN");if(cb)cb.textContent="combo ×"+m.combo;
+  if(a<=0)endMirror(true)}
+
+/* Level 3, The Mirror: get the team connected, read the deal, then play your own crew's game. */
+function mirrorView(){const m=S.mirror,hit=G.round.drainOn(ME),a=mirAtt();
+  const res=(G.round.mirrorResults||{})[MYTEAM.id];
+  const head=`<div class="preshead"><span class="chip r">The Trial · ${AN[R().attr]}</span><div class="presday">PRESENTATION DAY</div><span class="label">Level 3 · The Mirror · initial client presentation</span></div>
+${hit?`<div class="toast"><b>&gt; ALERT:</b> someone on your team sabotaged you. ${AN[R().attr]} −${hit}. Remember this at the all-hands.</div>`:""}`;
+  const attnBar=`<div class="attn"><span class="label">Audience attention</span><span class="atrk" id="attnBar"><i style="width:${a}%"></i></span><span class="apct" id="attnPct">${a}%</span></div>`;
+  if(sopDone()){const left=res?res.attention:a;
+    const failNote=m.fail?"You never made it into the call. The client presented to an empty chair.":left<=0?"The room emptied before the end.":"";
+    return head+attnBar+trialResult(`${failNote?`<span class="failnote">TRIAL FAILED. ${failNote}</span>`:""}<span class="hint">Attention left: ${left}%${m.out?", the room walked out":""}. Your team's ${AN[R().attr]} can move the score a little.</span>`)}
+  if(m.phase===0){const L=mirLogin();
+    return head+`
+<p class="hint">Medline is filing into the Conference Room. The doors close in <b id="lobbyCd">${Math.ceil((MIR_LOBBY_TICKS-m.lobbyT)/4)}s</b>. Get your whole team connected before that, or they miss the presentation. If <b>you</b> are not in, the trial fails on the spot.</p>
+<div class="panel"><span class="label">Step 0 · Connect the team (a game, not a real login, never type a real password)</span>
+  <p class="hint">Each teammate's signal sweeps back and forth. Tap them when the cursor crosses the green band to bring them in. Miss, and their connection wobbles and sweeps faster.</p>
+  <div class="lobby">${L.map((x,i)=>`<button class="ltile sig ${x.in?"in":""}" data-login="${i}" ${x.in?"disabled":""}><span class="mname">${esc(x.name)}${x.me?' <span class="tag m">you</span>':""}</span><span class="atrk sig" id="sig${i}"><b class="zn" style="left:${x.zone}%;width:${MIR_SIG_ZONE}%"></b><i style="left:${x.pos}%" class="${x.pos>=x.zone&&x.pos<=x.zone+MIR_SIG_ZONE?"hot":""}"></i></span><span class="lstat">${x.in?"IN THE CALL":x.miss?"wobbling · speed +"+x.miss:"connecting…"}</span></button>`).join("")}</div></div>
+${m.msg?`<div class="mmsg">&gt; ${esc(m.msg)}</div>`:""}`}
+  const roles=mirRoles(),onSetup=meOnSetup();
+  const crew=roles.crew.map(p=>p===ME?"you":esc(p.name)).join(", "),hype=roles.hype.map(p=>esc(p.name)).join(", ");
+  if(m.phase===2)return head+`
+<div class="panel ready"><div class="readybig">CREW LOCKED</div>
+  <p class="hint"><b>You drew ${onSetup?"PRESENTATION SETUP":"the DANCE CREW"}.</b></p>
+  <p class="hint"><b>Presentation crew:</b> ${crew}. <b>Dance crew:</b> ${hype||"nobody made it, the room is on its own"}.</p>
+  <p class="hint">${onSetup?"You set the room up. The dance crew holds the audience without you.":"You keep the audience alive. The setup crew runs the deck without you."} Showtime in a second<span class="rdots">…</span></p></div>
+${m.msg?`<div class="mmsg">&gt; ${esc(m.msg)}</div>`:""}`
+  const rolesPanel=`<div class="panel roles"><span class="label">Roles · ${mirLogin().filter(x=>x.in).length} made the call, split ${roles.crew.length} and ${roles.hype.length}</span>
+  <p class="hint"><b>You are on ${onSetup?"presentation setup":"the dance crew"}.</b> <b>Presentation crew:</b> ${crew}. <b>Dance crew:</b> ${hype||"nobody"}. Dealt at random; an odd team puts the extra person on setup.</p></div>`;
+  const avFor=n=>{const t2=TEAM.find(x=>x.n===n);return t2?t2.av:S.av};
+  if(!onSetup){
+    return head+attnBar+rolesPanel+`
+<div class="panel dpanel"><span class="label">You are the dance crew · keep the room alive</span>
+  <div class="lane" id="lane">${notesHTML(m)}</div>
+  <div class="dpad">${MIR_ARROWS.map(d=>`<button class="dkey" data-dance="${d}">${MIR_ARROW_GLYPH[d]}</button>`).join("")}<span class="combo" id="comboN">combo ×${m.combo}</span><span class="hint">boost +${m.danceBoost}/${MIR_DANCE_CAP}</span></div>
+  <div class="dancers">${roles.hype.map(p=>`<div class="dancer ${m.avatarMove?"mv-"+m.avatarMove:""}" data-dancer>${avatarSVG(avFor(p.name),{label:p.name})}</div>`).join("")}</div>
+  <div class="dcam" id="danceCam">&gt; ${esc(m.camMsg||"notes incoming. watch the frame.")}</div>
+  <span class="hint">Notes slide left. Hit the matching arrow key (or tap a pad arrow) as a note crosses the frame: the inner band is PERFECT (+3), the outer band is good (+2). A missed note costs 2 attention, a stray press costs 1, and the tempo ramps up. Attention at zero and the room walks out.</span></div>
+<div class="panel"><span class="label">Setup crew · live status</span>
+  <div class="bstatus">${MIR_BOT_SETUP.map((s,i)=>`<span class="bstep ${i<m.bsetup?"done":i===m.bsetup?"now":""}">${i<m.bsetup?"✓":i===m.bsetup?"…":"·"} ${s[1]}</span>`).join("")}</div>
+  <span class="hint">${crew} handle the deck. The trial ends when they wrap up, so keep the room until then.</span></div>
+${m.msg?`<div class="mmsg">&gt; ${esc(m.msg)}</div>`:""}`}
+  const allLinked=MIR_TEAMS.every(t=>m.links[t.id]);
+  const qaOpen=m.deck&&m.qaIdx<MIR_QA.length;
+  const inZone=m.sound>=70&&m.sound<=85;
+  const cur=m.beat>=0?m.seq[m.beat]:null;
+  return head+attnBar+rolesPanel+`
+<p class="hint">Medline is seated in the Conference Room. Set the room up: connect every team's machine, hold the sound steady, clear the mic check from memory, pull up the signed deck. Attention left when you wrap up is your score (0 to 7). If it hits zero, the room walks out and the trial fails.</p>
+<div class="panel"><span class="label">Step 1 · Patch the rack</span>
+  <p class="hint">Cables ride the belt toward the plug frame. When one is inside the frame, click the machine that takes that plug. A wrong click sparks (3 attention). A cable that slides past loops back onto the belt, and the belt speeds up as you connect machines.</p>
+  <div class="lane rack" id="rackLane">${rackHTML(m)}</div>
+  <div class="mteams">${MIR_TEAMS.map(t=>{const linked=m.links[t.id];return `<button class="mteam ${linked?"on":""}" data-mteam="${t.id}" ${linked?"disabled":""}><span class="mname">${t.n}${t.me?' <span class="tag m">you</span>':""}</span><span class="mport">${linked?linked+" · connected":"PORT · "+t.port}</span><span class="mstat">${linked?"signal locked":"waiting for the cable"}</span></button>`}).join("")}</div></div>
+${allLinked?`<div class="panel"><span class="label">Step 2 · Sound check · hold it steady</span>
+  <p class="hint">The house level slides back to 45 and the crowd keeps spiking it upward. Nudge it into the green (70 to 85) and HOLD it there for 3 seconds while the room pushes back. Touch 100 and the feedback costs 4 attention.</p>
+  <div class="mixer"><span class="atrk mix"><i id="soundFill" style="width:${Math.min(100,m.sound)}%" class="${inZone?"zone":""}"></i><b class="zn"></b></span><span class="apct" id="soundVal">${m.sound}</span></div>
+  <div class="row">${[-10,5,10].map(g=>`<button class="btn soft sm" data-gain="${g}" ${m.soundOk?"disabled":""}>${g>0?"+"+g:g}</button>`).join("")}<span class="hint" id="holdN">${m.soundOk?"locked":"holding "+(m.hold/4).toFixed(1)+"s of 3.0s"}</span></div></div>`:""}
+${m.soundOk?`<div class="panel"><span class="label">Step 3 · Mic check · three rounds from memory</span>
+  <p class="hint">Round ${m.micRound+1} of 3. The facilitator flashes an order, then you tap it back from memory: <b id="micSeqDisp">${m.micSeq?(m.t<m.micHideAt?m.micSeq.join(" · "):"? ".repeat(m.micSeq.length).trim()+" (from memory)"):"…"}</b> Each round runs longer than the last. A wrong tap is feedback (4 attention) and a new order flashes.</p>
+  <div class="mics">${[1,2,3,4].map(n=>`<button class="cable mic ${m.micOk||(m.micSeq&&m.t>=m.micHideAt&&m.micSeq.slice(0,m.micIdx).includes(n))?"done":""}" data-mic="${n}" ${m.micOk?"disabled":""}>MIC ${n}</button>`).join("")}<span class="hint">${m.micOk?"every channel is clean":"round "+(m.micRound+1)+" of 3 · "+m.micIdx+" of "+(m.micSeq?m.micSeq.length:3)}</span></div></div>`:""}
+${m.micOk?`<div class="panel"><span class="label">Step 4 · Grab the deck · the drive keeps shuffling</span>
+  <p class="hint">The shared drive reshuffles itself every couple of seconds. The sponsor's note: "The client signed off on version 3." Grab MEDLINE_deck_v3_CLIENT_SIGNED.pptx while you can find it. A wrong file costs 6 attention and the drive reshuffles out of spite.</p>
+  <div class="mfiles" id="fileGrid">${MIR_FILES.map((f,i)=>{const tried=m.fileTried.includes(i);return `<button class="mfile ${tried?"bad":""} ${m.deck&&f.ok?"ok":""}" id="fileBtn${i}" style="order:${m.fileOrder?m.fileOrder.indexOf(i):i}" data-file="${i}" ${tried||m.deck?"disabled":""}>${esc(f.n)}</button>`}).join("")}</div></div>`:""}
+${m.deck?`<div class="panel"><span class="label">Step 5 · The Q&A gauntlet · rapid fire</span>
+  ${qaOpen?`<div class="mq">${esc(MIR_QA[m.qaIdx].q)}</div><span class="atrk qacd" id="qaCd"><i style="width:${m.qaDeadline?Math.round(Math.max(0,m.qaDeadline-m.t)/29*100):100}%"></i></span><div class="mqa">${MIR_QA[m.qaIdx].a.map((x,i)=>`<button class="mopt" data-qa="${i}"><span class="num">${i+1}.</span><span>${esc(x)}</span></button>`).join("")}</div><span class="hint">Answer before the bar empties. Hesitating costs 5 attention, a wrong answer costs 5, landing it buys 5 back.</span>`
+  :`<p>The deck held. Medline is nodding.</p><div class="row"><button class="btn green" id="wrapUp">Wrap up the presentation</button></div>`}</div>`:""}
+${roles.hype.length?`<div class="panel dpanel"><span class="label">Dance crew · holding the room for you</span>
+  <div class="choreo"><span class="label">now</span><span class="mvg" id="mvNow">${cur?MIR_ARROW_GLYPH[cur]:"…"}</span><span class="label">next</span><span class="mvnext" id="mvNext">${[1,2].map(k=>MIR_ARROW_GLYPH[m.seq[(Math.max(0,m.beat)+k)%m.seq.length]]).join(" ")}</span></div>
+  <div class="dancers">${roles.hype.map(p=>`<div class="dancer ${cur?"mv-"+cur:""}" data-dancer>${avatarSVG(avFor(p.name),{label:p.name})}</div>`).join("")}</div>
+  <div class="dcam" id="danceCam">&gt; ${esc(m.camMsg||"the dance crew is warming up")}</div>
+  <span class="hint">${hype} ${roles.hype.length>1?"dance":"dances"} on their own: +1 attention every few seconds, faster with more dancers. Their boost is +${m.danceBoost}/${MIR_DANCE_CAP}. Your job is the setup.</span></div>`:`<div class="panel"><span class="label">Dance crew</span><p class="hint">Nobody made the dance crew. Every second of attention is on you now.</p></div>`}
+${m.msg?`<div class="mmsg">&gt; ${esc(m.msg)}</div>`:""}`}
 
 V[8]=()=>{const p=S.pay,g=S.gw,a=S.acc,k=R().attr;return `<div class="meeting">All-hands meeting</div>
 <div class="report shake"><span class="h">&gt; GLITCH REPORT: irregularities detected in your environment</span>
@@ -369,7 +698,7 @@ ${roundDone()?"":`<div class="row" style="justify-content:space-between"><h3>Pla
 <div class="panel"><span class="label">Your abilities · only you see these</span>${ME.abilityLines().map(l=>`<span class="hint">${esc(l.text)}</span>`).join("")}</div>
 ${R().n===7?`<div class="panel"><span class="label">Graduation check</span>${gradChecks()}</div>`:""}
 <div class="panel"><span class="label">Secret path · ${t.path}</span><span>${ME.pathDone?"Complete. This counts as a win.":`Progress ${ME.pathProgress} / ${t.goal}`}</span></div></div>
-${roundDone()?`<div class="locked"><div><span class="label">Next · Level ${nx?nx.n:""}</span><h3>${nx?nx.name:""}</h3><span class="hint">Sep 8–25 · Trial cost ${nx?nx.cost:""} · Attribute revealed at the briefing</span></div><span class="tag m">LOCKED</span></div><div class="row"><button class="btn blue" id="replay">Replay Level 1</button><button class="btn soft" id="restart">Back to sign-in</button></div>`:""}`};
+${roundDone()?`<div class="locked ${canStartNext()?"open":""}"><div><span class="label">Next · Level ${nx?nx.n:""}</span><h3>${nx?nx.name:""}</h3><span class="hint">${nx?nx.trialName:""} · Trial cost ${nx?nx.cost:""} · Attribute revealed at the briefing</span></div><span class="tag ${canStartNext()?"g":"m"}">${canStartNext()?"UNLOCKED":"LOCKED"}</span></div>${canStartNext()?`<p class="hint">Press <b>Start Level ${nx.n}</b> below to move on.</p>`:""}<div class="row"><button class="btn blue" id="replay">Replay from Level 1</button><button class="btn soft" id="restart">Back to sign-in</button></div>`:""}`};
 
 /* ================= ARRIVAL (elevator → ADMIN_0 → role lead → spawn) ================= */
 function adminFig(){return `<g transform="translate(440 210)">
@@ -495,7 +824,37 @@ function bind(){
     bindGifts(m=>{S.of.msg=m});bindIncoming();
     $$("[data-sab]").forEach(b=>b.onclick=()=>{const r=G.sabotage(ME,MATE(b.dataset.sab));S.of.msg=r.ok?`You drained ${r.target.name} by ${r.drain}. They won't know it was you.`:r.reason;render()});
   }
-  if(S.step===7){
+  if(S.step===7&&R().trialKind==="auto"){
+    on("#runTrial",()=>{G.runTrial();render()});
+  }
+  if(S.step===7&&R().trialKind==="mirror"){
+    $$("[data-login]").forEach(b=>b.onclick=()=>grabSignal(+b.dataset.login));
+    $$("[data-mteam]").forEach(b=>b.onclick=()=>plugCable(b.dataset.mteam));
+    $$("[data-gain]").forEach(b=>b.onclick=()=>{const m=S.mirror;if(m.soundOk)return;
+      m.sound=Math.max(0,Math.min(110,m.sound+(+b.dataset.gain)));
+      if(m.sound>=100){m.sound=45;m.hold=0;m.pen+=4;m.msg="FEEDBACK. The front row covers its ears. Back to 45 (attention −4)."}   // overshoot feeds back the moment it happens
+      afterMirrorAction()});
+    $$("[data-mic]").forEach(b=>b.onclick=()=>{const m=S.mirror;if(m.micOk||!m.micSeq||m.t<m.micHideAt)return;
+      const len=3+m.micRound;
+      if(+b.dataset.mic===m.micSeq[m.micIdx]){m.micIdx++;
+        if(m.micIdx===m.micSeq.length){
+          if(m.micRound>=2){m.micOk=true;m.fileOrder=shuffle(MIR_FILES.map((f,i)=>i));m.fileShuffleAt=m.t+8;m.msg="Mic check complete. Every channel is clean. Grab the deck."}
+          else{m.micRound++;m.micIdx=0;m.micSeq=mirMicSeq(len+1);m.micHideAt=m.t+6+len+1;m.msg="Round "+(m.micRound+1)+" of 3. Watch the flash."}}
+        else m.msg="Mic "+b.dataset.mic+" checks out. "+(m.micSeq.length-m.micIdx)+" to go."}
+      else{m.micIdx=0;m.pen+=4;m.micSeq=mirMicSeq(len);m.micHideAt=m.t+6+len;m.msg="Feedback squeal (attention \u22124). New order for round "+(m.micRound+1)+", watch closely."}
+      afterMirrorAction()});
+    $$("[data-dance]").forEach(b=>b.onclick=()=>danceHit(b.dataset.dance));
+    $$("[data-file]").forEach(b=>b.onclick=()=>{const m=S.mirror,i=+b.dataset.file,f=MIR_FILES[i];
+      if(f.ok){m.deck=true;m.qaDeadline=m.t+29;m.msg="The deck is up. Medline is watching. Questions coming in hot."}
+      else{m.fileTried.push(i);m.pen+=6;m.fileShuffleAt=m.t+2;m.msg=`${f.n} is not the deck. The drive reshuffles out of spite (attention \u22126).`}
+      afterMirrorAction()});
+    $$("[data-qa]").forEach(b=>b.onclick=()=>{const m=S.mirror,q=MIR_QA[m.qaIdx];
+      if(+b.dataset.qa===q.ok){m.qaRight++;m.pen=Math.max(0,m.pen-5);m.msg="Land it. "+q.why}
+      else{m.pen+=5;m.msg="The room cools. "+q.why}
+      m.qaIdx++;m.qaDeadline=m.qaIdx<MIR_QA.length?m.t+29:0;afterMirrorAction()});
+    on("#wrapUp",()=>endMirror(false));
+  }
+  if(S.step===7&&R().trialKind==="sop"){
     const s=S.sop,built=()=>G.sopBoard(MYTEAM);   /* any teammate edits the shared board in Game */
     $$("[data-pile]").forEach(b=>sopPress(b,()=>{const t=sopPile()[+b.dataset.pile];if(G.setSopBoard(ME,[...built(),t]).ok)render()}));
     $$("[data-built]").forEach(b=>sopPress(b,()=>{const t=built()[+b.dataset.built];if(G.setSopBoard(ME,built().filter(x=>x!==t)).ok){s.pile=[...s.pile.filter(x=>x!==t),t];render()}}));
@@ -559,6 +918,37 @@ $("#boardBtn").onclick=()=>BOARD.open();
 /* Full screen button: screen code in fullscreen-view.js. Esc exits and the label updates on its own. */
 FullscreenView.mount($("#fsBtn"));
 $("#facBtn").onclick=e=>{const v=e.currentTarget.getAttribute("aria-pressed")!=="true";e.currentTarget.setAttribute("aria-pressed",v);$("#fac").hidden=!v};
+/* Dev jump: Ctrl+Shift+2..7 fast-forwards the rules to that level's briefing. Levels in between are
+   simulated with bot behavior (no timers fire), so testers can reach a level without playing the run. */
+/* Play out the round in progress with bot behavior (no timers fire). Noop at intermission. */
+function fastForwardRound(){
+  if(!G.round||G.round.isFinal)return;   /* Level 7 has no trial to skip through */
+  while(G.step!=="intermission"){
+    const s=G.step;
+    if(s==="briefing"||s==="openFloor")G.advance();
+    else if(s==="trial"){EP.Bots.trial(G,G.rng);G.payTrialCosts();G.advance()}
+    else if(s==="glitchReport")G.closeGlitchReport();
+    else if(s==="giftWindow")G.closeGiftWindow();
+    else if(s==="statsUpdate"){G.placeAllRemaining();G.finishRound()}
+    else break;
+  }
+}
+function devJump(n){
+  if(!S.name)S.name="Dev";
+  if(!S.type){S.type="coop";S.spend=EP.Bots.typicalSpend("coop")}
+  if(!G)newSession();
+  try{
+    while(G.level<n&&G.level<7){
+      fastForwardRound();   /* finish any round in progress */
+      if(G.step==="intermission"&&G.level<n)G.startNextRound();   /* stop at the target level's briefing */
+    }
+    if(!G.running)G.start();   /* a jumped game still needs its step timers */
+  }catch(err){console.warn("dev jump stopped:",err)}
+  resetRoundScreen();S.arrived=true;S.maxStep=Math.max(S.maxStep,5);
+  S.prog.level=Math.max(S.prog.level,G.level);S.prog.done=Math.max(S.prog.done,G.level-1);
+  go(5);
+}
+addEventListener("keydown",e=>{const m=/^Digit([2-7])$/.exec(e.code||"");if(!(e.ctrlKey&&e.shiftKey&&m))return;e.preventDefault();devJump(+m[1])});
 /* Host Script: only the host sees the button. Solo testing: Ctrl+Shift+H turns host view on or off. */
 addEventListener("keydown",e=>{if(!(e.ctrlKey&&e.shiftKey&&(e.key==="H"||e.key==="h")))return;e.preventDefault();
   const b=$("#facBtn");b.hidden=!b.hidden;if(b.hidden){b.setAttribute("aria-pressed","false");$("#fac").hidden=true}});

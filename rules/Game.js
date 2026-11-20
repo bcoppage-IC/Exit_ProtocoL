@@ -48,8 +48,8 @@ const AUTO_ADVANCE_SECONDS = { glitchReport: 30, statsUpdate: 30 };
 const GRADUATION_PLACE_SECONDS = 60;
 
 // Other step timers the engine runs when there is no host. The screen shows the countdown.
-// Gift window: 30 seconds.
-const STEP_SECONDS = { intermission: 90, openFloor: 90, sopTrial: 60, giftWindow: 30 };
+// Gift window: 30 seconds. Level 3's Presentation Day trial: 75 seconds.
+const STEP_SECONDS = { intermission: 90, openFloor: 90, sopTrial: 60, mirrorTrial: 75, giftWindow: 30 };
 
 // What must happen before advance() may leave each step.
 const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lockIn: "lockIn" };
@@ -59,6 +59,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      intermission  the first one only, before Level 1   ends: startNextRound
      openFloor                                            ends: advance (unanswered gifts expire)
      sop           Level 1 Trial, until the SOP is scored ends: closeSop (each board scored as it stands)
+     mirror        Level 3 Trial, while the room is watching ends: closeMirror (the last score set stands)
      writing       Levels 5-6, while writing is open     ends: closeWriting
      glitchReport  until accusations close                ends: closeGlitchReport
      giftWindow                                           ends: closeGiftWindow (Lock-in, earnings)
@@ -68,6 +69,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
    catches up exactly as if it never stopped. */
 const TIMER_SECONDS = {
   intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor, sop: STEP_SECONDS.sopTrial,
+  mirror: STEP_SECONDS.mirrorTrial,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -121,6 +123,7 @@ class Game {
     if (s === "trial") {
       const t = this.round.trial;
       if (t instanceof Trial.SopTrial && !this.didRun("runTrial")) return "sop";
+      if (t instanceof Trial.MirrorTrial && !this.didRun("runTrial")) return "mirror";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -139,6 +142,7 @@ class Game {
       case "intermission": this.startNextRound(); break;
       case "openFloor": this.advance(); break;
       case "sop": this.closeSop(); break;
+      case "mirror": this.closeMirror(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -321,6 +325,7 @@ class Game {
 
   /* 2. Trial. The round's Trial ranks the teams; the top half win.
      Level 1: the screen sets a team's SOP score (teams with none get a random score).
+     Level 3: the screen sets a team's Presentation Day score from audience attention.
      Levels 5-6: players cast votes on startVote(), then runTrial. */
   sop() {
     this.mustBe("trial");
@@ -353,6 +358,25 @@ class Game {
      Results per team id: { right, endlessOut, score } in round.sopResults. */
   closeSop() {
     const ranking = this.sop().closeSop(this.round, this.teams);
+    this.refreshTimer();
+    return ranking;
+  }
+  /* Level 3, Presentation Day: the screen reports the team's audience attention (0 to 100)
+     as it changes; the last score set before closeMirror stands. */
+  mirror() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.MirrorTrial)) throw new Error("This level has no presentation.");
+    return this.round.trial;
+  }
+  setMirrorScore(team, attention) {
+    const why = this.wrongStep("trial") || (!(this.round.trial instanceof Trial.MirrorTrial) ? "This level has no presentation." : null);
+    if (why) return { ok: false, reason: why };
+    this.mirror().setMirrorScore(team, attention);
+    return { ok: true };
+  }
+  /* The mirror timer ended (or the team wrapped up): score the room as it stands, then rank every team. */
+  closeMirror() {
+    const ranking = this.mirror().closeMirror(this.round, this.teams);
     this.refreshTimer();
     return ranking;
   }
