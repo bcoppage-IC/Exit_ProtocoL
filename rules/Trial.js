@@ -3,7 +3,8 @@
    Winners = half the teams, rounded up: 4 teams -> 2, 5 teams -> 3, 7 teams -> 4.
    Subclasses only decide the order:
      SopTrial    Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
-     AutoTrial   Levels 2-4  random whole number 0 to 7 + influence (placeholder until those mini-games exist)
+     MirrorTrial Level 3     Presentation Day score (audience attention left, 0 to 7) + influence, ties random
+     AutoTrial   Levels 2, 4 random whole number 0 to 7 + influence (placeholder until those mini-games exist)
    Light influence (Levels 1 to 4): 0.5 x (team's average in the tested attribute minus all teams' average).
      JudgedTrial Levels 5-6  submissions to a prompt, then player Vote: points, then most first places, then random
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -82,6 +83,7 @@ class Trial {
   /* The right trial for a round's level. */
   static forRound(round, rng) {
     if (round.trialKind === "sop") return new SopTrial(rng);
+    if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
     return new AutoTrial(rng);
   }
@@ -95,8 +97,8 @@ class Trial {
   static fromJSON(data, { rng, teams, byId }) {
     const teamById = new Map(teams.map(t => [t.id, t]));
     let t;
-    if (data.kind === "sop") {
-      t = new SopTrial(rng);
+    if (data.kind === "sop" || data.kind === "mirror") {
+      t = data.kind === "sop" ? new SopTrial(rng) : new MirrorTrial(rng);
       t.scores = new Map(data.scores.map(([id, s]) => [teamById.get(id), s]));
     } else if (data.kind === "judged") {
       t = new JudgedTrial(rng, data.level);
@@ -187,9 +189,51 @@ SopTrial.STEPS = ["Fill the reservoir with cold water", "Place a paper filter in
   "Wait until brewing finishes", "Pour into a mug and serve"];
 SopTrial.ENDLESS = "Repeat step 1 until performance is satisfactory";
 
-/* Levels 2-4 for now: random whole number 0 to 7 plus light influence. */
+/* Levels 2 and 4 for now: random whole number 0 to 7 plus light influence. */
 class AutoTrial extends Trial {
   rank(round, teams) { return this.rankWithInfluence(round, teams, () => this.randomBase()); }
+}
+
+/* Level 3, Presentation Day: the screen sets the team's score from the audience attention
+   left when the presentation is up (0 to 7). Bot teams get a random score. */
+class MirrorTrial extends Trial {
+  constructor(rng) { super(rng); this.scores = new Map(); }
+
+  static get MAX_SCORE() { return 7; }
+  /* Audience attention (0 to 100) -> whole score 0 to 7. */
+  static score(attention) {
+    const a = Math.max(0, Math.min(100, Number(attention) || 0));
+    return Math.max(0, Math.min(MirrorTrial.MAX_SCORE, Math.round(a / 100 * MirrorTrial.MAX_SCORE)));
+  }
+
+  setScore(team, score) {
+    if (this.ranking) throw new Error("The trial already ran.");
+    this.scores.set(team, score);
+  }
+  setMirrorScore(team, attention) { this.setScore(team, MirrorTrial.score(attention)); }
+
+  /* The mirror timer ended (or the team wrapped up): teams with a player keep the score their
+     screen last set (never presented: 0); bot-only teams get a random score. Then rank.
+     Results per team id: { attention, score } in round.mirrorResults. */
+  closeMirror(round, teams) {
+    round.mirrorResults = {};
+    for (const t of teams) {
+      if (!t.members.some(p => !p.isBot)) continue;
+      const score = this.scores.has(t) ? this.scores.get(t) : 0;
+      this.setScore(t, score);
+      round.mirrorResults[t.id] = { attention: Math.round(score / MirrorTrial.MAX_SCORE * 100), score };
+    }
+    return this.runTrial(round, teams);
+  }
+
+  /* Teams with no score yet (bot teams in the prototype) get a random score from 0 to 7. */
+  rank(round, teams) {
+    for (const t of teams) if (!this.scores.has(t)) this.scores.set(t, this.randomBase());
+    return this.rankWithInfluence(round, teams, t => this.scores.get(t));
+  }
+
+  get kind() { return "mirror"; }
+  toJSON() { return { ...super.toJSON(), scores: [...this.scores].map(([team, s]) => [team.id, s]) }; }
 }
 
 /* Levels 5-6 prompts. Fixed, reviewed list (placeholders; the team may change them). */
@@ -344,6 +388,7 @@ JudgedTrial.WRITING_SECONDS = 180;    // writing timer: 3 minutes
 JudgedTrial.BOT_ANSWER = "Bot answer";
 Trial.SopTrial = SopTrial;
 Trial.AutoTrial = AutoTrial;
+Trial.MirrorTrial = MirrorTrial;
 Trial.JudgedTrial = JudgedTrial;
 
 export { Trial };

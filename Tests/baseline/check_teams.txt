@@ -38,4 +38,4 @@ Players  Graduation  Gap    Result
 20       72.9%       2.3    PASS
 24       69.7%       4.6    FAIL
 
-Full run time: 1.3 seconds.
+Full run time: 1.8 seconds.
