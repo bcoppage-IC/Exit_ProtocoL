@@ -1,4 +1,5 @@
-/* Screen check: plays Level 1 in a fake browser (jsdom), presses Replay Level 1, plays again,
+/* Screen check: plays Level 1 in a fake browser (jsdom), then Level 2 (stand-in trial) and
+   Level 3 (Presentation Day: signal-grab lobby, the deal, then your crew's game),
    and confirms the gift window still closes on time with no console errors.
    The second run waits in the trial so the gift window overlaps the moment the
    first run's Stats Update timer (30 s) would have fired. Takes about 75 seconds.
@@ -39,6 +40,9 @@ const w = dom.window, d = w.document;
 const $ = s => d.querySelector(s), $$ = s => [...d.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const next = () => $("#navNext").click();
+/* Untimed one-click steps open the Ready Check popup: navNext opens it, #readyGo clicks Ready.
+   Bots ready at once, so one click finishes the step in the solo test game. */
+const ready = () => { const b = $("#readyGo"); if (b && !b.disabled) b.click(); };
 const t0 = Date.now(), at = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";
 const log = (...a) => console.log(at(), ...a);
 let passed = 0;
@@ -68,13 +72,15 @@ async function creation(type = "coop") {
   for (let i = 0; i < 40 && !/Start Level 1/.test($("#navNext").textContent); i++) { next(); await sleep(200); }
 }
 async function level1(trialWait) {
-  next(); await sleep(50);   // > briefing
-  next(); await sleep(50);   // > open floor
+  next(); await sleep(30);   // Start Level 1: ready check opens
+  check("ready check popup shows, bots already ready", !!$("#readyPop") && !$("#readyPop").hidden && /Waiting for players: 15\/16/.test($("#readyCt").textContent), $("#readyCt") ? $("#readyCt").textContent : "no popup");
+  ready(); await sleep(50);   // > briefing
+  next(); ready(); await sleep(50);   // > open floor (ready check)
   next(); await sleep(50);   // > trial
   if (trialWait) { log("waiting " + trialWait / 1000 + " s in the trial"); await sleep(trialWait); }
   for (let i = 0; i < 6; i++) { const c = $("[data-pile]"); if (c) { c.click(); await sleep(5); } }
   $("#check").click(); await sleep(50);
-  next(); await sleep(50);   // > glitch report
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
   $("#skipAcc").click(); await sleep(50);
   log("gift window open, timer " + ($("#tmr") ? $("#tmr").textContent : "?"));
   const start = Date.now();
@@ -84,7 +90,192 @@ async function level1(trialWait) {
   next(); await sleep(50);   // > stats update
   for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(5); }
   next(); await sleep(50);   // lock in
-  check("points locked", /Level 2 locked/.test($("#navNext").textContent), $("#navNext").textContent);
+  check("points locked, Level 2 unlocked", /Start Level 2/.test($("#navNext").textContent), $("#navNext").textContent);
+}
+
+/* Level 2 (stand-in trial) and Level 3 (Presentation Day: lobby, setup, dance), fast-forwarding the gift window
+   through the page clock instead of waiting 30 s. */
+async function level2() {
+  next(); ready(); await sleep(50);   // start Level 2 (ready check) > briefing
+  check("Level 2 briefing shows", /Sprint 1/.test($("#stage").innerHTML));
+  next(); ready(); await sleep(50);   // > open floor (ready check)
+  next(); await sleep(50);   // > trial
+  check("Level 2 stand-in trial shows", /Run the trial/.test($("#stage").innerHTML));
+  $("#runTrial").click(); ready(); await sleep(50);   // run the trial (ready check)
+  check("Level 2 trial scored", /Score \d of 7/.test($("#stage").innerHTML));
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
+  $("#skipAcc").click(); await sleep(50);
+  w.eval("G.closeTimer(); render()"); await sleep(50);   // gift window closes now, then redraw
+  next(); await sleep(50);   // > stats update
+  for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(5); }
+  next(); await sleep(50);   // lock in
+  check("points locked, Level 3 unlocked", /Start Level 3/.test($("#navNext").textContent), $("#navNext").textContent);
+}
+async function level3() {
+  next(); ready(); await sleep(50);   // start Level 3 (ready check) > briefing
+  check("Level 3 briefing shows", /Presentation Day/.test($("#stage").innerHTML));
+  next(); ready(); await sleep(50);   // > open floor (ready check)
+  next(); await sleep(50);   // > trial
+  check("PRESENTATION DAY shows", /PRESENTATION DAY/.test($("#stage").innerHTML));
+  // Connect-the-team minigame: grab each signal in the green band before the doors close
+  const nLogin = $$("[data-login]").length;
+  check("lobby has the whole team", nLogin === w.eval("MYTEAM.members.length"), nLogin + " tiles, " + w.eval("MYTEAM.members.length") + " members");
+  check("lobby says it is a game", /not a real login/.test($("#stage").innerHTML));
+  check("doors countdown shows", !!$("#lobbyCd"));
+  // one deliberate miss: click member 0 while the sweep is clearly outside the band
+  let missed = false;
+  for (let i = 0; i < 80 && !missed; i++) {
+    const st = w.eval("({p:S.mirror.login[0].pos,z:S.mirror.login[0].zone,in:S.mirror.login[0].in})");
+    if (!st.in && (st.p < st.z - 10 || st.p > st.z + 30)) { $(`[data-login="0"]`).click(); await sleep(10); missed = !w.eval("S.mirror.login[0].in") && /lost the signal/.test($("#stage").innerHTML); }
+    else await sleep(40);
+  }
+  check("a missed grab wobbles the connection", missed);
+  // grab every teammate in parallel, clicking whoever is in the green (like a player would)
+  const t0 = Date.now();
+  while (!w.eval("S.mirror.login.every(x=>x.in)") && Date.now() - t0 < 25000) {
+    const hot = w.eval("S.mirror.login.map((x,i)=>({i,hot:!x.in&&x.pos>=x.zone+1&&x.pos<=x.zone+13})).filter(o=>o.hot).map(o=>o.i)");
+    for (const i of hot) { const b = $(`[data-login="${i}"]`); if (b) b.click(); await sleep(5); }
+    await sleep(30);
+  }
+  check("whole team is in the call", w.eval("S.mirror.login.every(x=>x.in)"));
+  check("crew reveal shows before showtime", /CREW LOCKED/.test($("#stage").innerHTML) && /You drew/.test($("#stage").innerHTML));
+  // the deal is random: sample fresh draws, then pin you to setup for this pass
+  const draws = w.eval("Array.from({length:14},()=>{S.mirror.roles=null;return mirRoles().hype.map(p=>p.name).join('|')})");
+  check("the deal is actually random", new Set(draws).size > 1, [...new Set(draws)].join(" vs "));
+  w.eval("const mt=MYTEAM.mates(ME); S.mirror.roles={crew:[ME,mt[0]],hype:mt.slice(1)}");
+  for (let i = 0; i < 30 && w.eval("S.mirror.phase") !== 1; i++) await sleep(100);   // the one-second reveal
+  check("you are on setup this run", w.eval("meOnSetup()") === true);
+  check("even split, majority on setup", w.eval("mirRoles().crew.length") === Math.ceil(w.eval("MYTEAM.members.length") / 2), w.eval("mirRoles().crew.length") + " of " + w.eval("MYTEAM.members.length"));
+  check("crews partition the call", w.eval("mirRoles().crew.concat(mirRoles().hype).length") === nLogin);
+  check("choreography is a random run", w.eval("S.mirror.seq.length") >= 32 && w.eval("S.mirror.seq.some((d,i)=>i>0&&d!==S.mirror.seq[0])"));
+  check("attention meter shows", !!$("#attnPct"));
+  check("dance cam shows the dance crew", $$("[data-dancer]").length === w.eval("mirRoles().hype.length"), $$("[data-dancer]").length + " dancers, hype " + w.eval("mirRoles().hype.length"));
+  // patch the rack: one deliberate spark (click a machine with no matching cable in the frame), then plug for real
+  let sparked = false;
+  for (let i = 0; i < 60 && !sparked; i++) {
+    const tgt = w.eval(`(()=>{const m=S.mirror;
+      for(const t of MIR_TEAMS){if(m.links[t.id])continue;
+        const near=m.rack.some(c=>!c.j&&c.type===t.port&&Math.abs(m.t-(c.t0+MIR_PLUG_TRAVEL))<=2);
+        if(!near)return t.id}
+      return null})()`);
+    if (tgt) { $(`[data-mteam="${tgt}"]`).click(); await sleep(10); sparked = /Spark/.test($("#stage").innerHTML); }
+    else await sleep(100);
+  }
+  check("a wrong plug sparks", sparked);
+  const tRack = Date.now();
+  while (w.eval("MIR_TEAMS.some(t=>!S.mirror.links[t.id])") && Date.now() - tRack < 40000) {
+    const hit = w.eval(`(()=>{const m=S.mirror;
+      let best=null,bd=99;
+      for(const c of m.rack){if(c.j)continue;const t=MIR_TEAMS.find(x=>!m.links[x.id]&&x.port===c.type);if(!t)continue;
+        const d=Math.abs(m.t-(c.t0+MIR_PLUG_TRAVEL));if(d<bd){bd=d;best=t.id}}
+      return bd<=1?best:null})()`);
+    if (hit) { $(`[data-mteam="${hit}"]`).click(); await sleep(10); }
+    else await sleep(120);
+  }
+  check("all four teams connected", $$("[data-mteam].on").length === 4, $$("[data-mteam].on").length);
+  // sound hold: slam it to feedback first, then steer it into the green and hold 3 seconds
+  for (let i = 0; i < 6; i++) { $('[data-gain="10"]').click(); await sleep(5); }
+  let reset = false;   // overshoot feeds back on the spot, then the level mean-reverts around 45
+  for (let i = 0; i < 10 && !reset; i++) { await sleep(100); reset = w.eval("S.mirror.sound") < 60 && w.eval("S.mirror.hold") === 0 && !w.eval("S.mirror.soundOk"); }
+  check("feedback resets the sound level", reset, w.eval("S.mirror.sound"));
+  let locked = false;
+  for (let i = 0; i < 140 && !locked; i++) {
+    const s = w.eval("S.mirror.sound");
+    if (s > 85) $('[data-gain="-10"]').click();
+    else if (s < 78) $(s < 68 ? '[data-gain="10"]' : '[data-gain="5"]').click();
+    await sleep(260);
+    locked = w.eval("S.mirror.soundOk");
+  }
+  check("sound held steady and locked", locked, "sound " + w.eval("S.mirror.sound") + ", hold " + w.eval("S.mirror.hold"));
+  // mic memory: wait out the flash, one wrong tap, then three rounds from memory
+  for (let i = 0; i < 60 && w.eval("S.mirror.t<S.mirror.micHideAt"); i++) await sleep(100);
+  const seq0 = w.eval("S.mirror.micSeq.slice()");
+  const wrongMic = [1, 2, 3, 4].find(n => n !== seq0[0]);
+  $(`[data-mic="${wrongMic}"]`).click(); await sleep(10);
+  check("a wrong mic restarts the count", w.eval("S.mirror.micIdx") === 0 && /squeal/i.test($("#stage").innerHTML));
+  for (let round = 0; round < 3 && !w.eval("S.mirror.micOk"); round++) {
+    for (let i = 0; i < 60 && w.eval("S.mirror.t<S.mirror.micHideAt"); i++) await sleep(100);
+    const seq = w.eval("S.mirror.micSeq.slice()");
+    for (const n of seq) { $(`[data-mic="${n}"]`).click(); await sleep(30); }
+    await sleep(30);
+  }
+  check("mic check complete, three rounds", w.eval("S.mirror.micOk") === true && w.eval("S.mirror.micRound") === 2);
+  // the drive reshuffles on its own, then grab the signed deck between shuffles
+  const order0 = w.eval("S.mirror.fileOrder.join(',')");
+  let reshuffled = false;
+  for (let i = 0; i < 20 && !reshuffled; i++) { await sleep(250); reshuffled = w.eval("S.mirror.fileOrder.join(',')") !== order0; }
+  check("the drive reshuffles on its own", reshuffled, order0 + " -> " + w.eval("S.mirror.fileOrder.join(',')"));
+  const before = $("#attnPct").textContent;
+  $$("[data-file]").find(b => !b.disabled && !/v3_CLIENT_SIGNED/.test(b.textContent)).click(); await sleep(10);   // wrong file on purpose
+  $$("[data-file]").find(b => /v3_CLIENT_SIGNED/.test(b.textContent)).click(); await sleep(10);
+  check("a wrong file drained attention", $("#attnPct").textContent !== before, before + " -> " + $("#attnPct").textContent);
+  check("deck up, rapid-fire Q&A open", $$("[data-qa]").length === 3 && !!$("#qaCd"), $$("[data-qa]").length);
+  w.eval("S.mirror.qaDeadline=S.mirror.t+1"); await sleep(600);   // force a timeout on question one
+  check("hesitating on a question costs attention", /hesitate/i.test($("#stage").innerHTML) && w.eval("S.mirror.qaIdx") === 1);
+  for (let qi = 0; qi < 2; qi++) {   // answer the rest inside the window
+    const okIdx = w.eval("MIR_QA[S.mirror.qaIdx].ok");
+    $$("[data-qa]")[okIdx].click(); await sleep(30);
+  }
+  check("all three questions closed", w.eval("S.mirror.qaIdx") >= 3);
+  $("#wrapUp").click(); await sleep(50);
+  check("presentation scored", /Score \d of 7/.test($("#stage").innerHTML));
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
+  $("#skipAcc").click(); await sleep(50);
+  w.eval("G.closeTimer(); render()"); await sleep(50);
+  next(); await sleep(50);   // > stats update
+  for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(5); }
+  next(); await sleep(50);   // lock in
+  check("Level 4 stays locked", /Level 4 locked/.test($("#navNext").textContent), $("#navNext").textContent);
+}
+
+/* Run 4: Level 3 again, this time with you dealt onto the dance crew.
+   The rhythm lane is your game; the setup crew works the deck on its own and wraps the trial itself. */
+async function danceCrew() {
+  w.eval("devJump(3)"); await sleep(250);
+  next(); ready(); await sleep(80);   // briefing > open floor (ready check)
+  next(); await sleep(80);   // > trial (lobby)
+  w.eval("const mt=MYTEAM.mates(ME); S.mirror.roles={crew:mt.slice(0,2),hype:[ME,mt[2]]}");   // pin the deal: you dance
+  const t0 = Date.now();   // connect everyone, parallel grabs
+  while (!w.eval("S.mirror.login.every(x=>x.in)") && Date.now() - t0 < 25000) {
+    const hot = w.eval("S.mirror.login.map((x,i)=>({i,hot:!x.in&&x.pos>=x.zone+1&&x.pos<=x.zone+13})).filter(o=>o.hot).map(o=>o.i)");
+    for (const i of hot) { const b = $(`[data-login="${i}"]`); if (b) b.click(); await sleep(5); }
+    await sleep(30);
+  }
+  check("dance run: whole team is in the call", w.eval("S.mirror.login.every(x=>x.in)"));
+  for (let i = 0; i < 30 && w.eval("S.mirror.phase") !== 1; i++) await sleep(100);
+  check("dance run: you drew the dance crew", w.eval("meOnSetup()") === false && /dance crew/i.test($("#stage").innerHTML));
+  check("dance run: rhythm lane shows", !!$("#lane"));
+  check("dance run: setup status shows", $$(".bstep").length >= 5, $$(".bstep").length + " steps");
+  let hit = false;   // catch a note inside the perfect window
+  for (let i = 0; i < 80 && !hit; i++) {
+    const n = w.eval("(()=>{const m=S.mirror;for(const n of m.notes){if(!n.j&&Math.abs(m.t-(n.t0+MIR_TRAVEL))<=1)return {d:n.d}}return null})()");
+    if (n) {
+      const key = { left: "ArrowLeft", up: "ArrowUp", right: "ArrowRight", down: "ArrowDown" }[n.d];
+      const before = w.eval("S.mirror.danceBoost");
+      w.eval(`window.dispatchEvent(new KeyboardEvent("keydown",{key:"${key}"}))`);
+      await sleep(10);
+      hit = w.eval("S.mirror.combo") >= 1 && w.eval("S.mirror.danceBoost") > before;
+    } else await sleep(60);
+  }
+  check("dance run: a note hit lands for a boost", hit);
+  let stray = false;   // a press with no note to hit costs you
+  for (let i = 0; i < 80 && !stray; i++) {
+    const free = w.eval("(()=>{const m=S.mirror;const dirs=['left','up','right','down'];return dirs.find(d=>!m.notes.some(n=>!n.j&&n.d===d&&Math.abs(m.t-(n.t0+MIR_TRAVEL))<=2))||null})()");
+    if (free) {
+      const key = { left: "ArrowLeft", up: "ArrowUp", right: "ArrowRight", down: "ArrowDown" }[free];
+      const penBefore = w.eval("S.mirror.pen");
+      w.eval(`window.dispatchEvent(new KeyboardEvent("keydown",{key:"${key}"}))`);
+      await sleep(10);
+      stray = w.eval("S.mirror.combo") === 0 && w.eval("S.mirror.pen") > penBefore;
+    } else await sleep(60);
+  }
+  check("dance run: a stray press costs attention", stray);
+  let progressed = false;   // the setup crew works on its own schedule
+  for (let i = 0; i < 60 && !progressed; i++) { await sleep(300); progressed = w.eval("S.mirror.bsetup") >= 2; }
+  check("dance run: the setup crew works on its own", progressed, "bsetup " + w.eval("S.mirror.bsetup"));
+  let wrapped = false;   // the trial wraps itself and scores
+  for (let i = 0; i < 160 && !wrapped; i++) { await sleep(300); wrapped = w.eval("sopDone()"); }
+  check("dance run: the trial wraps and scores", wrapped && /Score \d of 7/.test($("#stage").innerHTML), wrapped ? "" : "never wrapped");
 }
 
 /* Breakout Room USE label (map): it must say "Sabotage" only when a Sabotage button inside would work.
@@ -106,8 +297,8 @@ async function walk(k, until) {   // hold a key until the condition holds, or th
   key("keyup", k); await sleep(40);
 }
 async function breakoutLabel() {
-  next(); await sleep(50);   // > briefing
-  next(); await sleep(100);  // > open floor (map)
+  next(); ready(); await sleep(50);   // Start Level 1 (ready check) > briefing
+  next(); ready(); await sleep(100);  // > open floor (ready check, map)
   /* Stop random ghost hops so a ghost near the Breakout Room table cannot flip USE from "Sabotage" to "Listen". */
   w.eval("W.ghostT = Infinity; W.near = -1; W.ghostPos.forEach(p => { p.on = false; p.x = -9999; p.y = -9999; });");
   await walk("s");                       // down to the elevator wall
@@ -135,6 +326,8 @@ w.addEventListener("load", async () => {
     await creation();
     log("run 1");
     await level1(0);
+    await level2();
+    await level3();
     await fullscreen();
     $("#replay").click(); await sleep(50);
     log("replay pressed");
@@ -147,6 +340,8 @@ w.addEventListener("load", async () => {
     await creation("contra");
     log("run 3: Contrarian, Breakout Room label");
     await breakoutLabel();
+    log("run 4: Level 3, dealt onto the dance crew");
+    await danceCrew();
   } catch (e) { errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

@@ -1056,7 +1056,7 @@ const Round = (() => {
 const LEVELS = [
   { n: 1, name: "Boot Up",    trialName: "SOP mini-game",                attr: "grit",       cost: 2, judged: false, trialKind: "sop" },
   { n: 2, name: "Sprint 1",   trialName: "Prioritize against a timer",   attr: "collab",     cost: 3, judged: false, trialKind: "auto" },
-  { n: 3, name: "The Mirror", trialName: "Q&A gauntlet",                 attr: "focus",      cost: 3, judged: false, trialKind: "auto" },
+  { n: 3, name: "The Mirror", trialName: "Presentation Day",             attr: "focus",      cost: 3, judged: false, trialKind: "mirror" },
   { n: 4, name: "Geek Week",  trialName: "Testing challenge",            attr: "initiative", cost: 4, judged: false, trialKind: "auto" },
   { n: 5, name: "Sprint 2",   trialName: "Fix the broken team",          attr: "composure",  cost: 4, judged: true,  trialKind: "judged" },
   { n: 6, name: "Sprint 3",   trialName: "Final build and dream speech", attr: "composure",  cost: 5, judged: true,  trialKind: "judged" },
@@ -1136,7 +1136,7 @@ class Round {
     if (this.trial && typeof this.trial === "object") out.trialState = this.trial.toJSON();
     if (this.quietHearts) out.quietHearts = this.quietHearts.map(id);
     if (this.gritBonus) out.gritBonus = this.gritBonus.map(id);
-    for (const k of ["sopBoards", "sopResults", "earnings", "done"]) if (this[k] !== undefined) out[k] = JSON.parse(JSON.stringify(this[k]));
+    for (const k of ["sopBoards", "sopResults", "mirrorResults", "earnings", "done"]) if (this[k] !== undefined) out[k] = JSON.parse(JSON.stringify(this[k]));
     return out;
   }
   /* Load. trialFromJSON rebuilds the trial (passed in so Round does not need to know the Trial class). */
@@ -1152,7 +1152,7 @@ class Round {
     if (ts) r.trial = trialFromJSON(ts);
     if (data.quietHearts) r.quietHearts = data.quietHearts.map(P);
     if (data.gritBonus) r.gritBonus = data.gritBonus.map(P);
-    for (const k of ["sopBoards", "sopResults", "earnings", "done"]) if (data[k] !== undefined) r[k] = JSON.parse(JSON.stringify(data[k]));
+    for (const k of ["sopBoards", "sopResults", "mirrorResults", "earnings", "done"]) if (data[k] !== undefined) r[k] = JSON.parse(JSON.stringify(data[k]));
     return r;
   }
 }
@@ -1250,7 +1250,8 @@ const Trial = (() => {
    Winners = half the teams, rounded up: 4 teams -> 2, 5 teams -> 3, 7 teams -> 4.
    Subclasses only decide the order:
      SopTrial    Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
-     AutoTrial   Levels 2-4  random whole number 0 to 7 + influence (placeholder until those mini-games exist)
+     MirrorTrial Level 3     Presentation Day score (audience attention left, 0 to 7) + influence, ties random
+     AutoTrial   Levels 2, 4 random whole number 0 to 7 + influence (placeholder until those mini-games exist)
    Light influence (Levels 1 to 4): 0.5 x (team's average in the tested attribute minus all teams' average).
      JudgedTrial Levels 5-6  submissions to a prompt, then player Vote: points, then most first places, then random
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -1328,6 +1329,7 @@ class Trial {
   /* The right trial for a round's level. */
   static forRound(round, rng) {
     if (round.trialKind === "sop") return new SopTrial(rng);
+    if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
     return new AutoTrial(rng);
   }
@@ -1341,8 +1343,8 @@ class Trial {
   static fromJSON(data, { rng, teams, byId }) {
     const teamById = new Map(teams.map(t => [t.id, t]));
     let t;
-    if (data.kind === "sop") {
-      t = new SopTrial(rng);
+    if (data.kind === "sop" || data.kind === "mirror") {
+      t = data.kind === "sop" ? new SopTrial(rng) : new MirrorTrial(rng);
       t.scores = new Map(data.scores.map(([id, s]) => [teamById.get(id), s]));
     } else if (data.kind === "judged") {
       t = new JudgedTrial(rng, data.level);
@@ -1433,9 +1435,51 @@ SopTrial.STEPS = ["Fill the reservoir with cold water", "Place a paper filter in
   "Wait until brewing finishes", "Pour into a mug and serve"];
 SopTrial.ENDLESS = "Repeat step 1 until performance is satisfactory";
 
-/* Levels 2-4 for now: random whole number 0 to 7 plus light influence. */
+/* Levels 2 and 4 for now: random whole number 0 to 7 plus light influence. */
 class AutoTrial extends Trial {
   rank(round, teams) { return this.rankWithInfluence(round, teams, () => this.randomBase()); }
+}
+
+/* Level 3, Presentation Day: the screen sets the team's score from the audience attention
+   left when the presentation is up (0 to 7). Bot teams get a random score. */
+class MirrorTrial extends Trial {
+  constructor(rng) { super(rng); this.scores = new Map(); }
+
+  static get MAX_SCORE() { return 7; }
+  /* Audience attention (0 to 100) -> whole score 0 to 7. */
+  static score(attention) {
+    const a = Math.max(0, Math.min(100, Number(attention) || 0));
+    return Math.max(0, Math.min(MirrorTrial.MAX_SCORE, Math.round(a / 100 * MirrorTrial.MAX_SCORE)));
+  }
+
+  setScore(team, score) {
+    if (this.ranking) throw new Error("The trial already ran.");
+    this.scores.set(team, score);
+  }
+  setMirrorScore(team, attention) { this.setScore(team, MirrorTrial.score(attention)); }
+
+  /* The mirror timer ended (or the team wrapped up): teams with a player keep the score their
+     screen last set (never presented: 0); bot-only teams get a random score. Then rank.
+     Results per team id: { attention, score } in round.mirrorResults. */
+  closeMirror(round, teams) {
+    round.mirrorResults = {};
+    for (const t of teams) {
+      if (!t.members.some(p => !p.isBot)) continue;
+      const score = this.scores.has(t) ? this.scores.get(t) : 0;
+      this.setScore(t, score);
+      round.mirrorResults[t.id] = { attention: Math.round(score / MirrorTrial.MAX_SCORE * 100), score };
+    }
+    return this.runTrial(round, teams);
+  }
+
+  /* Teams with no score yet (bot teams in the prototype) get a random score from 0 to 7. */
+  rank(round, teams) {
+    for (const t of teams) if (!this.scores.has(t)) this.scores.set(t, this.randomBase());
+    return this.rankWithInfluence(round, teams, t => this.scores.get(t));
+  }
+
+  get kind() { return "mirror"; }
+  toJSON() { return { ...super.toJSON(), scores: [...this.scores].map(([team, s]) => [team.id, s]) }; }
 }
 
 /* Levels 5-6 prompts. Fixed, reviewed list (placeholders; the team may change them). */
@@ -1590,6 +1634,7 @@ JudgedTrial.WRITING_SECONDS = 180;    // writing timer: 3 minutes
 JudgedTrial.BOT_ANSWER = "Bot answer";
 Trial.SopTrial = SopTrial;
 Trial.AutoTrial = AutoTrial;
+Trial.MirrorTrial = MirrorTrial;
 Trial.JudgedTrial = JudgedTrial;
 return Trial;
 })();
@@ -1870,6 +1915,35 @@ Economy.POINTS = POINTS;
 return Economy;
 })();
 
+/* ---------- rules/ReadyCheck.js ---------- */
+const ReadyCheck = (() => {
+/* Ready Check (Part 13): an untimed one-click step waits until every active player
+   (not Stuck, not idle) has clicked Ready. Bots answer at once through Bots.hooks.onReadyCheck.
+   Idle players drop out of the total, so a step never waits on someone who is away.
+   The screen reads counts only through Game.readyView(p): no names, no ids, no bot flags. */
+class ReadyCheck {
+  constructor() { this.key = null; this.ids = new Set(); }
+  /* Open the check for this step key. Same key: keep the ready set. New key (or none): reset. */
+  openFor(key) {
+    if (this.key === key) return false;
+    this.key = key;
+    this.ids = new Set();
+    return true;
+  }
+  clear() { this.key = null; this.ids = new Set(); }
+  has(id) { return this.ids.has(id); }
+  add(id) { this.ids.add(id); }
+  toJSON() { return this.key === null ? null : { key: this.key, ids: [...this.ids] }; }
+  /* Older saves have no ready field: they load with an empty set. */
+  static fromJSON(data) {
+    const r = new ReadyCheck();
+    if (data && data.key != null) { r.key = data.key; r.ids = new Set(data.ids); }
+    return r;
+  }
+}
+return ReadyCheck;
+})();
+
 /* ---------- rules/Game.js ---------- */
 const Game = (() => {
 /* Game: runs the rounds in step order and applies every rule.
@@ -1913,8 +1987,8 @@ const AUTO_ADVANCE_SECONDS = { glitchReport: 30, statsUpdate: 30 };
 const GRADUATION_PLACE_SECONDS = 60;
 
 // Other step timers the engine runs when there is no host. The screen shows the countdown.
-// Gift window: 30 seconds.
-const STEP_SECONDS = { intermission: 90, openFloor: 90, sopTrial: 60, giftWindow: 30 };
+// Gift window: 30 seconds. Level 3's Presentation Day trial: 75 seconds.
+const STEP_SECONDS = { intermission: 90, openFloor: 90, sopTrial: 60, mirrorTrial: 75, giftWindow: 30 };
 
 // What must happen before advance() may leave each step.
 const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lockIn: "lockIn" };
@@ -1924,6 +1998,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      intermission  the first one only, before Level 1   ends: startNextRound
      openFloor                                            ends: advance (unanswered gifts expire)
      sop           Level 1 Trial, until the SOP is scored ends: closeSop (each board scored as it stands)
+     mirror        Level 3 Trial, while the room is watching ends: closeMirror (the last score set stands)
      writing       Levels 5-6, while writing is open     ends: closeWriting
      glitchReport  until accusations close                ends: closeGlitchReport
      giftWindow                                           ends: closeGiftWindow (Lock-in, earnings)
@@ -1933,6 +2008,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
    catches up exactly as if it never stopped. */
 const TIMER_SECONDS = {
   intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor, sop: STEP_SECONDS.sopTrial,
+  mirror: STEP_SECONDS.mirrorTrial,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -1957,7 +2033,9 @@ class Game {
     this.economy = new Economy();
     this.hooks = hooks;
     this._timer = this._makeTimer(clock);
+    this._ready = new ReadyCheck();
     this.syncAttendance();   // starts in intermission: paused
+    this._syncReady();
   }
 
   _makeTimer(clock) {
@@ -1986,6 +2064,7 @@ class Game {
     if (s === "trial") {
       const t = this.round.trial;
       if (t instanceof Trial.SopTrial && !this.didRun("runTrial")) return "sop";
+      if (t instanceof Trial.MirrorTrial && !this.didRun("runTrial")) return "mirror";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -1996,7 +2075,11 @@ class Game {
   }
   refreshTimer() { this._timer.refresh(); }
   secondsLeft(now) { return this._timer.secondsLeft(now); }
-  tick(now) { return this._timer.tick(now); }
+  tick(now) {
+    const closed = this._timer.tick(now);
+    this._recheckReady();
+    return closed;
+  }
   closeTimer(now) { return this._timer.close(now); }
   closeTimerAt(at) { this._timer.closeAt(at); }
   _closeTimerPhase(name) {
@@ -2004,6 +2087,7 @@ class Game {
       case "intermission": this.startNextRound(); break;
       case "openFloor": this.advance(); break;
       case "sop": this.closeSop(); break;
+      case "mirror": this.closeMirror(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -2055,6 +2139,7 @@ class Game {
       }
       if (r.state === "popup" || r.state === "missed") out.push({ player: p, ...r });
     }
+    this._recheckReady();
     return out;
   }
 
@@ -2109,6 +2194,67 @@ class Game {
     this.round.completed.add(action);
   }
 
+  /* ----- Ready Check (untimed one-click steps) ----- */
+  /* The current step's ready key, or null while no check is open. Only untimed one-click steps
+     have a key: intermission (Start Level / Next Level), briefing (Open the floor), a Run Trial
+     level before runTrial (trialRun), and any trial level after the run, before the All-hands
+     pays the costs (trialPay). */
+  _readyKey() {
+    const s = this.step;
+    if (s === "intermission") return this.level < 7 ? "intermission" : null;
+    if (s === "briefing") return "briefing";
+    if (s === "trial") {
+      if (this.didRun("runTrial")) return this.didRun("payTrialCosts") ? null : "trialPay";
+      return this.round.trial instanceof Trial.AutoTrial ? "trialRun" : null;
+    }
+    return null;
+  }
+  /* The click the ready check stands in for: the same call the screen used to make. */
+  _readyAdvance(key) {
+    if (key === "intermission") { if (this.timer) { this.closeTimer(); return null; } return this.startNextRound(); }
+    if (key === "briefing") { this.advance(); return null; }
+    if (key === "trialRun") return this.runTrial();
+    if (key === "trialPay") return this.endTrial();
+    return null;
+  }
+  /* Re-sync the check with the current step. Fires the bot hook only when a new check opens. */
+  _syncReady() {
+    const key = this._readyKey();
+    if (this._ready.openFor(key) && key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+  }
+  _readyActive() { return this.players.filter(p => p.isActive()); }
+  /* Every active player ready (0 active: advance at once). Runs the step's normal advance. */
+  _recheckReady() {
+    const key = this._ready.key;
+    if (!key) return null;
+    if (this._readyActive().some(p => !this._ready.has(p.id))) return null;
+    this._ready.clear();
+    const result = this._readyAdvance(key);
+    return { key, result };
+  }
+  /* A player clicks Ready. Refused when no check is open, or the player is Stuck, idle, or already ready. */
+  markReady(p) {
+    if (!this._ready.key) return { ok: false, reason: "No ready check is open." };
+    if (!this.players.includes(p)) return { ok: false, reason: "Not a player in this game." };
+    if (p.isStuck()) return { ok: false, reason: "Stuck players cannot ready up." };
+    if (p.idle) return { ok: false, reason: "Idle players cannot ready up." };
+    if (this._ready.has(p.id)) return { ok: false, reason: "Already ready." };
+    this._ready.add(p.id);
+    const done = this._recheckReady();
+    return { ok: true, advanced: !!done, result: done ? done.result : null };
+  }
+  /* All the screen may see: the step, the counts, and whether this player is ready. No names or ids. */
+  readyView(p) {
+    if (!this._ready.key) return null;
+    const active = this._readyActive();
+    return {
+      step: this._ready.key,
+      readyCount: active.filter(q => this._ready.has(q.id)).length,
+      total: active.length,
+      iAmReady: !!p && this._ready.has(p.id),
+    };
+  }
+
   /* Move to the next step. Refused if the current step is not finished. */
   advance() {
     if (this.step === "intermission") throw new Error("Intermission. Call startNextRound.");
@@ -2120,6 +2266,7 @@ class Game {
     const step = this.round.nextStep();
     this.syncAttendance();
     this.refreshTimer();
+    this._syncReady();
     return step;
   }
 
@@ -2137,6 +2284,7 @@ class Game {
     this.quietHeartBuff();
     this.syncAttendance();   // briefing: paused
     this.refreshTimer();
+    this._syncReady();
     return this.round;
   }
 
@@ -2186,6 +2334,7 @@ class Game {
 
   /* 2. Trial. The round's Trial ranks the teams; the top half win.
      Level 1: the screen sets a team's SOP score (teams with none get a random score).
+     Level 3: the screen sets a team's Presentation Day score from audience attention.
      Levels 5-6: players cast votes on startVote(), then runTrial. */
   sop() {
     this.mustBe("trial");
@@ -2219,6 +2368,27 @@ class Game {
   closeSop() {
     const ranking = this.sop().closeSop(this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  /* Level 3, Presentation Day: the screen reports the team's audience attention (0 to 100)
+     as it changes; the last score set before closeMirror stands. */
+  mirror() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.MirrorTrial)) throw new Error("This level has no presentation.");
+    return this.round.trial;
+  }
+  setMirrorScore(team, attention) {
+    const why = this.wrongStep("trial") || (!(this.round.trial instanceof Trial.MirrorTrial) ? "This level has no presentation." : null);
+    if (why) return { ok: false, reason: why };
+    this.mirror().setMirrorScore(team, attention);
+    return { ok: true };
+  }
+  /* The mirror timer ended (or the team wrapped up): score the room as it stands, then rank every team. */
+  closeMirror() {
+    const ranking = this.mirror().closeMirror(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   judged() {
@@ -2264,17 +2434,21 @@ class Game {
     this.mustBe("trial");
     const ranking = this.round.trial.runTrial(this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   payTrialCosts() {
     this.mustBe("trial");
     if (!this.didRun("runTrial")) throw new Error("Run the trial first (runTrial).");
     this.once("payTrialCosts");
-    return this.economy.payTrialCosts(this.players, this.round);
+    const out = this.economy.payTrialCosts(this.players, this.round);
+    this._syncReady();
+    return out;
   }
   /* Trial over: pay the cost (the trial must have run), then move to the Glitch Report. Returns the payments. */
   endTrial() {
     const out = this.payTrialCosts();
+    this.lastTrialPay = out;   // transient, for the All-hands screen; not saved
     this.advance();
     return out;
   }
@@ -2400,6 +2574,7 @@ class Game {
     }
     this.round.gritBonus = gritBonus;
     this.refreshTimer();
+    this._syncReady();
     return gritBonus;
   }
 
@@ -2421,6 +2596,7 @@ class Game {
       submissions: clone(this.submissions),
       attendance: { ...this.attendance.settings },
       rng: this.rng.getState(),
+      ready: this._ready.toJSON(),
       ...this._timer.toJSON(),
     };
   }
@@ -2439,9 +2615,11 @@ class Game {
       log: data.log.map(x => ({ ...x })), prompts: data.prompts.map(x => ({ ...x })), submissions: data.submissions.map(x => ({ ...x })),
       attendance: new Attendance(data.attendance), economy: new Economy(), hooks,
     });
+    g._ready = ReadyCheck.fromJSON(data.ready);
     g._timer = g._makeTimer(clock);
     g._timer.restore({ running: data.running, timer: data.timer });
     if (data.round) g.round = Round.fromJSON(data.round, { byId, trialFromJSON: d => Trial.fromJSON(d, { rng, teams, byId }) });
+    g._syncReady();
     if (tick) g.tick();
     return g;
   }
@@ -2646,6 +2824,10 @@ const Bots = {
       else if (name === "statsUpdate") Bots.statsUpdate(game);
       else if (name === "graduation") Bots.graduation(game);
     },
+    /* A Ready Check opened: every bot clicks Ready at once. No random draws. */
+    onReadyCheck(game) {
+      for (const p of game.players) if (p.isBot) game.markReady(p);
+    },
   },
 
   /* Bot votes: rank 3 players from other teams at random. */
@@ -2662,5 +2844,5 @@ const Bots = {
 return Bots;
 })();
 
-globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Trial, Attendance, Timer, Economy, Game, Bots });
+globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Trial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
 })();

@@ -346,6 +346,134 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .board-ov{position:fixed;inset:0;z-index:20;background:rgba(11,14,19,.78);display:grid;place-items:start center;overflow-y:auto;padding:24px 16px}
 .board-box{width:min(900px,100%);display:grid;gap:14px;background:var(--frame);border:4px solid var(--edge);border-radius:22px;box-shadow:inset 0 0 0 3px var(--frame3);padding:clamp(14px,3vw,24px)}
 .board-cols{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+/* Ready Check popup (game.js): untimed steps wait for every active player */
+.ready-box{width:min(420px,100%);justify-items:center;text-align:center}
+.ready-box p{font-size:20px;font-weight:700;margin:4px 0}
+.ready-box .row{justify-content:center}
 .board-t{border-collapse:collapse;width:100%}.board-t td{padding:4px 6px;border-bottom:2px solid var(--frame3)}.board-t td:last-child{text-align:right}
 .board-sub{display:grid;gap:2px;padding:8px 10px;border-radius:10px;border:3px solid var(--edge);background:#141922;overflow-wrap:anywhere;white-space:pre-wrap}
 .flag.Active{background:var(--ok)}.flag.Idle{background:var(--muted)}
+
+/* ===== Level 3: Presentation Day ===== */
+.preshead{display:grid;gap:8px;justify-items:center;text-align:center}
+.presday{font-family:var(--px);font-weight:700;font-size:clamp(2rem,6vw,3.4rem);letter-spacing:.06em;color:var(--gold);-webkit-text-stroke:2px #6b4a08;text-shadow:0 4px 0 #6b4a08,0 0 26px rgba(242,184,75,.45);animation:presflick 5s infinite steps(1)}
+@keyframes presflick{0%,93%{opacity:1}94%{opacity:.4}95%{opacity:1}97%{opacity:.6}98%{opacity:1}}
+.attn{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;background:#1d232e;border:3px solid var(--edge);border-radius:12px;padding:8px 14px}
+.atrk{height:18px;border-radius:9px;background:var(--edge);border:2px solid var(--edge);overflow:hidden}
+.atrk i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),#ffe08a);transition:width .3s}
+.atrk i.low{background:linear-gradient(90deg,var(--red2),var(--bad))}
+.apct{font-family:var(--px);font-weight:700;font-size:1.15rem;color:var(--gold);min-width:3em;text-align:right}
+.cables{display:flex;gap:8px;flex-wrap:wrap}
+.cable{border:3px solid var(--edge);border-radius:10px;background:var(--frame3);color:var(--ink);font-family:var(--mono);font-size:1rem;padding:6px 14px}
+.cable.sel{background:var(--gold);color:var(--edge)}
+.cable:disabled{opacity:.35;cursor:not-allowed}
+.mteams{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.mteam{display:grid;gap:4px;justify-items:center;text-align:center;border:3px solid var(--edge);border-radius:12px;background:var(--frame);padding:10px;color:var(--ink)}
+.mteam .mname{font-family:var(--cond);font-weight:800;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+.mteam .mport{font-family:var(--mono);font-size:.85rem;color:var(--sky)}
+.mteam .mstat{font-family:var(--mono);font-size:.85rem;color:var(--bad)}
+.mteam.on{background:var(--blue2)}
+.mteam.on .mstat{color:var(--ok)}
+.mteam:disabled{cursor:default}
+.mfiles{display:grid;gap:6px}
+.mfile{text-align:left;border:3px solid var(--edge);border-radius:10px;background:var(--cream);color:#2a1a0c;font-family:var(--mono);font-size:.95rem;padding:8px 12px}
+.mfile.bad{background:#ffb3bd}
+.mfile.ok{background:#9ee6a8}
+.mqa{display:grid;gap:8px}
+.mq{background:var(--edge);border:3px solid var(--pink);border-radius:12px;padding:10px 14px;font-family:var(--code);font-size:1.2rem;color:var(--sky)}
+.mopt{text-align:left;border:3px solid var(--edge);border-radius:10px;background:#1d232e;color:var(--ink);padding:8px 12px;display:flex;gap:10px;align-items:baseline}
+.mopt:hover:not(:disabled){filter:brightness(1.2)}
+.mopt .num{font-family:var(--px);color:var(--gold);min-width:1.5em}
+.mmsg{font-family:var(--code);font-size:1.15rem;color:var(--pink)}
+.locked.open{border-style:solid;border-color:var(--ok2)}
+.tag.g{background:var(--gold)}
+
+/* ===== Level 3: Teams login lobby, role split, sound and mic check, hype crew dance pad ===== */
+.lobby{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:8px}
+.ltile{display:grid;gap:4px;justify-items:center;text-align:center;border:3px solid var(--edge);border-radius:12px;background:var(--frame);padding:10px;color:var(--ink)}
+.ltile .mname{font-family:var(--cond);font-weight:800;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+.ltile.sel{border-color:var(--gold)}
+.ltile.in{background:var(--blue2)}
+.ltile .lstat{font-family:var(--mono);font-size:.85rem;color:var(--bad)}
+.ltile.in .lstat{color:var(--ok)}
+.ltile:disabled{cursor:default}
+.twofa{display:grid;gap:6px;margin-top:10px;padding:10px 14px;border:3px dashed var(--gold);border-radius:12px;background:#1d232e}
+.twofa .mono{font-family:var(--mono);font-size:1.05rem;color:var(--sky)}
+.faopts{display:flex;gap:8px}
+.roles p{margin:4px 0}
+.dpanel{border-color:var(--pink)}
+.dpad{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.dkey{width:52px;height:52px;border:3px solid var(--edge);border-radius:12px;background:var(--frame3);color:var(--ink);font-size:1.5rem;line-height:1}
+.dkey.now{border-color:var(--gold);background:var(--gold);color:var(--edge);animation:dkpulse .6s infinite}
+@keyframes dkpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+.dkey.hit{border-color:var(--ok);color:var(--ok)}
+.combo{font-family:var(--px);font-weight:700;color:var(--gold)}
+.dcam{font-family:var(--code);font-size:1.05rem;color:var(--pink);min-height:1.4em}
+.mixer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;margin:6px 0}
+.atrk.mix{position:relative;overflow:visible}
+.atrk.mix .zn{position:absolute;left:70%;width:15%;top:-4px;bottom:-4px;border:2px dashed var(--ok);border-radius:6px;pointer-events:none}
+.atrk.mix i.zone{background:linear-gradient(90deg,var(--ok2),var(--ok))}
+.mics{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cable.mic.done{border-color:var(--ok);color:var(--ok)}
+
+/* ===== Level 3 v2: signal-grab lobby, choreography dance cam, fail states ===== */
+.ltile.sig{gap:8px}
+.atrk.sig{position:relative;width:100%;height:14px;overflow:visible}
+.atrk.sig .zn{position:absolute;top:-3px;bottom:-3px;border:2px dashed var(--ok);border-radius:6px;pointer-events:none}
+.atrk.sig i{position:absolute;top:-2px;bottom:-2px;width:6px;margin-left:-3px;border-radius:3px;background:linear-gradient(180deg,var(--sky),#bfe3ff)}
+.atrk.sig i.hot{background:linear-gradient(180deg,var(--ok2),var(--ok));box-shadow:0 0 8px var(--ok)}
+.ltile.in .atrk.sig i{display:none}
+.ltile.in .atrk.sig .zn{border-style:solid}
+.choreo{display:flex;gap:10px;align-items:baseline;margin:4px 0}
+.mvg{font-size:2rem;font-family:var(--px);font-weight:700;color:var(--gold);min-width:1.2em;text-align:center}
+.mvg.used{color:var(--ok)}
+.mvnext{font-size:1.2rem;color:var(--ink);opacity:.7}
+.dancers{display:flex;gap:18px;justify-content:center;align-items:flex-end;min-height:120px;margin:6px 0}
+.dancer{width:72px;animation:didle .9s infinite ease-in-out}
+.dancer svg{width:100%;height:auto;display:block}
+.dancer:nth-child(2){animation-delay:.12s}
+.dancer:nth-child(3){animation-delay:.24s}
+.dancer:nth-child(4){animation-delay:.36s}
+.dancer.mv-left{animation:dmvleft .55s infinite ease-in-out}
+.dancer.mv-up{animation:dmvup .55s infinite ease-in-out}
+.dancer.mv-right{animation:dmvright .55s infinite ease-in-out}
+.dancer.mv-down{animation:dmvdown .55s infinite ease-in-out}
+.dancer.stumble{animation:dstumble .4s infinite}
+@keyframes didle{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes dmvleft{0%,100%{transform:rotate(0) translateX(0)}50%{transform:rotate(-12deg) translateX(-10px)}}
+@keyframes dmvup{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-16px) scale(1.04)}}
+@keyframes dmvright{0%,100%{transform:rotate(0) translateX(0)}50%{transform:rotate(12deg) translateX(10px)}}
+@keyframes dmvdown{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.78) translateY(6px)}}
+@keyframes dstumble{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
+.failnote{display:block;font-family:var(--px);font-weight:700;color:var(--bad);margin-bottom:6px}
+
+/* Level 3: one-second crew reveal between the lobby and showtime */
+.panel.ready{text-align:center;padding:18px}
+.readybig{font-family:var(--px);font-weight:700;font-size:2rem;letter-spacing:.08em;color:var(--gold);animation:rpulse .5s infinite}
+@keyframes rpulse{0%,100%{opacity:1}50%{opacity:.45}}
+.rdots{display:inline-block;animation:rpulse 1s infinite}
+
+/* ===== Level 1.0: rhythm lane, bot setup status ===== */
+.lane{position:relative;height:64px;border:3px solid var(--edge);border-radius:12px;background:#1d232e;overflow:hidden;margin:6px 0}
+.hitframe{position:absolute;left:0;top:0;bottom:0;width:25%;border-right:3px dashed var(--gold);background:rgba(242,184,75,.08)}
+.hitframe .perfect{position:absolute;left:0;top:0;bottom:0;width:50%;background:rgba(106,168,255,.15);border-right:2px solid var(--ok)}
+.note{position:absolute;top:50%;transform:translate(-50%,-50%);font-size:1.6rem;font-family:var(--px);font-weight:700;color:var(--ink)}
+.note.jperfect{color:var(--ok);text-shadow:0 0 10px var(--ok)}
+.note.jgood{color:var(--gold)}
+.note.jmiss{color:var(--bad);opacity:.4}
+.lane.rack{height:52px}
+.hitframe.plug{width:22%;background:rgba(242,184,75,.12)}
+.hitframe.plug b{position:absolute;left:0;top:0;bottom:0;width:45%;background:rgba(106,168,255,.15);border-right:2px solid var(--ok)}
+.note.cablebit{font-size:.8rem;font-family:var(--mono);font-weight:700;background:var(--cream);color:#2a1a0c;border:2px solid var(--edge);border-radius:8px;padding:4px 8px;white-space:nowrap}
+.note.cablebit.jplug{background:var(--ok);color:#10331a;border-color:var(--ok)}
+.note.cablebit.jpast{opacity:.25}
+.mfiles{display:flex;flex-wrap:wrap;gap:6px}
+.mfile{flex:1 1 44%}
+.atrk.qacd{height:10px;margin:4px 0 8px}
+.atrk.qacd i{background:linear-gradient(90deg,var(--ok2),var(--gold))}
+.atrk.qacd i.low{background:linear-gradient(90deg,var(--red2),var(--bad))}
+
+.bstatus{display:grid;gap:4px;margin:6px 0}
+.bstep{font-family:var(--mono);font-size:.95rem;color:var(--ink);opacity:.55}
+.bstep.now{color:var(--gold);opacity:1}
+.bstep.done{color:var(--ok);opacity:1}

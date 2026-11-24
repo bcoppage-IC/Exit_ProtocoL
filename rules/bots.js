@@ -167,6 +167,10 @@ const Bots = {
       else if (name === "statsUpdate") Bots.statsUpdate(game);
       else if (name === "graduation") Bots.graduation(game);
     },
+    /* A Ready Check opened: every bot clicks Ready at once. No random draws. */
+    onReadyCheck(game) {
+      for (const p of game.players) if (p.isBot) game.markReady(p);
+    },
   },
 
   /* Bot votes: rank 3 players from other teams at random. */
