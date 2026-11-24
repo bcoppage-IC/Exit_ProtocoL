@@ -25,9 +25,10 @@ classDiagram
     +Attendance attendance
     +Economy economy
     -Timer _timer
+    -ReadyCheck _ready
     +rng  function from Rng.seeded
     +bool host
-    +hooks  onStart, beforeClose
+    +hooks  onStart, beforeClose, onReadyCheck
     +log, prompts, submissions
     +step  current step, read-only
     +over  results ran, read-only
@@ -41,6 +42,14 @@ classDiagram
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
     +board() public view
     +results() endings
+    +markReady(), readyView() ready check
+    +toJSON(), fromJSON()$
+  }
+
+  class ReadyCheck {
+    +key  step the check is for, or none
+    +ids  players who clicked Ready
+    +openFor(key), clear(), has(id), add(id)
     +toJSON(), fromJSON()$
   }
 
@@ -200,13 +209,14 @@ classDiagram
   class Bots {
     <<plain object, not a class>>
     +SETTINGS  rates from sim_v2.py
-    +hooks  onStart, beforeClose
+    +hooks  onStart, beforeClose, onReadyCheck
     +soloGame(...), typicalSpend(type), makePlayer(id, name, type)
     +openFloor(), trial(), submit(), accusations(), gifts(), answer(), statsUpdate(), graduation(), vote()
     +allocate(p, n, final)
   }
 
   Game "1" *-- "1" Timer : _timer
+  Game "1" *-- "1" ReadyCheck : _ready
   Game "1" *-- "1" Economy : economy
   Game "1" *-- "1" Attendance : attendance
   Game "1" *-- "0..1" Round : current round
@@ -228,7 +238,7 @@ classDiagram
 
   Economy ..> Player : reads and updates
   Attendance ..> Player : reads and sets times
-  Bots ..> Game : connects only via hooks (onStart, beforeClose)
+  Bots ..> Game : connects only via hooks (onStart, beforeClose, onReadyCheck)
   Bots ..> Economy : allocate
   Bots ..> Player : makePlayer
   Bots ..> Team : soloGame

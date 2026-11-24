@@ -171,13 +171,35 @@ const nameKey=em=>String(em||"").trim().toLowerCase();
 function savedName(em){const k=nameKey(em);if(NAMES[k])return NAMES[k];try{return (JSON.parse(localStorage.getItem("ep.names")||"{}"))[k]||""}catch(e){return ""}}
 function saveName(em,name){const k=nameKey(em);if(!k||!name)return;NAMES[k]=name;try{const all=JSON.parse(localStorage.getItem("ep.names")||"{}");all[k]=name;localStorage.setItem("ep.names",JSON.stringify(all))}catch(e){}}
 function signOut(){saveName(S.email,S.name);endSession();S=fresh();render()}
-function startLevel(){if(!G.round){if(G.timer)G.closeTimer();else G.startNextRound()}S.prog.level=Math.max(S.prog.level,G.level);go(5)}
+/* Ready Check popup: untimed one-click steps wait until every active player clicks Ready
+   (rules/ReadyCheck.js). The screen reads counts only from G.readyView(ME) and sends clicks
+   to G.markReady(ME); it keeps no ready copy of its own. readyFor is which button opened
+   the popup (the step key it waits on), nothing else. */
+let readyFor=null;
+function readyPop(){let ov=$("#readyPop");if(ov)return ov;
+  ov=document.createElement("div");ov.id="readyPop";ov.className="board-ov";ov.hidden=true;
+  ov.innerHTML=`<div class="board-box ready-box"><span class="label">Ready check</span><p id="readyCt">Waiting for players: 0/0</p><div class="row"><button class="btn red" id="readyGo">Ready</button></div></div>`;
+  document.body.appendChild(ov);
+  $("#readyGo").onclick=()=>{if(G&&ME)G.markReady(ME);drawReadyPop()};
+  return ov}
+function readyUp(key){if(!G||!ME)return;readyFor=key;readyPop().hidden=false;drawReadyPop()}
+function drawReadyPop(){const ov=$("#readyPop");if(!ov||ov.hidden)return;
+  const v=G&&ME?G.readyView(ME):null;
+  if(!v||v.step!==readyFor){ov.hidden=true;const key=readyFor;readyFor=null;readyNav(key);return}
+  $("#readyCt").textContent=`Waiting for players: ${v.readyCount}/${v.total}`;
+  const b=$("#readyGo");b.disabled=v.iAmReady;b.textContent=v.iAmReady?"You're ready":"Ready"}
+/* The check completed (or the step moved on its own): run the navigation the button stood for. */
+function readyNav(key){
+  if(key==="intermission"){S.prog.level=Math.max(S.prog.level,G.level);if(S.step===9)resetRoundScreen();go(5)}
+  else if(key==="briefing")go(6);
+  else if(key==="trialRun")render();
+  else if(key==="trialPay"){S.pay=G.lastTrialPay&&G.lastTrialPay.get(ME)||null;go(8)}
+}
 const nextLevel=()=>EP.Round.LEVELS[R().n]||null;
 const canStartNext=()=>{const nx=nextLevel();return roundDone()&&!!nx&&nx.n<=BUILT_LEVELS};
 /* Per-round screen state resets when a new level starts (the rules keep the history). */
 function resetRoundScreen(){S.sop={pile:[],inTime:true};S.pay=null;S.acc={target:"",result:null};S.gw={received:[],sent:[]};S.of={msg:""};S.panel=false;S.mirror=freshMirror()}
-/* The previous level is done: start the next one at its briefing. */
-function startNextLevel(){if(!canStartNext())return;resetRoundScreen();G.startNextRound();S.prog.level=Math.max(S.prog.level,G.level);go(5)}
+/* The previous level is done: Start Level N opens a ready check, then the briefing (readyNav). */
 const R=()=>G&&G.round?G.round:new EP.Round(1);
 
 /* ---------- helpers ---------- */
@@ -209,7 +231,7 @@ function afterClose(closed){
     else if(n==="statsUpdate")S.prog.done=Math.max(S.prog.done,G.level);
   }
   render()}
-setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();mirrorTick()},250);
+setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop();mirrorTick()},250);
 
 /* ---------- navigation ---------- */
 function canBack(){if(S.step===0)return false;if(S.maxStep>=5&&S.step<=4)return false;return true}
@@ -234,11 +256,11 @@ function goForward(){
     case 1:go(2);return;
     case 2:S.name=S.draft.trim();if(S.wardFrom==="badge"){S.menu="badge";go(1)}else go(3);return;
     case 3:if(S.maxStep<5)newSession();go(4);return;
-    case 4:if(!S.arrived){if(S.arr==="elev")skipArrival();else arrivalAdvance();return}startLevel();return;
-    case 5:if(G.step==="briefing")G.advance();go(6);return;   /* Briefing > Open Floor (Game resumes Attendance) */
+    case 4:if(!S.arrived){if(S.arr==="elev")skipArrival();else arrivalAdvance();return}readyUp("intermission");return;
+    case 5:if(G.step==="briefing")readyUp("briefing");else go(6);return;   /* Briefing > Open Floor, once every active player is ready */
     case 6:applyOpenFloorEnd();go(7);return;
-    case 7:payCost();go(8);return;
-    case 9:roundDone()?startNextLevel():lockPoints();return;
+    case 7:if(G.didRun("payTrialCosts")){if(!S.pay&&G.lastTrialPay)S.pay=G.lastTrialPay.get(ME)||null;go(8)}else readyUp("trialPay");return;
+    case 9:if(!roundDone()){lockPoints();return}if(canStartNext())readyUp("intermission");return;
     default:go(S.step+1);
   }
 }
@@ -636,7 +658,7 @@ ${roles.hype.length?`<div class="panel dpanel"><span class="label">Dance crew ·
   <span class="hint">${hype} ${roles.hype.length>1?"dance":"dances"} on their own: +1 attention every few seconds, faster with more dancers. Their boost is +${m.danceBoost}/${MIR_DANCE_CAP}. Your job is the setup.</span></div>`:`<div class="panel"><span class="label">Dance crew</span><p class="hint">Nobody made the dance crew. Every second of attention is on you now.</p></div>`}
 ${m.msg?`<div class="mmsg">&gt; ${esc(m.msg)}</div>`:""}`}
 
-V[8]=()=>{const p=S.pay,g=S.gw,a=S.acc,k=R().attr;return `<div class="meeting">All-hands meeting</div>
+V[8]=()=>{const p=S.pay||(G&&G.lastTrialPay?G.lastTrialPay.get(ME):null)||{before:0,after:0,heartsUsed:0},g=S.gw,a=S.acc,k=R().attr;return `<div class="meeting">All-hands meeting</div>
 <div class="report shake"><span class="h">&gt; GLITCH REPORT: irregularities detected in your environment</span>
 <span>&gt; trial: Team Kestrel ${MYTEAM.won?"WIN":"LOSS"} · cost paid: ${AN[k]} −${R().cost}</span>
 ${G.round.drainOn(ME)?`<span>&gt; sabotage before the trial: ${AN[k]} −${G.round.drainOn(ME)}</span>`:""}
@@ -825,7 +847,7 @@ function bind(){
     $$("[data-sab]").forEach(b=>b.onclick=()=>{const r=G.sabotage(ME,MATE(b.dataset.sab));S.of.msg=r.ok?`You drained ${r.target.name} by ${r.drain}. They won't know it was you.`:r.reason;render()});
   }
   if(S.step===7&&R().trialKind==="auto"){
-    on("#runTrial",()=>{G.runTrial();render()});
+    on("#runTrial",()=>readyUp("trialRun"));
   }
   if(S.step===7&&R().trialKind==="mirror"){
     $$("[data-login]").forEach(b=>b.onclick=()=>grabSignal(+b.dataset.login));
@@ -891,10 +913,7 @@ function checkSop(){if(sopDone())return;G.closeTimer();sopScored();render()}   /
 /* Available steps: the display order, minus the steps already on the board. */
 function sopPile(){const b=G.sopBoard(MYTEAM);return S.sop.pile.filter(t=>!b.includes(t))}
 function sopScored(){const r=(G.round.sopResults||{})[MYTEAM.id];if(r&&r.endlessOut)S.found.loop=1}   /* nothing placed: no LOOP */
-function payCost(){
-  if(G.didRun("payTrialCosts"))return;
-  S.pay=G.endTrial().get(ME);   // pay the cost, then Trial > Glitch Report
-}
+/* All-hands pays the trial cost through a ready check (readyUp("trialPay")); Game.endTrial runs there. */
 /* Glitch Report ends early: bots accuse (hook), Exploit credit, gift window opens and bots gift (hook).
    The gift window closes on its own timer in Game: Lock-in, then Stats Update and earnings; bots place points (hook). */
 function endAccusations(){

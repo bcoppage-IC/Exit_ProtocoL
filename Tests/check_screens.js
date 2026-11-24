@@ -40,6 +40,9 @@ const w = dom.window, d = w.document;
 const $ = s => d.querySelector(s), $$ = s => [...d.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const next = () => $("#navNext").click();
+/* Untimed one-click steps open the Ready Check popup: navNext opens it, #readyGo clicks Ready.
+   Bots ready at once, so one click finishes the step in the solo test game. */
+const ready = () => { const b = $("#readyGo"); if (b && !b.disabled) b.click(); };
 const t0 = Date.now(), at = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";
 const log = (...a) => console.log(at(), ...a);
 let passed = 0;
@@ -69,13 +72,15 @@ async function creation(type = "coop") {
   for (let i = 0; i < 40 && !/Start Level 1/.test($("#navNext").textContent); i++) { next(); await sleep(200); }
 }
 async function level1(trialWait) {
-  next(); await sleep(50);   // > briefing
-  next(); await sleep(50);   // > open floor
+  next(); await sleep(30);   // Start Level 1: ready check opens
+  check("ready check popup shows, bots already ready", !!$("#readyPop") && !$("#readyPop").hidden && /Waiting for players: 15\/16/.test($("#readyCt").textContent), $("#readyCt") ? $("#readyCt").textContent : "no popup");
+  ready(); await sleep(50);   // > briefing
+  next(); ready(); await sleep(50);   // > open floor (ready check)
   next(); await sleep(50);   // > trial
   if (trialWait) { log("waiting " + trialWait / 1000 + " s in the trial"); await sleep(trialWait); }
   for (let i = 0; i < 6; i++) { const c = $("[data-pile]"); if (c) { c.click(); await sleep(5); } }
   $("#check").click(); await sleep(50);
-  next(); await sleep(50);   // > glitch report
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
   $("#skipAcc").click(); await sleep(50);
   log("gift window open, timer " + ($("#tmr") ? $("#tmr").textContent : "?"));
   const start = Date.now();
@@ -91,14 +96,14 @@ async function level1(trialWait) {
 /* Level 2 (stand-in trial) and Level 3 (Presentation Day: lobby, setup, dance), fast-forwarding the gift window
    through the page clock instead of waiting 30 s. */
 async function level2() {
-  next(); await sleep(50);   // start Level 2 > briefing
+  next(); ready(); await sleep(50);   // start Level 2 (ready check) > briefing
   check("Level 2 briefing shows", /Sprint 1/.test($("#stage").innerHTML));
-  next(); await sleep(50);   // > open floor
+  next(); ready(); await sleep(50);   // > open floor (ready check)
   next(); await sleep(50);   // > trial
   check("Level 2 stand-in trial shows", /Run the trial/.test($("#stage").innerHTML));
-  $("#runTrial").click(); await sleep(50);
+  $("#runTrial").click(); ready(); await sleep(50);   // run the trial (ready check)
   check("Level 2 trial scored", /Score \d of 7/.test($("#stage").innerHTML));
-  next(); await sleep(50);   // > glitch report
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
   $("#skipAcc").click(); await sleep(50);
   w.eval("G.closeTimer(); render()"); await sleep(50);   // gift window closes now, then redraw
   next(); await sleep(50);   // > stats update
@@ -107,9 +112,9 @@ async function level2() {
   check("points locked, Level 3 unlocked", /Start Level 3/.test($("#navNext").textContent), $("#navNext").textContent);
 }
 async function level3() {
-  next(); await sleep(50);   // start Level 3 > briefing
+  next(); ready(); await sleep(50);   // start Level 3 (ready check) > briefing
   check("Level 3 briefing shows", /Presentation Day/.test($("#stage").innerHTML));
-  next(); await sleep(50);   // > open floor
+  next(); ready(); await sleep(50);   // > open floor (ready check)
   next(); await sleep(50);   // > trial
   check("PRESENTATION DAY shows", /PRESENTATION DAY/.test($("#stage").innerHTML));
   // Connect-the-team minigame: grab each signal in the green band before the doors close
@@ -214,7 +219,7 @@ async function level3() {
   check("all three questions closed", w.eval("S.mirror.qaIdx") >= 3);
   $("#wrapUp").click(); await sleep(50);
   check("presentation scored", /Score \d of 7/.test($("#stage").innerHTML));
-  next(); await sleep(50);   // > glitch report
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
   $("#skipAcc").click(); await sleep(50);
   w.eval("G.closeTimer(); render()"); await sleep(50);
   next(); await sleep(50);   // > stats update
@@ -227,7 +232,7 @@ async function level3() {
    The rhythm lane is your game; the setup crew works the deck on its own and wraps the trial itself. */
 async function danceCrew() {
   w.eval("devJump(3)"); await sleep(250);
-  next(); await sleep(80);   // briefing > open floor
+  next(); ready(); await sleep(80);   // briefing > open floor (ready check)
   next(); await sleep(80);   // > trial (lobby)
   w.eval("const mt=MYTEAM.mates(ME); S.mirror.roles={crew:mt.slice(0,2),hype:[ME,mt[2]]}");   // pin the deal: you dance
   const t0 = Date.now();   // connect everyone, parallel grabs
@@ -292,8 +297,8 @@ async function walk(k, until) {   // hold a key until the condition holds, or th
   key("keyup", k); await sleep(40);
 }
 async function breakoutLabel() {
-  next(); await sleep(50);   // > briefing
-  next(); await sleep(100);  // > open floor (map)
+  next(); ready(); await sleep(50);   // Start Level 1 (ready check) > briefing
+  next(); ready(); await sleep(100);  // > open floor (ready check, map)
   /* Stop random ghost hops so a ghost near the Breakout Room table cannot flip USE from "Sabotage" to "Listen". */
   w.eval("W.ghostT = Infinity; W.near = -1; W.ghostPos.forEach(p => { p.on = false; p.x = -9999; p.y = -9999; });");
   await walk("s");                       // down to the elevator wall

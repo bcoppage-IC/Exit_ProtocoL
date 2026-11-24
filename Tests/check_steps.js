@@ -1161,5 +1161,89 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("Empty sets hearts to 0", h.count === 0, h.count);
 }
 
+// Ready Check: untimed one-click steps wait until every active player clicks Ready (Part 13).
+{
+  const mk = hooked => {
+    const ps = Array.from({ length: 16 }, (_, i) => EP.Bots.makePlayer(i, "R" + i, "coop"));
+    ps[0].isBot = false; ps[6].isBot = false;   // 2 humans, 14 bots
+    const ts = [0, 1, 2, 3].map(i => new EP.Team({ id: i, name: "RT" + i, members: ps.slice(i * 4, i * 4 + 4) }));
+    return new EP.Game({ teams: ts, rng: () => 0.5, ...(hooked ? { hooks: EP.Bots.hooks } : {}) });
+  };
+  const allReady = g => g.players.forEach(p => g.markReady(p));
+
+  // Hookless: nobody is ready until they click.
+  const g = mk(false);
+  let v = g.readyView(g.players[0]);
+  expect("Ready: a check opens at the first intermission", v && v.step === "intermission" && v.readyCount === 0 && v.total === 16, JSON.stringify(v));
+  expect("Ready: view is only step, counts and iAmReady", v && Object.keys(v).sort().join(",") === "iAmReady,readyCount,step,total");
+  expect("Ready: view leaks no names, ids or bot flags", v && !/R\d|isBot|name|id/.test(JSON.stringify(v)));
+  refusedResult("Ready: not a player of this game", g.markReady(EP.Bots.makePlayer(99, "X", "coop")));
+  const r1 = g.markReady(g.players[0]);
+  expect("Ready: the step waits at 1/16", r1.ok && !r1.advanced && g.step === "intermission");
+  v = g.readyView(g.players[0]);
+  expect("Ready: count 1 of 16, iAmReady set", v.readyCount === 1 && v.total === 16 && v.iAmReady === true, JSON.stringify(v));
+  refusedResult("Ready: already ready", g.markReady(g.players[0]));
+  g.players.forEach(p => { if (p.isBot) g.markReady(p); });
+  expect("Ready: the step waits at 15/16", g.step === "intermission" && g.readyView(g.players[6]).readyCount === 15);
+  const r2 = g.markReady(g.players[6]);
+  expect("Ready: the last Ready starts Level 1", r2.ok && r2.advanced && g.level === 1 && g.step === "briefing");
+  v = g.readyView(g.players[6]);
+  expect("Ready: the briefing check opens next", v && v.step === "briefing" && v.readyCount === 0 && v.total === 16, JSON.stringify(v));
+
+  // Refusals: idle and Stuck players cannot ready; no check open on timed steps.
+  const g3 = mk(false);
+  g3.players[0].idle = true;
+  refusedResult("Ready: idle player", g3.markReady(g3.players[0]));
+  g3.players[0].idle = false;
+  g3.players[0].glitches = 2;
+  refusedResult("Ready: Stuck player", g3.markReady(g3.players[0]));
+  g3.players[0].glitches = 0;
+  allReady(g3); allReady(g3);   // intermission, then briefing
+  expect("Ready: two checks land in Open Floor", g3.step === "openFloor", g3.step);
+  expect("Ready: no check on a timed step", g3.readyView(g3.players[0]) === null);
+  refusedResult("Ready: no check open", g3.markReady(g3.players[0]));
+
+  // Idle players drop out of the total; the last one going idle unblocks the step.
+  const g4 = mk(false);
+  g4.players.forEach(p => { if (p.id !== 6) g4.markReady(p); });   // 15/16, waiting on P6
+  expect("Ready: waiting on one player", g4.step === "intermission" && g4.readyView(g4.players[0]).readyCount === 15);
+  g4.players[6].idle = true;
+  g4.checkAttendance(Date.now());
+  expect("Ready: the last waiting player goes idle, the step advances", g4.level === 1 && g4.step === "briefing", g4.step);
+
+  // Bots ready at once through the hook, with zero random draws.
+  let draws = 0;
+  const ps = Array.from({ length: 16 }, (_, i) => EP.Bots.makePlayer(i, "R" + i, "coop"));
+  ps[0].isBot = false; ps[6].isBot = false;
+  const ts = [0, 1, 2, 3].map(i => new EP.Team({ id: i, name: "RT" + i, members: ps.slice(i * 4, i * 4 + 4) }));
+  const g5 = new EP.Game({ teams: ts, rng: () => { draws++; return 0.5; }, hooks: EP.Bots.hooks });
+  const v5 = g5.readyView(g5.players[0]);
+  expect("Ready: bots ready as soon as the check opens", v5.readyCount === 14 && v5.total === 16, JSON.stringify(v5));
+  expect("Ready: the bot hook draws no random numbers", draws === 0, draws);
+
+  // Run Trial levels (2, 4): the check gates runTrial, then payTrialCosts.
+  const g6 = mk(false);
+  allReady(g6); allReady(g6);                    // intermission, briefing (Level 1)
+  g6.advance();                                  // open floor > trial (Level 1: SOP, no check)
+  expect("Ready: SOP trials have no check", g6.readyView(g6.players[0]) === null);
+  g6.closeSop(); g6.payTrialCosts(); g6.advance(); g6.endGlitchReport();
+  g6.advance(); g6.advance(); g6.lockIn(); g6.advance();
+  g6.computeEarnings(); g6.placeAllRemaining(); g6.finishRound();
+  allReady(g6);                                  // intermission > Level 2 briefing
+  allReady(g6);                                  // briefing > open floor
+  g6.advance();                                  // open floor > trial (Level 2: Run Trial)
+  expect("Ready: Level 2 is a Run Trial level", g6.round.trial instanceof EP.Trial.AutoTrial);
+  v = g6.readyView(g6.players[0]);
+  expect("Ready: the Run Trial check opens before the run", v && v.step === "trialRun" && v.readyCount === 0 && v.total === 16, JSON.stringify(v));
+  g6.runTrial();   // the direct call still works (rules tests, dev jump)
+  expect("Ready: runTrial direct call still works", g6.didRun("runTrial"));
+  v = g6.readyView(g6.players[0]);
+  expect("Ready: the All-hands check opens after the run", v && v.step === "trialPay", JSON.stringify(v));
+  g6.players.forEach(p => { if (p.id !== 0) g6.markReady(p); });
+  expect("Ready: All-hands waits at 15/16", g6.step === "trial" && !g6.didRun("payTrialCosts"));
+  const r6 = g6.markReady(g6.players[0]);
+  expect("Ready: the last Ready pays and moves to the Glitch Report", r6.ok && r6.advanced && g6.step === "glitchReport" && r6.result instanceof Map, g6.step);
+}
+
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

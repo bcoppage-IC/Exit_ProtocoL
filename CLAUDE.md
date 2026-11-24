@@ -159,6 +159,8 @@ Each level opens with a **Briefing** (no player actions). After Stats Update the
 5. **Lock-in:** any player still below 0, or with a missed check-in nobody saved, glitches. Reboot. Empathy.
 6. **Stats Update:** earn points, place them, refill hearts by 1. Ends on its own after 30 seconds, with a countdown on screen. Points not placed by then are placed by the bot placement rule; points the player already placed stay.
 
+**Ready Check (decided):** untimed one-click steps use a Ready Check. These are: Start Level / Next Level (Intermission), the Briefing's Open the floor, Run Trial on stand-in trial levels, and the All-hands that pays trial costs. Every active player must click Ready. Bots ready at once. Idle players are not counted. Timed steps are unchanged.
+
 ### Glitch, reboot, Stuck
 - Glitching: any attribute below 0. Exactly 0 is safe. A missed Attendance check-in before the gift window closes also sets Glitching (see Attendance glitch below).
 - A gift that brings the attribute to 0 or more cancels the glitch.

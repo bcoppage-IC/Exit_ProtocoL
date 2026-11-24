@@ -1915,6 +1915,35 @@ Economy.POINTS = POINTS;
 return Economy;
 })();
 
+/* ---------- rules/ReadyCheck.js ---------- */
+const ReadyCheck = (() => {
+/* Ready Check (Part 13): an untimed one-click step waits until every active player
+   (not Stuck, not idle) has clicked Ready. Bots answer at once through Bots.hooks.onReadyCheck.
+   Idle players drop out of the total, so a step never waits on someone who is away.
+   The screen reads counts only through Game.readyView(p): no names, no ids, no bot flags. */
+class ReadyCheck {
+  constructor() { this.key = null; this.ids = new Set(); }
+  /* Open the check for this step key. Same key: keep the ready set. New key (or none): reset. */
+  openFor(key) {
+    if (this.key === key) return false;
+    this.key = key;
+    this.ids = new Set();
+    return true;
+  }
+  clear() { this.key = null; this.ids = new Set(); }
+  has(id) { return this.ids.has(id); }
+  add(id) { this.ids.add(id); }
+  toJSON() { return this.key === null ? null : { key: this.key, ids: [...this.ids] }; }
+  /* Older saves have no ready field: they load with an empty set. */
+  static fromJSON(data) {
+    const r = new ReadyCheck();
+    if (data && data.key != null) { r.key = data.key; r.ids = new Set(data.ids); }
+    return r;
+  }
+}
+return ReadyCheck;
+})();
+
 /* ---------- rules/Game.js ---------- */
 const Game = (() => {
 /* Game: runs the rounds in step order and applies every rule.
@@ -2004,7 +2033,9 @@ class Game {
     this.economy = new Economy();
     this.hooks = hooks;
     this._timer = this._makeTimer(clock);
+    this._ready = new ReadyCheck();
     this.syncAttendance();   // starts in intermission: paused
+    this._syncReady();
   }
 
   _makeTimer(clock) {
@@ -2044,7 +2075,11 @@ class Game {
   }
   refreshTimer() { this._timer.refresh(); }
   secondsLeft(now) { return this._timer.secondsLeft(now); }
-  tick(now) { return this._timer.tick(now); }
+  tick(now) {
+    const closed = this._timer.tick(now);
+    this._recheckReady();
+    return closed;
+  }
   closeTimer(now) { return this._timer.close(now); }
   closeTimerAt(at) { this._timer.closeAt(at); }
   _closeTimerPhase(name) {
@@ -2104,6 +2139,7 @@ class Game {
       }
       if (r.state === "popup" || r.state === "missed") out.push({ player: p, ...r });
     }
+    this._recheckReady();
     return out;
   }
 
@@ -2158,6 +2194,67 @@ class Game {
     this.round.completed.add(action);
   }
 
+  /* ----- Ready Check (untimed one-click steps) ----- */
+  /* The current step's ready key, or null while no check is open. Only untimed one-click steps
+     have a key: intermission (Start Level / Next Level), briefing (Open the floor), a Run Trial
+     level before runTrial (trialRun), and any trial level after the run, before the All-hands
+     pays the costs (trialPay). */
+  _readyKey() {
+    const s = this.step;
+    if (s === "intermission") return this.level < 7 ? "intermission" : null;
+    if (s === "briefing") return "briefing";
+    if (s === "trial") {
+      if (this.didRun("runTrial")) return this.didRun("payTrialCosts") ? null : "trialPay";
+      return this.round.trial instanceof Trial.AutoTrial ? "trialRun" : null;
+    }
+    return null;
+  }
+  /* The click the ready check stands in for: the same call the screen used to make. */
+  _readyAdvance(key) {
+    if (key === "intermission") { if (this.timer) { this.closeTimer(); return null; } return this.startNextRound(); }
+    if (key === "briefing") { this.advance(); return null; }
+    if (key === "trialRun") return this.runTrial();
+    if (key === "trialPay") return this.endTrial();
+    return null;
+  }
+  /* Re-sync the check with the current step. Fires the bot hook only when a new check opens. */
+  _syncReady() {
+    const key = this._readyKey();
+    if (this._ready.openFor(key) && key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+  }
+  _readyActive() { return this.players.filter(p => p.isActive()); }
+  /* Every active player ready (0 active: advance at once). Runs the step's normal advance. */
+  _recheckReady() {
+    const key = this._ready.key;
+    if (!key) return null;
+    if (this._readyActive().some(p => !this._ready.has(p.id))) return null;
+    this._ready.clear();
+    const result = this._readyAdvance(key);
+    return { key, result };
+  }
+  /* A player clicks Ready. Refused when no check is open, or the player is Stuck, idle, or already ready. */
+  markReady(p) {
+    if (!this._ready.key) return { ok: false, reason: "No ready check is open." };
+    if (!this.players.includes(p)) return { ok: false, reason: "Not a player in this game." };
+    if (p.isStuck()) return { ok: false, reason: "Stuck players cannot ready up." };
+    if (p.idle) return { ok: false, reason: "Idle players cannot ready up." };
+    if (this._ready.has(p.id)) return { ok: false, reason: "Already ready." };
+    this._ready.add(p.id);
+    const done = this._recheckReady();
+    return { ok: true, advanced: !!done, result: done ? done.result : null };
+  }
+  /* All the screen may see: the step, the counts, and whether this player is ready. No names or ids. */
+  readyView(p) {
+    if (!this._ready.key) return null;
+    const active = this._readyActive();
+    return {
+      step: this._ready.key,
+      readyCount: active.filter(q => this._ready.has(q.id)).length,
+      total: active.length,
+      iAmReady: !!p && this._ready.has(p.id),
+    };
+  }
+
   /* Move to the next step. Refused if the current step is not finished. */
   advance() {
     if (this.step === "intermission") throw new Error("Intermission. Call startNextRound.");
@@ -2169,6 +2266,7 @@ class Game {
     const step = this.round.nextStep();
     this.syncAttendance();
     this.refreshTimer();
+    this._syncReady();
     return step;
   }
 
@@ -2186,6 +2284,7 @@ class Game {
     this.quietHeartBuff();
     this.syncAttendance();   // briefing: paused
     this.refreshTimer();
+    this._syncReady();
     return this.round;
   }
 
@@ -2269,6 +2368,7 @@ class Game {
   closeSop() {
     const ranking = this.sop().closeSop(this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   /* Level 3, Presentation Day: the screen reports the team's audience attention (0 to 100)
@@ -2288,6 +2388,7 @@ class Game {
   closeMirror() {
     const ranking = this.mirror().closeMirror(this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   judged() {
@@ -2333,17 +2434,21 @@ class Game {
     this.mustBe("trial");
     const ranking = this.round.trial.runTrial(this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   payTrialCosts() {
     this.mustBe("trial");
     if (!this.didRun("runTrial")) throw new Error("Run the trial first (runTrial).");
     this.once("payTrialCosts");
-    return this.economy.payTrialCosts(this.players, this.round);
+    const out = this.economy.payTrialCosts(this.players, this.round);
+    this._syncReady();
+    return out;
   }
   /* Trial over: pay the cost (the trial must have run), then move to the Glitch Report. Returns the payments. */
   endTrial() {
     const out = this.payTrialCosts();
+    this.lastTrialPay = out;   // transient, for the All-hands screen; not saved
     this.advance();
     return out;
   }
@@ -2469,6 +2574,7 @@ class Game {
     }
     this.round.gritBonus = gritBonus;
     this.refreshTimer();
+    this._syncReady();
     return gritBonus;
   }
 
@@ -2490,6 +2596,7 @@ class Game {
       submissions: clone(this.submissions),
       attendance: { ...this.attendance.settings },
       rng: this.rng.getState(),
+      ready: this._ready.toJSON(),
       ...this._timer.toJSON(),
     };
   }
@@ -2508,9 +2615,11 @@ class Game {
       log: data.log.map(x => ({ ...x })), prompts: data.prompts.map(x => ({ ...x })), submissions: data.submissions.map(x => ({ ...x })),
       attendance: new Attendance(data.attendance), economy: new Economy(), hooks,
     });
+    g._ready = ReadyCheck.fromJSON(data.ready);
     g._timer = g._makeTimer(clock);
     g._timer.restore({ running: data.running, timer: data.timer });
     if (data.round) g.round = Round.fromJSON(data.round, { byId, trialFromJSON: d => Trial.fromJSON(d, { rng, teams, byId }) });
+    g._syncReady();
     if (tick) g.tick();
     return g;
   }
@@ -2715,6 +2824,10 @@ const Bots = {
       else if (name === "statsUpdate") Bots.statsUpdate(game);
       else if (name === "graduation") Bots.graduation(game);
     },
+    /* A Ready Check opened: every bot clicks Ready at once. No random draws. */
+    onReadyCheck(game) {
+      for (const p of game.players) if (p.isBot) game.markReady(p);
+    },
   },
 
   /* Bot votes: rank 3 players from other teams at random. */
@@ -2731,5 +2844,5 @@ const Bots = {
 return Bots;
 })();
 
-globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Trial, Attendance, Timer, Economy, Game, Bots });
+globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Trial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
 })();
