@@ -128,7 +128,7 @@ Hannah's file boundaries:
 | 1 | Boot Up | SOP mini-game | Grit | 2 | `SopTrial`: SOP score (0-7) |
 | 2 | Sprint 1 | Split Brief | Collaboration | 3 | `SplitBriefTrial`: post-twist board score (0-5) |
 | 3 | The Mirror | Presentation Day | Focus | 3 | `MirrorTrial`: attention score (0-7) |
-| 4 | Geek Week | Testing challenge | Initiative | 4 | `GeekWeekTrial`: SQL puzzles solved (0-12) |
+| 4 | Geek Week | Testing challenge | Initiative | 4 | `GeekWeekTrial`: SQL puzzles solved (0-15) |
 | 5 | Sprint 2 | Fix the broken team | Composure | 4 | `JudgedTrial`: player vote |
 | 6 | Sprint 3 | Final build and dream speech | Composure | 5 | `JudgedTrial`: player vote |
 | 7 | Graduation | Crack the simulation | All 5 | 0 | Graduation check |

@@ -547,8 +547,8 @@ async function fullSevenLevelGame() {
       })()`);
       check("Level 3 trial result screen shows rules score, attention, ranking, and team summary (no tie rule)", res3.rowsMatch && res3.tieOk && res3.summaryOk && res3.winLossOk && res3.costOk && res3.clean);
     } else if (kind === "geekWeek") {
-      check("Level 4 renders Geek Week puzzle UI with query, tile bank, Check, and timer",
-        !!$("#gwQuery") && !!$("#gwBank") && !!$("#gwCheck") && !!$("#gwTmr"));
+      check("Level 4 renders Geek Week puzzle UI with task, query, tile bank, Check, and timer",
+        !!$("#gwTask") && $("#gwTask").textContent.length > 10 && !!$("#gwQuery") && !!$("#gwBank") && !!$("#gwCheck") && !!$("#gwTmr"));
       // Wrong check first: blank 0 gets a tile outside its accept list, so the answer is always wrong.
       const gwWrong = w.eval(`(() => {
         const v = G.geekWeekView(ME);

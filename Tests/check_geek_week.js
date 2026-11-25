@@ -1,4 +1,4 @@
-/* Unit tests for Level 4 GeekWeekTrial (rules only): 12-puzzle data validity, per-player seeded
+/* Unit tests for Level 4 GeekWeekTrial (rules only): 15-puzzle data validity, per-player seeded
    queues, scoring, wrong answers, idle/Stuck rejection, hidden tie-breaks, bots on hooks,
    save/load mid-puzzle, geekWeekView privacy, and two humans on one team.
    Fixed seeds throughout (Rng.seeded). Never uses Math.random.
@@ -55,7 +55,8 @@ function runTicks(g, clock, seconds) {
 
 console.log("-- 1. Puzzle data validity");
 {
-  expect("12 puzzles, unique ids", PUZZLES.length === 12 && new Set(PUZZLES.map(p => p.id)).size === 12);
+  expect("15 puzzles, unique ids", PUZZLES.length === 15 && new Set(PUZZLES.map(p => p.id)).size === 15);
+  expect("Every puzzle has a task line of context", PUZZLES.every(p => typeof p.task === "string" && p.task.length > 10));
   let shapesOk = true, answersInBank = true, acceptInBank = true, hasDistractors = true, blankCountOk = true;
   for (const p of PUZZLES) {
     const nulls = p.parts.filter(x => x === null).length;
@@ -82,6 +83,10 @@ console.log("-- 1. Puzzle data validity");
   }
   expect("Filled queries use no LIMIT or TOP", noLimitTop);
   expect("Filled queries keep clause order (JOIN/ON, WHERE, GROUP BY, HAVING, ORDER BY)", orderOk);
+
+  const semi = PUZZLES.find(p => p.id === "gw15");
+  expect("gw15 closes the query with a semicolon tile", !!semi && semi.blanks.length === 1 && semi.blanks[0].tile === ";" &&
+    fillSql(semi, [";"]).trimEnd().endsWith(";") && semi.bank.filter(t => /^\W+$/.test(t)).length >= 3);
 }
 
 console.log("-- 2. Per-player seeded queues");
@@ -92,7 +97,7 @@ console.log("-- 2. Per-player seeded queues");
   const before = rng.getState();
   const qa = t.queueFor(a), qb = t.queueFor(b);
   const after = rng.getState();
-  expect("Queue is a permutation of the 12 puzzles", [...qa].sort((x, y) => x - y).join(",") === [...Array(12).keys()].join(","));
+  expect("Queue is a permutation of the 15 puzzles", [...qa].sort((x, y) => x - y).join(",") === [...Array(15).keys()].join(","));
   expect("Two players get different queues", qa.join(",") !== qb.join(","));
   expect("Queue order costs zero Rng draws", JSON.stringify(before) === JSON.stringify(after));
   const t2 = new GeekWeekTrial(Rng.seeded(7));
@@ -124,15 +129,15 @@ console.log("-- 3. Scoring and wrong answers");
   const dupRes = dup.blanks.length > 1 ? g.geekWeekCheck(me, dup.id, dupTiles) : { ok: false, reason: "n/a" };
   expect("Reusing one tile twice is rejected", dup.blanks.length < 2 || (!dupRes.ok && /valid set/.test(dupRes.reason)));
 
-  // Accepted alternative: INNER JOIN where JOIN is the listed tile (gw04 is in every queue somewhere)
-  const altPuzzle = PUZZLES.find(p => p.id === "gw04");
+  // Accepted alternative: INNER JOIN where JOIN is the listed tile (gw06 is in every queue somewhere)
+  const altPuzzle = PUZZLES.find(p => p.id === "gw06");
   const altTiles = correctTiles(altPuzzle);
   altTiles[0] = altPuzzle.bank.indexOf("INNER JOIN");
   let altOk = false;
-  for (let guard = 0; guard < 12 && !altOk; guard++) {
+  for (let guard = 0; guard < 15 && !altOk; guard++) {
     const cur = t.currentPuzzle(me);
-    const res = g.geekWeekCheck(me, cur.id, cur.id === "gw04" ? altTiles : correctTiles(cur));
-    altOk = cur.id === "gw04" && res.correct;
+    const res = g.geekWeekCheck(me, cur.id, cur.id === "gw06" ? altTiles : correctTiles(cur));
+    altOk = cur.id === "gw06" && res.correct;
   }
   expect("Accepted alternative (INNER JOIN) counts as correct", altOk);
 

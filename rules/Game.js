@@ -780,7 +780,7 @@ class Game {
       level: this.level,
       secondsLeft: this.running ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
       timeSeconds: Trial.GeekWeekTrial.TRIAL_SECONDS,
-      puzzle: puzzle ? { id: puzzle.id, parts: puzzle.parts.slice(), blankCount: puzzle.blanks.length, bank: puzzle.bank.slice() } : null,
+      puzzle: puzzle ? { id: puzzle.id, task: puzzle.task, parts: puzzle.parts.slice(), blankCount: puzzle.blanks.length, bank: puzzle.bank.slice() } : null,
       puzzleNumber: st.puzzleNumber,
       totalPuzzles: maxScore,
       solved: st.solved,

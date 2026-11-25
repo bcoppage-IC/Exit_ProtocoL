@@ -501,3 +501,4 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .gw-mark{font-family:var(--mono);font-weight:700}
 .gw-mark.ok{color:var(--ok)}
 .gw-mark.bad{color:var(--bad)}
+.gw-task{margin:0;font-size:1.05rem;font-weight:600;color:var(--sky)}

@@ -67,6 +67,7 @@
 <div class="panel"><div class="row" style="justify-content:space-between"><span class="label">Puzzle ${view.puzzleNumber} of ${view.totalPuzzles}</span><span class="counter" id="gwTmr">${fmt(view.secondsLeft || 0)}</span></div>
 <div class="row" style="justify-content:space-between"><span class="hint">Solved ${view.solved} · Mistakes ${view.mistakes}</span><span class="hint" id="gwTeam">Team score ${view.teamScore} of ${view.maxScore}</span></div></div>
 <div class="panel gw-panel"><span class="label" id="gwQueryHead" tabindex="-1">Fill in the missing keywords</span>
+<p class="gw-task" id="gwTask">${esc(puzzle.task)}</p>
 <pre class="gw-query" id="gwQuery">${queryHTML}</pre>
 <div class="gw-bank" id="gwBank">${bankHTML}</div>
 ${state.gwMsg ? `<div class="err" id="gwMsg">${esc(state.gwMsg)}</div>` : ""}

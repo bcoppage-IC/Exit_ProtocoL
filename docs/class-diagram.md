@@ -316,7 +316,7 @@ classDiagram
     Level 4
     -int #seed
     -Map #state  per player idx, solved, mistakes, nextAt
-    +int TRIAL_SECONDS = 120$, MAX_SCORE = 12$
+    +int TRIAL_SECONDS = 120$, MAX_SCORE = 15$
     +start(teams, now), queueFor(player), currentPuzzle(player)
     +check(player, puzzleId, tiles)  ok and reason
     +teamSolved(team) average, teamMistakes(team)
@@ -326,7 +326,7 @@ classDiagram
   }
   class Level4Data {
     <<data, level4Data.js>>
-    +PUZZLES  12 SQL fill-in puzzles, gw01 to gw12
+    +PUZZLES  15 SQL fill-in puzzles with task lines, gw01 to gw15
     +CLAUSE_ORDER, fillSql(puzzle, fill)
   }
   class SplitBriefTrial {

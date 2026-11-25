@@ -1,5 +1,6 @@
 -- 1. Puzzle data validity
-PASS  12 puzzles, unique ids
+PASS  15 puzzles, unique ids
+PASS  Every puzzle has a task line of context
 PASS  Blank markers match blanks arrays
 PASS  Parts are strings and nulls only
 PASS  Every correct tile is in the bank
@@ -7,8 +8,9 @@ PASS  Every accepted alternative is in the bank
 PASS  Every puzzle bank has at least one distractor
 PASS  Filled queries use no LIMIT or TOP
 PASS  Filled queries keep clause order (JOIN/ON, WHERE, GROUP BY, HAVING, ORDER BY)
+PASS  gw15 closes the query with a semicolon tile
 -- 2. Per-player seeded queues
-PASS  Queue is a permutation of the 12 puzzles
+PASS  Queue is a permutation of the 15 puzzles
 PASS  Two players get different queues
 PASS  Queue order costs zero Rng draws
 PASS  Same seed snapshot gives the same queue
@@ -22,7 +24,7 @@ PASS  Stale puzzle id is rejected
 PASS  Partly filled attempt is rejected
 PASS  Reusing one tile twice is rejected
 PASS  Accepted alternative (INNER JOIN) counts as correct
-PASS  Team score averages solved across members  -> 2.25
+PASS  Team score averages solved across members  -> 3.75
 -- 4. Idle and Stuck players cannot act
 PASS  Idle player check is rejected
 PASS  Idle rejection adds no mistake
@@ -72,4 +74,4 @@ PASS  Round.LEVELS[3] is Geek Week with Initiative cost 4
 PASS  jumpToLevel(5) fast-forwards through Level 4 with bots
 PASS  jumpToLevel(6) ran Level 4 to a close (wins recorded)
 
-62 passed, 0 failed
+64 passed, 0 failed

@@ -187,7 +187,7 @@ const FAC_BY_LEVEL={
   },
   4:{
     5:["Reveal: Geek Week tests Initiative. Every player pays 4 Initiative after the trial."],
-    7:["Teams play Geek Week (Initiative, cost 4). Each player gets their own queue of SQL puzzles: tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. The trial runs the full 120 seconds and never ends early.","Score is puzzles solved, averaged across the team, out of 12, plus light stat influence. Ties break to fewer team mistakes, then random. Top 2 of 4 teams win."],
+    7:["Teams play Geek Week (Initiative, cost 4). Each player gets their own queue of SQL puzzles: tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. The trial runs the full 120 seconds and never ends early.","Score is puzzles solved, averaged across the team, out of 15, plus light stat influence. Ties break to fewer team mistakes, then random. Top 2 of 4 teams win."],
   },
   5:{
     5:["Reveal: Sprint 2 tests Composure. Every player pays 4 Composure after the trial."],
