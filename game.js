@@ -85,8 +85,8 @@ const BRIEFINGS={
   4:{
     header:"System Briefing · Level 4",
     title:"Geek Week: Testing Challenge",
-    memo:"Sprint 2 begins with a full testing push and artifact catch-up. Bugs do not fix themselves. Step up, test every piece, and close the gaps before the deadline.",
-    phase:"Week 6 (Oct 5 – Oct 9): Testing and artifact catch-up",
+    memo:"Medline's review board meets at the end of the week, and the incident reports are still sitting in the database. Pull them up: complete each query by filling the blanks with the right keywords in the right clause order, then Check your work. A wrong check costs one mistake. The trial ends when the timer runs out, not a second before. Step up and close the gap.",
+    phase:"Week 6 (Oct 5 – Oct 9): Geek Week, incident report pull for the Medline review",
     workshops:"LW6A Adaptability · LW6B Team Inclusion Audit · BW6B Organize for Outcomes · W6A Reframing for Growth",
   },
   5:{
@@ -138,11 +138,11 @@ const LEVEL_HINTS={
   },
   4:{
     ghosts:{
-      "USER_???":"Half-built tests break when nobody is looking.",
-      "ATTEMPT_01":"Every bug left in Week 6 comes back twice as loud in Sprint 2.",
-      "NULL":"Initiative costs more than you think.",
+      "USER_???":"Every word you need is in the bank. The order is the whole answer.",
+      "ATTEMPT_01":"I burned a mistake checking too soon. Fill every blank, read it once, then Check.",
+      "NULL":"Filter first. Group second. Count before you sort. The database rewards patience.",
     },
-    tea:"In Geek Week we thought catching up later would work. Waiting until Monday only stacked the work higher.",
+    tea:"My first review board, I pulled every record in the system and sorted it at my desk. They only wanted the open cases. Now I filter before I group and count before I sort, and I never check my work in a rush. A wrong check costs more than a slow one.",
   },
   5:{
     ghosts:{
@@ -187,7 +187,7 @@ const FAC_BY_LEVEL={
   },
   4:{
     5:["Reveal: Geek Week tests Initiative. Every player pays 4 Initiative after the trial."],
-    7:["Placeholder AutoTrial (Initiative, cost 4). Teams run the trial for a random 0 to 7 score plus light stat influence. Top half win."],
+    7:["Teams play Geek Week (Initiative, cost 4). Each player gets their own queue of SQL puzzles: tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. The trial runs the full 120 seconds and never ends early.","Score is puzzles solved, averaged across the team, out of 12, plus light stat influence. Ties break to fewer team mistakes, then random. Top 2 of 4 teams win."],
   },
   5:{
     5:["Reveal: Sprint 2 tests Composure. Every player pays 4 Composure after the trial."],
@@ -211,7 +211,7 @@ function facLines(step,level,phase){const byLv=FAC_BY_LEVEL[level],entry=byLv&&b
 const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:"",pendingL:false,
   av:{body:1,skin:7,hair:4,hairC:0,top:0,topS:1,bot:1,botS:1,hat:0,extra:3,acc:4,tool:4},name:"",draft:"",tab:"body",
   type:null,spend:{focus:0,initiative:0,collab:0,composure:0,grit:0},
-  room:"studio",arrived:false,arr:"elev",arrLine:0,doorsDone:false,pos:{x:100,y:710},visited:{elevator:true},panel:false,wroom:"elevator",nearGhost:0,
+  room:"studio",arrived:false,arr:"elev",arrLine:0,doorsDone:false,pos:{x:100,y:710},visited:{elevator:true},panel:false,wroom:"elevator",nearGhost:0,farewellShown:false,
   of:{msg:""},mmHidden:false,
   sop:{pile:[],submitted:false},/* pile: display order only. The board itself is in Game (G.sopBoard). */
   trialUI:{draft:"",msg:"",picks:["","",""],noteDraft:"",confirmLock:false,twistDismissed:false},   /* countdowns: Game deadlines */
@@ -601,6 +601,7 @@ ${p?`<span>&gt; your ${AN[k]} at the trial: ${p.before} → ${p.after}${p.hearts
 ${CLUES.filter(c=>c.level===sm.n).map(c=>anoms.includes(c.id)?`<div class="clue"><span class="tag s">${c.kind}</span><span><b>${c.where}.</b> ${esc(c.found)}</span></div>`:`<div class="clue"><span class="tag m">???</span><span>${esc(c.hint)}</span></div>`).join("")}
 <span>&gt; please continue working normally.</span></div>
 ${accDone()?caughtNotices():""}
+${glitchFarewellHTML()}
 ${accDone()&&ME.sabotagesThisRound?`<div class="toast">${ME.caughtThisRound?`<b>&gt; CAUGHT:</b> a teammate correctly accused you. This round does not count toward Exploit. You cannot sabotage on any team next round, or ever again while on this team.`:`<b>&gt; CLEAN:</b> nobody caught your sabotage. Exploit progress ${ME.pathProgress}/${T().goal}.`}</div>`:""}
 <div class="panel"><span class="label">Accusation · one per player · teammates only</span>
 ${accDone()||a.done?`<p>${a.result===true?`<b style="color:var(--ok)">Correct.</b> ${esc(a.target)} sabotaged this round. You get +1 point at Stats Update.${T().ct.pathCounts(EP.CharacterType.PATH_EVENTS.correctAccusation)?` ${T().path} complete.`:""}`:a.result===false?`<b style="color:var(--bad)">Wrong.</b> ${esc(a.target)} didn't sabotage this round. ${a.safe?`Your Focus kept it from costing you anything.`:`You lost 1 point from your highest attribute.`}`:"You skipped your accusation."}</p>${!accDone()?`<p class="hint" id="accWait">Choice saved. Waiting for the Glitch Report timer to finish.</p>`:""}`
@@ -644,6 +645,15 @@ function incomingGifts(){const go=G.giftOptions(ME);return (go?go.incoming:[]).m
 function bindIncoming(){$$("[data-ans]").forEach(b=>b.onclick=()=>{if(!G.answerGiftByIndex(ME,+b.dataset.ans,b.dataset.yes==="1").ok)return;render()})}
 /* All-hands: as soon as accusations resolve, announce any teammate caught sabotaging. (If you were caught, your own notice shows instead.) */
 function caughtNotices(){return R().caughtOn.map(q=>`<div class="toast"><b>&gt; CAUGHT:</b> ${esc(q.name)} was caught sabotaging. They cannot sabotage this team again.</div>`).join("")}
+/* The first time any glitch locks in, a background character quietly leaves the program.
+   Pressure and real life, never a failure, never a real intern's name. Shows once per session. */
+const GLITCH_FAREWELL={who:"ATTENDANT_06",line:"station 06 is dark. The pressure off the floor got to be a lot, so they stepped out to take care of real life. No strike, no mark. Their chair stays theirs."};
+function glitchFarewellHTML(){
+  if(!G||S.farewellShown)return"";
+  if(!G.players.some(p=>p.glitches>0))return"";
+  S.farewellShown=true;
+  return `<div class="toast" id="glitchFarewell"><b>&gt; NOTICE:</b> ${esc(GLITCH_FAREWELL.who)}: ${esc(GLITCH_FAREWELL.line)}</div>`;
+}
 function placeLeft(){return ME?ME.placeLeft(ME.draft):0}
 function nextLevelCard(level,detail){
   const nx=EP.Round.LEVELS[level]||null;
@@ -690,7 +700,7 @@ const END_SCREENS={
   1:()=>nextLevelCard(1,"Sep 8–25 · Trial cost 3 · Attribute revealed at the briefing"),
   2:()=>milestoneCompleteScreen({title:"Sprint 1 Complete",levelCount:2,locked:false,nextDetail:`Oct 1 · Trial cost ${EP.Round.LEVELS[2].cost} · Attribute revealed at the briefing`}),
   3:()=>milestoneCompleteScreen({title:"Presentation Day Complete",levelCount:3,locked:false,nextDetail:`Geek Week (Oct 5–9) · Trial cost ${EP.Round.LEVELS[3].cost} · Attribute revealed at the briefing`}),
-  4:()=>nextLevelCard(4,"Oct 5–30 · Trial cost 4 · Attribute revealed at the briefing"),
+  4:()=>milestoneCompleteScreen({title:"Geek Week Complete",levelCount:4,locked:false,nextDetail:`Sprint 2 (Oct 5–30) · Trial cost ${EP.Round.LEVELS[4].cost} · Attribute revealed at the briefing`}),
   5:()=>nextLevelCard(5,"Nov 2–27 · Trial cost 5 · Attribute revealed at the briefing"),
   6:()=>nextLevelCard(6,"Nov 30 – Dec 1 · Final Performance Review · Trial cost 0"),
   7:()=>finalResultsScreen(),
