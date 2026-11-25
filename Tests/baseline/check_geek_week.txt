@@ -30,17 +30,26 @@ PASS  Idle player check is rejected
 PASS  Idle rejection adds no mistake
 PASS  Back active: the same check works
 PASS  Stuck player check is rejected
+PASS  Idle player skip is rejected
+PASS  Stuck player skip is rejected
+-- 4b. Skip moves on with no solve and no mistake
+PASS  Skip advances to the next puzzle, no solve, no mistake
+PASS  Skipping every puzzle finishes the queue at 0 solved, 0 mistakes  -> {"solved":0,"mistakes":0,"skips":15,"finished":true,"puzzleNumber":15}
+PASS  Skip past the end is rejected
+PASS  View still works after skipping the whole queue
+PASS  Trial closes and ranks after skips
+PASS  Skip is rejected once the trial is closed
 -- 5. Ranking, winners, and hidden tie-breaks
 PASS  Tie on solved: fewer team mistakes wins  -> B,A
 PASS  Full tie (same solved, same mistakes): seeded draw is deterministic  -> B,A
 PASS  Light influence uses the tested attribute (Initiative)  -> B:2.50,A:-0.50
 PASS  Timer close ranks the teams
 PASS  Top 2 of 4 teams win
--- 6. The trial closes only when the 120 s timer runs out
-PASS  Timer is geekWeek with 120 s  -> 120
+-- 6. The trial closes only when the 180 s timer runs out
+PASS  Timer is geekWeek with 180 s  -> 180
 PASS  Mid-trial tick does not close the trial
 PASS  1 s before the deadline: still open
-PASS  At the 120 s deadline the trial closes and ranks
+PASS  At the 180 s deadline the trial closes and ranks
 PASS  tick() reports the geekWeek close  -> geekWeek
 -- 7. Bots play on a seeded pace through hooks only
 PASS  Bots solve puzzles as time passes  -> 0,1,0,2,0,1,1,1,2,0,2,1,2,2,1
@@ -74,4 +83,4 @@ PASS  Round.LEVELS[3] is Geek Week with Initiative cost 4
 PASS  jumpToLevel(5) fast-forwards through Level 4 with bots
 PASS  jumpToLevel(6) ran Level 4 to a close (wins recorded)
 
-64 passed, 0 failed
+72 passed, 0 failed

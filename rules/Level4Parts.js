@@ -36,7 +36,7 @@ class GeekWeekTrial extends Trial {
   get kind() { return "geekWeek"; }
   get seed() { return this.#seed; }
   get started() { return this.#started; }
-  static get TRIAL_SECONDS() { return 120; }
+  static get TRIAL_SECONDS() { return 180; }
   static get MAX_SCORE() { return Level4Data.PUZZLES.length; }
 
   static get puzzles() { return Level4Data.PUZZLES; }
@@ -64,6 +64,7 @@ class GeekWeekTrial extends Trial {
           idx: 0,
           solved: 0,
           mistakes: 0,
+          skips: 0,
           acts: 0,
           nextAt: p.isBot ? now + GeekWeekTrial.botStartAt(this.#seed, p.id) : null,
         });
@@ -86,7 +87,7 @@ class GeekWeekTrial extends Trial {
 
   stateFor(player) {
     const st = this.#mustHave(player);
-    return { solved: st.solved, mistakes: st.mistakes, finished: st.idx >= Level4Data.PUZZLES.length, puzzleNumber: Math.min(st.idx + 1, Level4Data.PUZZLES.length) };
+    return { solved: st.solved, mistakes: st.mistakes, skips: st.skips, finished: st.idx >= Level4Data.PUZZLES.length, puzzleNumber: Math.min(st.idx + 1, Level4Data.PUZZLES.length) };
   }
 
   /* Live team score: average solved across team members (unrounded; views round it). */
@@ -129,6 +130,19 @@ class GeekWeekTrial extends Trial {
       st.mistakes += 1;
     }
     return { ok: true, correct, solved: st.solved, mistakes: st.mistakes, finished: st.idx >= Level4Data.PUZZLES.length };
+  }
+
+  /* Give up on the current puzzle and move on: no solve, no mistake. */
+  skip(player) {
+    const st = this.#mustHave(player);
+    const puzzle = this.currentPuzzle(player);
+    const why = (this.ranking ? "The trial is closed." : null) ||
+      this.#activeWhy(player) ||
+      (!puzzle ? "No puzzle left to skip." : null);
+    if (why) return { ok: false, reason: why };
+    st.skips += 1;
+    st.idx += 1;
+    return { ok: true, skipped: true, finished: st.idx >= Level4Data.PUZZLES.length };
   }
 
   /* ----- bots (called from Bots.hooks only) ----- */
@@ -197,7 +211,7 @@ class GeekWeekTrial extends Trial {
     t.#started = !!data.started;
     for (const [id, st] of data.players || []) {
       const p = byId.get(id);
-      if (p) t.#state.set(p, { idx: st.idx, solved: st.solved, mistakes: st.mistakes, acts: st.acts, nextAt: st.nextAt == null ? null : st.nextAt });
+      if (p) t.#state.set(p, { idx: st.idx, solved: st.solved, mistakes: st.mistakes, skips: st.skips || 0, acts: st.acts, nextAt: st.nextAt == null ? null : st.nextAt });
     }
     return t;
   }

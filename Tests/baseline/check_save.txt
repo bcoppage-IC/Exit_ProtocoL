@@ -26,4 +26,4 @@ PASS  mid-dance save/reload restores chart, spawnedCount, tempo gapTicks, and fi
 -- 7. Mid-round save/reload preserves round details and anomalies (old saves default to [])
 PASS  mid-round save/reload keeps trialPayments, accusations[].safe, sopTimedOut, and anomalies (old saves default to [])
 
-20 passed, 0 failed  (4.8 s)
+20 passed, 0 failed  (4.7 s)

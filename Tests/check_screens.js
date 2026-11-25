@@ -586,6 +586,19 @@ async function fullSevenLevelGame() {
       })()`);
       check("Level 4 tap-to-fill, tap-filled-blank-to-return, and Backspace-to-clear all work",
         gwTapBack.startEmpty === 0 && gwTapBack.afterFill === 1 && gwTapBack.afterReturn === 0 && gwTapBack.afterBs === 0, JSON.stringify(gwTapBack));
+      // Skip: moves on with no solve and no mistake, focus stays off Check
+      const gwSkip = w.eval(`(() => {
+        const v = G.geekWeekView(ME);
+        const before = { id: v.puzzle.id, solved: v.solved, mistakes: v.mistakes, skips: v.skips };
+        document.querySelector("#gwSkip").click();
+        const v2 = G.geekWeekView(ME);
+        return { moved: v2.puzzle && v2.puzzle.id !== before.id, solved: v2.solved === before.solved,
+                 mistakes: v2.mistakes === before.mistakes, skips: v2.skips === before.skips + 1,
+                 focusSafe: (document.activeElement || {}).id !== "gwCheck",
+                 taskShown: (document.querySelector("#gwTask") || {}).textContent.length > 10 };
+      })()`);
+      check("Level 4 Skip moves on with no solve and no mistake",
+        gwSkip.solved && gwSkip.mistakes && gwSkip.skips && gwSkip.focusSafe && gwSkip.taskShown, JSON.stringify(gwSkip));
       // Solve two puzzles correctly through the screen.
       let gwSolvedOk = true;
       for (let s = 0; s < 2; s++) {

@@ -5715,10 +5715,10 @@ const PUZZLES = [
   },
   {
     id: "gw08",
-    task: "List every distinct role held at sites in the north region.",
-    parts: ["SELECT ", null, " role\nFROM staff\n", null, " site_id ", null, " (SELECT id FROM sites WHERE region = 'north')"],
-    blanks: [{ tile: "DISTINCT" }, { tile: "WHERE" }, { tile: "IN" }],
-    bank: ["DISTINCT", "WHERE", "IN", "JOIN", "LIKE", "ON"],
+    task: "List the different roles on the active staff, each role once.",
+    parts: ["SELECT ", null, " role\nFROM staff\n", null, " active = 1"],
+    blanks: [{ tile: "DISTINCT" }, { tile: "WHERE" }],
+    bank: ["DISTINCT", "WHERE", "ALL", "AND", "ORDER BY"],
   },
   {
     id: "gw09",
@@ -5821,7 +5821,7 @@ class GeekWeekTrial extends Trial {
   get kind() { return "geekWeek"; }
   get seed() { return this.#seed; }
   get started() { return this.#started; }
-  static get TRIAL_SECONDS() { return 120; }
+  static get TRIAL_SECONDS() { return 180; }
   static get MAX_SCORE() { return Level4Data.PUZZLES.length; }
 
   static get puzzles() { return Level4Data.PUZZLES; }
@@ -5849,6 +5849,7 @@ class GeekWeekTrial extends Trial {
           idx: 0,
           solved: 0,
           mistakes: 0,
+          skips: 0,
           acts: 0,
           nextAt: p.isBot ? now + GeekWeekTrial.botStartAt(this.#seed, p.id) : null,
         });
@@ -5871,7 +5872,7 @@ class GeekWeekTrial extends Trial {
 
   stateFor(player) {
     const st = this.#mustHave(player);
-    return { solved: st.solved, mistakes: st.mistakes, finished: st.idx >= Level4Data.PUZZLES.length, puzzleNumber: Math.min(st.idx + 1, Level4Data.PUZZLES.length) };
+    return { solved: st.solved, mistakes: st.mistakes, skips: st.skips, finished: st.idx >= Level4Data.PUZZLES.length, puzzleNumber: Math.min(st.idx + 1, Level4Data.PUZZLES.length) };
   }
 
   /* Live team score: average solved across team members (unrounded; views round it). */
@@ -5914,6 +5915,19 @@ class GeekWeekTrial extends Trial {
       st.mistakes += 1;
     }
     return { ok: true, correct, solved: st.solved, mistakes: st.mistakes, finished: st.idx >= Level4Data.PUZZLES.length };
+  }
+
+  /* Give up on the current puzzle and move on: no solve, no mistake. */
+  skip(player) {
+    const st = this.#mustHave(player);
+    const puzzle = this.currentPuzzle(player);
+    const why = (this.ranking ? "The trial is closed." : null) ||
+      this.#activeWhy(player) ||
+      (!puzzle ? "No puzzle left to skip." : null);
+    if (why) return { ok: false, reason: why };
+    st.skips += 1;
+    st.idx += 1;
+    return { ok: true, skipped: true, finished: st.idx >= Level4Data.PUZZLES.length };
   }
 
   /* ----- bots (called from Bots.hooks only) ----- */
@@ -5982,7 +5996,7 @@ class GeekWeekTrial extends Trial {
     t.#started = !!data.started;
     for (const [id, st] of data.players || []) {
       const p = byId.get(id);
-      if (p) t.#state.set(p, { idx: st.idx, solved: st.solved, mistakes: st.mistakes, acts: st.acts, nextAt: st.nextAt == null ? null : st.nextAt });
+      if (p) t.#state.set(p, { idx: st.idx, solved: st.solved, mistakes: st.mistakes, skips: st.skips || 0, acts: st.acts, nextAt: st.nextAt == null ? null : st.nextAt });
     }
     return t;
   }
@@ -6332,7 +6346,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      mirrorLobby     Level 3 Trial, 30 s connect lobby      ends: closeMirrorLobby
      mirrorReveal    Level 3 Trial, 1 s crew reveal         ends: startMirrorShowtime
      mirrorShowtime  Level 3 Trial, 75 s presentation       ends: closeMirror
-     geekWeek        Level 4 Trial, 120 s SQL puzzles       ends: closeGeekWeek (never closes early)
+     geekWeek        Level 4 Trial, 180 s SQL puzzles       ends: closeGeekWeek (never closes early)
      writing         Levels 5-6, while writing is open      ends: closeWriting
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
@@ -6994,7 +7008,7 @@ class Game {
     if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
     return this.round.trial;
   }
-  /* The 120 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  /* The 180 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
   closeGeekWeek() {
     const ranking = this.geekWeek().close(this.round, this.teams);
     this.refreshTimer();
@@ -7015,6 +7029,16 @@ class Game {
     if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot answer." };
     this.activity(pl);
     return this.round.trial.check(pl, puzzleId, tiles);
+  }
+  geekWeekSkip(p) {
+    const why = this._geekWeekWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
+    this.activity(pl);
+    return this.round.trial.skip(pl);
   }
   /* Player-scoped read-only view: own puzzle and tile bank, own solved/mistakes, rounded team score,
      and (once closed) the final ranking with rounded scores only. Never answers, exact scores,
@@ -7051,6 +7075,7 @@ class Game {
       totalPuzzles: maxScore,
       solved: st.solved,
       mistakes: st.mistakes,
+      skips: st.skips,
       finished: st.finished,
       teamScore: t.started ? Math.round(t.teamSolved(team)) : 0,
       maxScore,

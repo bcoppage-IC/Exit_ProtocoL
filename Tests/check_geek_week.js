@@ -1,5 +1,5 @@
 /* Unit tests for Level 4 GeekWeekTrial (rules only): 15-puzzle data validity, per-player seeded
-   queues, scoring, wrong answers, idle/Stuck rejection, hidden tie-breaks, bots on hooks,
+   queues, scoring, wrong answers, skip, idle/Stuck rejection, hidden tie-breaks, bots on hooks,
    save/load mid-puzzle, geekWeekView privacy, and two humans on one team.
    Fixed seeds throughout (Rng.seeded). Never uses Math.random.
    Run from the repo folder:  node Tests/check_geek_week.js */
@@ -166,6 +166,42 @@ console.log("-- 4. Idle and Stuck players cannot act");
   const pz2 = t.currentPuzzle(stuck);
   const res2 = g.geekWeekCheck(stuck, pz2.id, correctTiles(pz2));
   expect("Stuck player check is rejected", !res2.ok && /Stuck/.test(res2.reason));
+  // Skip: same access rules as check
+  me.idle = true;
+  const skipIdle = g.geekWeekSkip(me);
+  expect("Idle player skip is rejected", !skipIdle.ok && /Idle/.test(skipIdle.reason));
+  me.idle = false;
+  const skipStuck = g.geekWeekSkip(stuck);
+  expect("Stuck player skip is rejected", !skipStuck.ok && /Stuck/.test(skipStuck.reason));
+}
+
+console.log("-- 4b. Skip moves on with no solve and no mistake");
+{
+  const { g, ps, clock } = mkGame(13, [0]);
+  const t = openTrial(g);
+  const me = ps[0];
+  const before = t.stateFor(me);
+  const curPuzzle = t.currentPuzzle(me);
+  const sk = g.geekWeekSkip(me);
+  const after = t.stateFor(me);
+  expect("Skip advances to the next puzzle, no solve, no mistake",
+    sk.ok && sk.skipped && t.currentPuzzle(me) !== curPuzzle &&
+    after.solved === before.solved && after.mistakes === before.mistakes && after.skips === before.skips + 1);
+
+  // Skipping the whole queue finishes the player with nothing solved
+  let guard = 0;
+  while (!t.stateFor(me).finished && guard++ < 20) g.geekWeekSkip(me);
+  const done = t.stateFor(me);
+  expect("Skipping every puzzle finishes the queue at 0 solved, 0 mistakes",
+    done.finished && done.solved === 0 && done.mistakes === 0 && done.skips === 15, JSON.stringify(done));
+  expect("Skip past the end is rejected", !t.skip(me).ok);
+  expect("View still works after skipping the whole queue", g.geekWeekView(me).finished === true && g.geekWeekView(me).puzzle === null);
+
+  // A skipped-out player still closes and ranks with everyone else
+  runTicks(g, clock, 190);
+  expect("Trial closes and ranks after skips", g.didRun("runTrial") && !!t.ranking);
+  const closedSkip = g.geekWeekSkip(me);
+  expect("Skip is rejected once the trial is closed", !closedSkip.ok && /closed/.test(closedSkip.reason));
 }
 
 console.log("-- 5. Ranking, winners, and hidden tie-breaks");
@@ -212,23 +248,23 @@ console.log("-- 5. Ranking, winners, and hidden tie-breaks");
   // Top 2 of 4 teams win
   const { g, teams, clock } = mkGame(13, []);
   const t3 = openTrial(g);
-  runTicks(g, clock, 130);
+  runTicks(g, clock, 190);
   expect("Timer close ranks the teams", g.didRun("runTrial") && !!t3.ranking);
   expect("Top 2 of 4 teams win", t3.ranking.filter(r => r.won).length === 2 && teams.filter(x => x.won).length === 2);
 }
 
-console.log("-- 6. The trial closes only when the 120 s timer runs out");
+console.log("-- 6. The trial closes only when the 180 s timer runs out");
 {
   const { g, clock } = mkGame(14, [0]);
   openTrial(g);
   const left = g.secondsLeft();
-  expect("Timer is geekWeek with 120 s", g.timerName() === "geekWeek" && left <= 120 && left >= 119, left);
+  expect("Timer is geekWeek with 180 s", g.timerName() === "geekWeek" && left <= 180 && left >= 179, left);
   g.tick(clock.now + 60000);
   expect("Mid-trial tick does not close the trial", !g.didRun("runTrial") && g.step === "trial");
-  g.tick(clock.now + 119000);
+  g.tick(clock.now + 179000);
   expect("1 s before the deadline: still open", !g.didRun("runTrial"));
-  const closed = g.tick(clock.now + 120000);
-  expect("At the 120 s deadline the trial closes and ranks", g.didRun("runTrial"));
+  const closed = g.tick(clock.now + 180000);
+  expect("At the 180 s deadline the trial closes and ranks", g.didRun("runTrial"));
   expect("tick() reports the geekWeek close", closed.includes("geekWeek"), closed.join(","));
 }
 
@@ -257,7 +293,7 @@ console.log("-- 7. Bots play on a seeded pace through hooks only");
   const t2 = g2.round.trial;
   g2.tick(60000);
   expect("Without hooks, bots stay at 0 solved", ps2.every(p => t2.stateFor(p).solved === 0));
-  g2.tick(120000);
+  g2.tick(180000);
   expect("Without hooks, the timer still closes and ranks the trial", g2.didRun("runTrial"));
 }
 
@@ -285,7 +321,7 @@ console.log("-- 8. Save and load mid-puzzle");
   expect("Reloaded trial keeps the saved seed and queue", t2.seed === t.seed && t2.queueFor(me2).join(",") === t.queueFor(me).join(","));
 
   // Finish both games: identical rankings (g2 restored on a live clock; its first tick closes at the deadline)
-  runTicks(g, clock8, 130);
+  runTicks(g, clock8, 190);
   g2.tick(g2.now() + 130000);
   const rank1 = t.ranking.map(r => r.team.id + ":" + r.place + ":" + r.won + ":" + r.score.toFixed(4)).join("|");
   const rank2 = t2.ranking.map(r => r.team.id + ":" + r.place + ":" + r.won + ":" + r.score.toFixed(4)).join("|");
@@ -311,7 +347,7 @@ console.log("-- 9. geekWeekView privacy and shape");
   expect("View is null for players not in the game", outsider === null);
 
   // After close: rounded integer scores only
-  runTicks(g, clock9, 130);
+  runTicks(g, clock9, 190);
   const v2 = g.geekWeekView(me);
   expect("After close: ranking with rounded shownScore only", v2.done && v2.ranking.every(r => Number.isInteger(r.shownScore)) && !JSON.stringify(v2.ranking).includes('"score"'));
   expect("View still works after the trial (waiting state data)", v2.puzzle === null && v2.done === true);

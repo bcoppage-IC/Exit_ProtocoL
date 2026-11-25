@@ -64,10 +64,10 @@ const PUZZLES = [
   },
   {
     id: "gw08",
-    task: "List every distinct role held at sites in the north region.",
-    parts: ["SELECT ", null, " role\nFROM staff\n", null, " site_id ", null, " (SELECT id FROM sites WHERE region = 'north')"],
-    blanks: [{ tile: "DISTINCT" }, { tile: "WHERE" }, { tile: "IN" }],
-    bank: ["DISTINCT", "WHERE", "IN", "JOIN", "LIKE", "ON"],
+    task: "List the different roles on the active staff, each role once.",
+    parts: ["SELECT ", null, " role\nFROM staff\n", null, " active = 1"],
+    blanks: [{ tile: "DISTINCT" }, { tile: "WHERE" }],
+    bank: ["DISTINCT", "WHERE", "ALL", "AND", "ORDER BY"],
   },
   {
     id: "gw09",

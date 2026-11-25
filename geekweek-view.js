@@ -45,7 +45,7 @@
 
     let body;
     if (!puzzle) {
-      body = `<div class="panel"><p id="gwWait"><b>You solved every puzzle.</b> Nothing left to check. Waiting for the timer to finish.</p></div>`;
+      body = `<div class="panel"><p id="gwWait"><b>${view.solved === view.totalPuzzles ? "You solved every puzzle." : "You have been through every puzzle."}</b> Nothing left to check. Waiting for the timer to finish.</p></div>`;
     } else if (!canAct) {
       body = `<div class="panel"><p id="gwWait"><b>${view.isStuck ? "You are Stuck and cannot answer." : "You are marked idle and cannot answer this trial."}</b> Waiting for the timer to finish.</p></div>`;
     } else {
@@ -65,13 +65,13 @@
           : "";
       body = `
 <div class="panel"><div class="row" style="justify-content:space-between"><span class="label">Puzzle ${view.puzzleNumber} of ${view.totalPuzzles}</span><span class="counter" id="gwTmr">${fmt(view.secondsLeft || 0)}</span></div>
-<div class="row" style="justify-content:space-between"><span class="hint">Solved ${view.solved} · Mistakes ${view.mistakes}</span><span class="hint" id="gwTeam">Team score ${view.teamScore} of ${view.maxScore}</span></div></div>
+<div class="row" style="justify-content:space-between"><span class="hint">Solved ${view.solved} · Mistakes ${view.mistakes} · Skipped ${view.skips}</span><span class="hint" id="gwTeam">Team score ${view.teamScore} of ${view.maxScore}</span></div></div>
 <div class="panel gw-panel"><span class="label" id="gwQueryHead" tabindex="-1">Fill in the missing keywords</span>
 <p class="gw-task" id="gwTask">${esc(puzzle.task)}</p>
 <pre class="gw-query" id="gwQuery">${queryHTML}</pre>
 <div class="gw-bank" id="gwBank">${bankHTML}</div>
 ${state.gwMsg ? `<div class="err" id="gwMsg">${esc(state.gwMsg)}</div>` : ""}
-<div class="row"><button type="button" class="btn green" id="gwCheck" ${filledCount === puzzle.blankCount ? "" : "disabled"}>Check</button>${mark}<span class="hint">Tap a tile to fill the next blank. Tap a filled blank to send it back. Backspace clears the last blank.</span></div>
+<div class="row"><button type="button" class="btn green" id="gwCheck" ${filledCount === puzzle.blankCount ? "" : "disabled"}>Check</button><button type="button" class="btn soft" id="gwSkip">Skip</button>${mark}<span class="hint">Tap a tile to fill the next blank. Tap a filled blank to send it back. Backspace clears the last blank. Skip moves on: no point, no mistake.</span></div>
 </div>`;
     }
 
@@ -137,6 +137,16 @@ ${body}`;
       keyHandler = onKey;
       rootEl.addEventListener("keydown", onKey);
 
+      const skipBtn = rootEl.querySelector("#gwSkip");
+      if (skipBtn) skipBtn.onclick = () => {
+        const r = G.geekWeekSkip(ME);
+        if (!r.ok) { state.gwMsg = r.reason; opts.onRender(); return; }
+        state.gwMsg = "";
+        state.gwMark = null;
+        state.gwFocus = { kind: "head" };
+        opts.onRender();
+      };
+
       const checkBtn = rootEl.querySelector("#gwCheck");
       if (checkBtn) checkBtn.onclick = () => {
         const cur = G.geekWeekView(ME);
@@ -164,7 +174,9 @@ ${body}`;
         if (el && !el.disabled) { el.focus(); return true; }
         return false;
       };
-      if (f && f.kind === "tile") {
+      if (f && f.kind === "head") {
+        pick("#gwQueryHead");
+      } else if (f && f.kind === "tile") {
         if (!pick("[data-gw-tile]:not(:disabled)")) pick("#gwQueryHead");
       } else if (f && f.kind === "blank") {
         if (!pick("[data-gw-tile]:not(:disabled)")) pick("#gwQueryHead");

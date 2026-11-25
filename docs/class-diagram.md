@@ -316,9 +316,9 @@ classDiagram
     Level 4
     -int #seed
     -Map #state  per player idx, solved, mistakes, nextAt
-    +int TRIAL_SECONDS = 120$, MAX_SCORE = 15$
+    +int TRIAL_SECONDS = 180$, MAX_SCORE = 15$
     +start(teams, now), queueFor(player), currentPuzzle(player)
-    +check(player, puzzleId, tiles)  ok and reason
+    +check(player, puzzleId, tiles), skip(player)  ok and reason
     +teamSolved(team) average, teamMistakes(team)
     +botDueAt(player), botAct(player)
     +rank(round, teams) solved plus influence, mistakes tie-break

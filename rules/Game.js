@@ -66,7 +66,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      mirrorLobby     Level 3 Trial, 30 s connect lobby      ends: closeMirrorLobby
      mirrorReveal    Level 3 Trial, 1 s crew reveal         ends: startMirrorShowtime
      mirrorShowtime  Level 3 Trial, 75 s presentation       ends: closeMirror
-     geekWeek        Level 4 Trial, 120 s SQL puzzles       ends: closeGeekWeek (never closes early)
+     geekWeek        Level 4 Trial, 180 s SQL puzzles       ends: closeGeekWeek (never closes early)
      writing         Levels 5-6, while writing is open      ends: closeWriting
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
@@ -728,7 +728,7 @@ class Game {
     if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
     return this.round.trial;
   }
-  /* The 120 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  /* The 180 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
   closeGeekWeek() {
     const ranking = this.geekWeek().close(this.round, this.teams);
     this.refreshTimer();
@@ -749,6 +749,16 @@ class Game {
     if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot answer." };
     this.activity(pl);
     return this.round.trial.check(pl, puzzleId, tiles);
+  }
+  geekWeekSkip(p) {
+    const why = this._geekWeekWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
+    this.activity(pl);
+    return this.round.trial.skip(pl);
   }
   /* Player-scoped read-only view: own puzzle and tile bank, own solved/mistakes, rounded team score,
      and (once closed) the final ranking with rounded scores only. Never answers, exact scores,
@@ -785,6 +795,7 @@ class Game {
       totalPuzzles: maxScore,
       solved: st.solved,
       mistakes: st.mistakes,
+      skips: st.skips,
       finished: st.finished,
       teamScore: t.started ? Math.round(t.teamSolved(team)) : 0,
       maxScore,
