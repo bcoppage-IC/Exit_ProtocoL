@@ -5737,9 +5737,9 @@ const PUZZLES = [
   {
     id: "gw11",
     task: "Find the sites with no incidents on file at all.",
-    parts: ["SELECT s.name\nFROM sites s\n", null, " incidents i ", null, " i.site_id = s.id\n", null, " i.id ", null],
-    blanks: [{ tile: "LEFT JOIN", accept: ["LEFT JOIN", "LEFT OUTER JOIN"] }, { tile: "ON" }, { tile: "WHERE" }, { tile: "IS NULL" }],
-    bank: ["LEFT JOIN", "LEFT OUTER JOIN", "ON", "WHERE", "IS NULL", "JOIN", "IN"],
+    parts: ["SELECT name\nFROM sites\n", null, " id ", null, " (SELECT site_id FROM incidents)"],
+    blanks: [{ tile: "WHERE" }, { tile: "NOT IN" }],
+    bank: ["WHERE", "NOT IN", "IN", "OR", "ON"],
   },
   {
     id: "gw12",
@@ -5750,17 +5750,17 @@ const PUZZLES = [
   },
   {
     id: "gw13",
-    task: "Rank the regions by resolved incident count, regions with at least 3 only.",
-    parts: ["SELECT s.region, COUNT(*) AS n\nFROM sites s\n", null, " incidents i ", null, " i.site_id = s.id\n", null, " i.status = 'resolved'\n", null, " s.region\n", null, " COUNT(*) >= 3\n", null, " n DESC"],
-    blanks: [{ tile: "JOIN", accept: ["JOIN", "INNER JOIN"] }, { tile: "ON" }, { tile: "WHERE" }, { tile: "GROUP BY" }, { tile: "HAVING" }, { tile: "ORDER BY" }],
-    bank: ["JOIN", "INNER JOIN", "ON", "WHERE", "GROUP BY", "HAVING", "ORDER BY", "AND", "LEFT JOIN", "IN"],
+    task: "Rank the severities by resolved incident count, severities with at least 3 only.",
+    parts: ["SELECT severity, COUNT(*) AS n\nFROM incidents\n", null, " status = 'resolved'\n", null, " severity\n", null, " COUNT(*) >= 3\n", null, " n DESC"],
+    blanks: [{ tile: "WHERE" }, { tile: "GROUP BY" }, { tile: "HAVING" }, { tile: "ORDER BY" }],
+    bank: ["WHERE", "GROUP BY", "HAVING", "ORDER BY", "AND", "IN"],
   },
   {
     id: "gw14",
-    task: "List the active staff at south-region sites, names A to Z.",
-    parts: ["SELECT name\nFROM staff\n", null, " active = 1\n", null, " site_id ", null, " (SELECT id ", null, " sites ", null, " region = 'south')\n", null, " name"],
-    blanks: [{ tile: "WHERE" }, { tile: "AND" }, { tile: "IN" }, { tile: "FROM" }, { tile: "WHERE" }, { tile: "ORDER BY" }],
-    bank: ["WHERE", "WHERE", "AND", "IN", "FROM", "ORDER BY", "OR", "ON"],
+    task: "List the staff at south-region sites.",
+    parts: ["SELECT name\nFROM staff\n", null, " site_id ", null, " (SELECT id ", null, " sites ", null, " region = 'south')"],
+    blanks: [{ tile: "WHERE" }, { tile: "IN" }, { tile: "FROM" }, { tile: "WHERE" }],
+    bank: ["WHERE", "WHERE", "IN", "FROM", "ON", "AND"],
   },
   {
     id: "gw15",
