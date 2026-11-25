@@ -84,7 +84,7 @@
     const myTeam = G.teamOf(ME);
     trialView = JudgedView.screen({
       game: G, me: ME, team: myTeam, state: S,
-      subsLayout: "subs", showVotePoints: true, onRender: render,
+      subsLayout: "subs", onRender: render,
       header: (phase, view) => {
         if (phase === "write") {
           const tv = G.timerView();

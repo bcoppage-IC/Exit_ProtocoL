@@ -14,7 +14,6 @@
      - header: (phase, view) => string  (optional custom header HTML for "write" | "vote" | "result")
      - costHint: () => string           (optional hint below result table)
      - subsLayout: "cols" | "subs"      (default "cols")
-     - showVotePoints: boolean          (default false)
      - writeFooter: () => string        (optional HTML below writing view)
      - resultFooter: () => string       (optional HTML below result table)
      - onEndNow: () => void             (optional handler for #endNow button)
@@ -32,11 +31,9 @@
       const rank = view.ranking || [];
       const mine = rank.find(r => r.isMine);
       const won = mine ? mine.won : MYTEAM.won;
-      const vpHead = opts.showVotePoints ? "<th>Vote points</th>" : "";
-      const vpCell = r => opts.showVotePoints ? `<td class="n">${r.total.toFixed(1)}</td>` : "";
       const hint = opts.costHint ? `<span class="hint">${opts.costHint()}</span>` : "";
       const footer = opts.resultFooter ? opts.resultFooter() : "";
-      const html = `${hdr("result")}<div class="result"><b style="color:${won ? "var(--ok)" : "var(--bad)"}">Team ${won ? "WIN" : "LOSS"}.</b><table class="levels"><thead><tr><th>Place</th><th>Team</th>${vpHead}<th>Score</th><th>1st places</th><th>Result</th></tr></thead><tbody>${rank.map(r => `<tr><td class="n">${r.place}</td><td>${esc(r.teamName)}${r.isMine ? " (you)" : ""}</td>${vpCell(r)}<td class="n">${r.score.toFixed(3)}</td><td class="n">${r.firsts}</td><td>${r.won ? "Win" : "Loss"}</td></tr>`).join("")}</tbody></table>${hint}</div>${footer}`;
+      const html = `${hdr("result")}<div class="result"><b style="color:${won ? "var(--ok)" : "var(--bad)"}">Team ${won ? "WIN" : "LOSS"}.</b><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Score</th><th>Result</th></tr></thead><tbody>${rank.map(r => `<tr><td class="n">${r.place}</td><td>${esc(r.teamName)}${r.isMine ? " (you)" : ""}</td><td class="n">${r.shownScore}</td><td>${r.won ? "Win" : "Loss"}</td></tr>`).join("")}</tbody></table>${hint}</div>${footer}`;
       const bind = rootEl => {
         const nxt = rootEl.querySelector("#next");
         if (nxt && opts.onResultNext) nxt.onclick = opts.onResultNext;

@@ -12,7 +12,7 @@ Two parallel tracks:
 
 Hannah's file boundaries:
 - New files for each level: rules (for example `rules/Level4Parts.js`), data (for example `rules/level4Data.js`), and screen (for example `level4-view.js`). Same pattern as Level 3.
-- Shared files she may edit, with small, listed changes only: `rules/Game.js` (one-line pass-throughs), `rules/index.js` (exports), `rules/Round.js` (`LEVELS` entries), `rules/Trial.js` (new `Trial` subclass registration only), `game.js` (show her screen).
+- Shared files she may edit, with small, listed changes only: `rules/Game.js` (trial dispatch sites `TIMER_SECONDS`, `_makeTimer`, `timerName`, `tick`, `_closeTimerPhase`, `advance`, `setTrialForTest`, `jumpToLevel`, `trialResultView`; one-line pass-throughs; new player-scoped views), `rules/index.js` (exports), `rules/Round.js` (`LEVELS` entries), `rules/Trial.js` (new `Trial` subclass registration only), `rules/bots.js` (bot hooks for her trials), `game.js` (`TRIAL_SCREENS`, `TIMER_LABELS`, level unlocks, `BRIEFINGS`/`LEVEL_HINTS`/`FAC_BY_LEVEL`/end-screen copy for her levels), `index.html` (script tag for her screen), `styles.css` (new prefixed style blocks), `tools/baseline.js` (register her tests), `docs/class-diagram.md` (class updates), `Tests/` (new check files; list updates in `check_save.js`, `check_screens.js`, `check_screen_rules.js`), `judged-view.js` and `pages/vote-test.js` (hidden-math cleanup and Step 7).
 - If a design needs a change to a shared rule (hearts, step order, costs, glitch, gifts, accusations, vote math), stop and report it. Do not build it.
 - Every commit on `levels-4-6` must pass `npm run build`, `npm test`, `npm run test:screens`, and the new-files guard test.
 

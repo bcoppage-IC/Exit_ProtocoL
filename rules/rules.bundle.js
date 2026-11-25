@@ -7118,9 +7118,7 @@ class Game {
             teamId: r.team.id,
             teamName: r.team.name,
             isMine: r.team === team,
-            total: r.total,
-            score: r.score,
-            firsts: r.firsts,
+            shownScore: roundDisplayScore(r.score, Trial.MAX_BASE),
             won: r.won,
           }))
         : null,

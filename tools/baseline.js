@@ -27,8 +27,9 @@ const TESTS = [
   "check_mirror_timing",
   "check_mirror_bots",
   "check_screen_rules",
+  "check_rules_guard",
 ];
-const NO_SNAPSHOT = new Set(["check_bundle", "check_screen_rules"]);
+const NO_SNAPSHOT = new Set(["check_bundle", "check_screen_rules", "check_rules_guard"]);
 
 function runTest(name) {
   const file = path.join("Tests", name + ".js");
