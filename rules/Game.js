@@ -66,6 +66,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      mirrorLobby     Level 3 Trial, 30 s connect lobby      ends: closeMirrorLobby
      mirrorReveal    Level 3 Trial, 1 s crew reveal         ends: startMirrorShowtime
      mirrorShowtime  Level 3 Trial, 75 s presentation       ends: closeMirror
+     geekWeek        Level 4 Trial, 120 s SQL puzzles       ends: closeGeekWeek (never closes early)
      writing         Levels 5-6, while writing is open      ends: closeWriting
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
@@ -79,6 +80,7 @@ const TIMER_SECONDS = {
   mirrorLobby: Trial.MirrorTrial.LOBBY_SECONDS,
   mirrorReveal: Trial.MirrorTrial.REVEAL_SECONDS,
   mirrorShowtime: Trial.MirrorTrial.SHOWTIME_SECONDS,
+  geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 120,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -150,6 +152,7 @@ class Game {
         if (t.phase === "showtime") return "mirrorShowtime";
         return null;
       }
+      if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -222,6 +225,7 @@ class Game {
       case "mirrorLobby": this.closeMirrorLobby(); break;
       case "mirrorReveal": this.startMirrorShowtime(); break;
       case "mirrorShowtime": this.closeMirror(); break;
+      case "geekWeek": this.closeGeekWeek(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -351,6 +355,9 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.JudgedTrial && !this.host) {
       if (!this.round.trial.writing) this.round.trial.startWriting({ host: this.host, prompts: this.prompts });
     }
+    if (step === "trial" && this.round.trial instanceof Trial.GeekWeekTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
     this.syncAttendance();
     this.refreshTimer();
     return step;
@@ -365,6 +372,10 @@ class Game {
     }
     if (this.step === "trial" && trial instanceof Trial.MirrorTrial) {
       if (!trial.lobbyStarted) trial.startLobby(this.teams);
+      this.refreshTimer();
+    }
+    if (this.step === "trial" && trial instanceof Trial.GeekWeekTrial) {
+      if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
   }
@@ -461,6 +472,12 @@ class Game {
                 if (!t.twistFired) t.fireTwist(this.teams);
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "splitBrief");
                 this.closeSplitBrief();
+              }
+            } else if (t instanceof Trial.GeekWeekTrial) {
+              if (timerIs("geekWeek")) this._timer.closeAt(this._timer.current.deadline);
+              else {
+                if (this.hooks.beforeClose) this.hooks.beforeClose(this, "geekWeek");
+                this.closeGeekWeek();
               }
             } else if (t instanceof Trial.JudgedTrial) {
               if (!t.writing) {
@@ -701,6 +718,80 @@ class Game {
       postTwistAnswer: closed ? t.postTwistAnswer : null,
       boardScore: closed ? Trial.SplitBriefTrial.score(board, t.postTwistAnswer) : null,
       shownScore: mine ? mine.shownScore : null,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+    };
+  }
+  /* ----- Level 4 Geek Week (SQL keyword puzzles) ----- */
+  geekWeek() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
+    return this.round.trial;
+  }
+  /* The 120 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  closeGeekWeek() {
+    const ranking = this.geekWeek().close(this.round, this.teams);
+    this.refreshTimer();
+    return ranking;
+  }
+  _geekWeekWhy() {
+    return this.wrongStep("trial") ||
+      (!(this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+  }
+  /* Submit one full attempt: tiles = bank indices in blank order for the player's current puzzle. */
+  geekWeekCheck(p, puzzleId, tiles) {
+    const why = this._geekWeekWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot answer." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot answer." };
+    this.activity(pl);
+    return this.round.trial.check(pl, puzzleId, tiles);
+  }
+  /* Player-scoped read-only view: own puzzle and tile bank, own solved/mistakes, rounded team score,
+     and (once closed) the final ranking with rounded scores only. Never answers, exact scores,
+     the tie-break, bot flags, or other players' puzzles. */
+  geekWeekView(p) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.GeekWeekTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const st = t.started ? t.stateFor(pl) : { solved: 0, mistakes: 0, finished: false, puzzleNumber: 1 };
+    const puzzle = t.started && !done ? t.currentPuzzle(pl) : null;
+    const maxScore = Trial.GeekWeekTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    return {
+      done,
+      kind: "geekWeek",
+      level: this.level,
+      secondsLeft: this.running ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.GeekWeekTrial.TRIAL_SECONDS,
+      puzzle: puzzle ? { id: puzzle.id, parts: puzzle.parts.slice(), blankCount: puzzle.blanks.length, bank: puzzle.bank.slice() } : null,
+      puzzleNumber: st.puzzleNumber,
+      totalPuzzles: maxScore,
+      solved: st.solved,
+      mistakes: st.mistakes,
+      finished: st.finished,
+      teamScore: t.started ? Math.round(t.teamSolved(team)) : 0,
+      maxScore,
+      canAct: !done && pl.isActive(),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
       winnersCount: ranking ? Trial.winners(ranking.length) : 0,
       ranking,
     };
@@ -1023,7 +1114,8 @@ class Game {
     const done = this.didRun("runTrial") || !!trial.ranking;
     const isSop = trial instanceof Trial.SopTrial;
     const isSplit = trial instanceof Trial.SplitBriefTrial;
-    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : Trial.MAX_BASE;
+    const isGeekWeek = Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial;
+    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : Trial.MAX_BASE;
     const ranking = done
       ? (trial.ranking || []).map(r => ({
           place: r.place,

@@ -5,7 +5,8 @@
      SopTrial        Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
      SplitBriefTrial Level 2     Split Brief score (0 to 5) + influence, ties by post-twist lock-in order then random
      MirrorTrial     Level 3     Presentation Day coordinator (lobby, setup crew, dance crew), attention score 0 to 7 + influence
-     AutoTrial       Level 4     random whole number 0 to 7 + influence (placeholder until those mini-games exist)
+     GeekWeekTrial   Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
+     AutoTrial       fallback    random whole number 0 to 7 + influence (placeholder for levels without a mini-game)
    Light influence (Levels 1 to 4): 0.5 x (team's average in the tested attribute minus all teams' average).
      JudgedTrial     Levels 5-6  submissions to a prompt, then player Vote: points, then most first places, then random
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -95,7 +96,16 @@ class Trial {
     if (round.trialKind === "splitBrief") return new SplitBriefTrial(rng);
     if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
+    const Sub = Trial.kinds[round.trialKind];
+    if (Sub) return new Sub(rng);
     return new AutoTrial(rng);
+  }
+
+  /* Trial subclasses that live in their own files (Level4Parts, ...) register here so Trial.js
+     never imports them (they extend Trial, which would be a circular import). */
+  static register(kind, C) {
+    Trial.kinds[kind] = C;
+    Trial[C.name] = C;
   }
 
   /* Save (Part 13): plain data, teams and players by id. */
@@ -123,6 +133,8 @@ class Trial {
         const v = t.startVote(teams);
         v.ballots = new Map(data.vote.ballots.map(([id, ranking]) => [byId.get(id), ranking.map(r => byId.get(r))]));
       }
+    } else if (Trial.kinds[data.kind]) {
+      t = Trial.kinds[data.kind].fromJSON(data, { rng, teams, byId });
     } else {
       t = new AutoTrial(rng);
     }
@@ -1426,6 +1438,7 @@ class JudgedTrial extends Trial {
 
 Trial.INFLUENCE = 0.5;
 Trial.MAX_BASE = 7;
+Trial.kinds = {};
 SplitBriefTrial.MAX_NOTE_CHARS = 80;
 SplitBriefTrial.MAX_NOTES = 3;
 SplitBriefTrial.MAX_BOARD_TASKS = 2;

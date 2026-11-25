@@ -85,7 +85,7 @@ Hannah's file boundaries:
 | `Accusation` | One per player/round, correct/wrong effects. |
 | `Gift` | Type cost, Independent refusal/refund, overflow refund, Lifeline credit. |
 | `Vote` | Ranked top 3, normalized team totals, top-half winners, tie-break. |
-| `Trial` | Base ranking (top half win, rounded up) and subclasses `SopTrial` (L1), `SplitBriefTrial` (L2), `MirrorTrial` (L3), `AutoTrial` (L4), `JudgedTrial` (L5-6). |
+| `Trial` | Base ranking (top half win, rounded up) and subclasses `SopTrial` (L1), `SplitBriefTrial` (L2), `MirrorTrial` (L3), `GeekWeekTrial` (L4), `JudgedTrial` (L5-6), `AutoTrial` (fallback for levels without a mini-game). |
 | `MirrorLobby` | Private `#lobby` (`MirrorParts.js`): active players, connect/miss, bot times, doors-close lockout. |
 | `SetupCrew` | Private `#setup` (`MirrorParts.js`): slot order, 1/2/3 split, 5 sequential steps, content picks, penalties/recoveries, wrap-up. |
 | `DanceCrew` | Private `#dance` (`MirrorParts.js`): dancer roster, per-dancer boost (cap 45) and penalties, averaged team values. |
@@ -128,15 +128,16 @@ Hannah's file boundaries:
 | 1 | Boot Up | SOP mini-game | Grit | 2 | `SopTrial`: SOP score (0-7) |
 | 2 | Sprint 1 | Split Brief | Collaboration | 3 | `SplitBriefTrial`: post-twist board score (0-5) |
 | 3 | The Mirror | Presentation Day | Focus | 3 | `MirrorTrial`: attention score (0-7) |
-| 4 | Geek Week | Testing challenge | Initiative | 4 | `AutoTrial`: random 0-7 (placeholder) |
+| 4 | Geek Week | Testing challenge | Initiative | 4 | `GeekWeekTrial`: SQL puzzles solved (0-12) |
 | 5 | Sprint 2 | Fix the broken team | Composure | 4 | `JudgedTrial`: player vote |
 | 6 | Sprint 3 | Final build and dream speech | Composure | 5 | `JudgedTrial`: player vote |
 | 7 | Graduation | Crack the simulation | All 5 | 0 | Graduation check |
 
 - If `game.js` scores any trial differently, report and ask before changing. Tested attribute stays hidden on screen until that level's Briefing.
-- **Ranking:** Top half of teams win, rounded up (`ceil(n/2)`). Light influence (L1-4 only): `score += 0.5 * (team active avg in tested attr - all-teams avg)`. Ties: Split Brief = earliest post-twist Lock In then `Rng`; Mirror = higher exact attention then `Rng`; Judged = more 1st places then `Rng`; others = `Rng`.
+- **Ranking:** Top half of teams win, rounded up (`ceil(n/2)`). Light influence (L1-4 only): `score += 0.5 * (team active avg in tested attr - all-teams avg)`. Ties: Split Brief = earliest post-twist Lock In then `Rng`; Mirror = higher exact attention then `Rng`; Geek Week = fewer team mistakes then `Rng`; Judged = more 1st places then `Rng`; others = `Rng`.
 - **Hidden math:** Player screens show rounded scores only. No trial tie rules, exact scores, or influence bonus appear on any player screen. Host-only `FAC_BY_LEVEL` lines may show them. Losing by a small hidden margin is part of the game.
 - **Level 1 SOP:** Shared team board (any active teammate edits), scored when 60 s timer ends. 1 pt/step in right place (0-6), +1 if endless step left out (max 7; empty board scores 0 and no endless-step pt). Bot teams roll 0-7.
+- **Level 4 Geek Week:** Timed 120 s SQL fill-in-the-keyword puzzle (`Level4Parts.js`, data in `level4Data.js`). Each player gets their own seeded puzzle queue (pure hash of the saved seed, zero extra Rng draws); tap a tile to fill the next blank, Check submits. Right = next puzzle, wrong = +1 mistake. Player score = puzzles solved; team score = average solved. Bots solve on a seeded pace with some mistakes through hooks only. Closes only at the 120 s deadline; never closes early.
 
 ### Round step order and timers
 - New game starts in Intermission; each level opens with Briefing (no actions) and returns to Intermission after Stats Update. Level 7: Briefing, then Graduation.
@@ -146,7 +147,7 @@ Hannah's file boundaries:
   4. **Gift window (30 s):** teammate gifts.
   5. **Lock-in:** any player still below 0, or with an unsaved missed check-in, glitches -> Reboot -> Empathy.
   6. **Stats Update (30 s, starts when gift window closes, countdown):** earn/place points, +1 heart refill; unplaced points auto-place by bot rule while player-placed points stay.
-- **Timed steps:** first Intermission 90 s, Open Floor 90 s, L1 SOP 60 s, L2 Split Brief 180 s (twist at 90 s), L3 Mirror 30 s lobby / 1 s reveal / 75 s showtime, L5-6 writing 180 s, Glitch Report 30 s, Gift window 30 s, Stats Update 30 s, Graduation 60 s. **Untimed:** Briefing, L4 AutoTrial, L5-6 vote, Intermission after L1.
+- **Timed steps:** first Intermission 90 s, Open Floor 90 s, L1 SOP 60 s, L2 Split Brief 180 s (twist at 90 s), L3 Mirror 30 s lobby / 1 s reveal / 75 s showtime, L4 Geek Week 120 s, L5-6 writing 180 s, Glitch Report 30 s, Gift window 30 s, Stats Update 30 s, Graduation 60 s. **Untimed:** Briefing, L5-6 vote, Intermission after L1.
 
 ### Glitch, reboot, Stuck, Attendance, and idle
 - **Glitching:** any stat below 0 (0 is safe) or pending missed Attendance check-in before gift window closes. A gift bringing the stat to 0+ (or any accepted gift-window gift for attendance) cancels it and counts for Lifeline.

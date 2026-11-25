@@ -26,6 +26,7 @@ const TESTS = [
   "check_mirror_score",
   "check_mirror_timing",
   "check_mirror_bots",
+  "check_geek_week",
   "check_screen_rules",
   "check_rules_guard",
 ];

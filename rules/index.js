@@ -20,6 +20,8 @@ export { Scenarios } from "./scenarios.js";
 export { MirrorData } from "./mirrorData.js";
 export { MirrorParts } from "./MirrorParts.js";
 export { Trial } from "./Trial.js";
+export { Level4Data } from "./level4Data.js";
+export { GeekWeekTrial } from "./Level4Parts.js";
 export { Attendance } from "./Attendance.js";
 export { Timer } from "./Timer.js";
 export { Economy } from "./Economy.js";

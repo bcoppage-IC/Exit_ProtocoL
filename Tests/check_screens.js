@@ -546,9 +546,9 @@ async function fullSevenLevelGame() {
         };
       })()`);
       check("Level 3 trial result screen shows rules score, attention, ranking, and team summary (no tie rule)", res3.rowsMatch && res3.tieOk && res3.summaryOk && res3.winLossOk && res3.costOk && res3.clean);
-    } else if (kind === "auto") {
-      check("Level " + lv + " renders AutoTrial placeholder", !!$("#runAuto"));
-      $("#runAuto").click(); await sleep(20);
+    } else if (kind === "geekWeek") {
+      // Phase 1: no dedicated screen yet; the trial closes only at the 120 s timer.
+      finishTimedStep("geekWeek"); await sleep(20);
     } else if (kind === "judged") {
       if ($("#subDraft")) {
         $("#subDraft").value = "Level " + lv + " team submission.";
@@ -3108,11 +3108,8 @@ async function devJumpCases() {
           if (!level3IsMirrorLobby) { allSevenWorked = false; sevenDetail += " mir3"; }
         }
         if (lv === 4) {
-          if (!tr.autoBtn) { allSevenWorked = false; sevenDetail += " auto4"; }
-          else {
-            $("#runAuto").click(); await sleep(15);
-            if (!w.eval('G.didRun("runTrial")') || $("#navNext").disabled) { allSevenWorked = false; sevenDetail += " run4"; }
-          }
+          finishTimedStep("geekWeek"); await sleep(15);
+          if (!w.eval('G.didRun("runTrial")') || $("#navNext").disabled) { allSevenWorked = false; sevenDetail += " gw4"; }
         }
         if (lv === 5 && !tr.judged) { allSevenWorked = false; sevenDetail += " judged5"; }
         if (lv === 6) {
@@ -3127,8 +3124,10 @@ async function devJumpCases() {
         finishTimedStep("graduation"); await sleep(15);
         level7ReachedOver = gradOk && w.eval('G.over === true') &&
           /You exited Floor 60|Contract renewed/.test($("#stage").textContent) &&
-          !/Cooperative|Independent|Contrarian|Lifeline|Auditor|Exploit/i.test($("#stage").textContent.replace(/Secret path[\s\S]*?(?=Team standings)/, ""));
-        if (!level7ReachedOver) { allSevenWorked = false; sevenDetail += " grad7"; }
+          !/Cooperative|Independent|Contrarian|Lifeline|Auditor|Exploit/i.test($("#stage").textContent.replace(/Secret path[\s\S]*?(?=Team standings)/, "").replace(/Cohort endings[\s\S]*$/, ""));
+        if (!level7ReachedOver) {
+          allSevenWorked = false; sevenDetail += " grad7";
+        }
       }
     }
     check("Ctrl+Shift+1 to 7 all land on target Briefing without leaks", allSevenLanded, sevenDetail || "1..7 ok");
@@ -5338,13 +5337,13 @@ async function step11ScoringAndStandingsCases() {
     const pdcText = $("#stage").textContent;
     if (cleanTextRe.test(pdcText)) noLeakWordsOk = false;
 
-    // 4. Level 4 AutoTrial pre-run and result view
+    // 4. Level 4 Geek Week result view (dedicated screen lands in Phase 2; the trial closes at the 120 s timer)
     w.eval('devJump(4);'); await sleep(20);
     next(); await sleep(10); // -> Open Floor
-    finishTimedStep("openFloor"); await sleep(20); // -> AutoTrial
+    finishTimedStep("openFloor"); await sleep(20); // -> Geek Week trial
     const autoPreText = $("#stage").textContent;
     if (cleanTextRe.test(autoPreText)) noLeakWordsOk = false;
-    $("#runAuto").click(); await sleep(15);
+    finishTimedStep("geekWeek"); await sleep(15);
     const autoRes = w.eval('({ tv: G.trialResultView(MYTEAM), text: document.querySelector("#stage").textContent })');
     if (cleanTextRe.test(autoRes.text)) noLeakWordsOk = false;
     sopAndAutoOk = sopCheck.ok && !!autoRes.tv && autoRes.tv.done &&

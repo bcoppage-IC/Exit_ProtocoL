@@ -372,10 +372,12 @@ const Bots = {
       if (name === "openFloor") Bots.openFloor(game, game.rng);
       else if (name === "glitchReport") Bots.accusations(game, game.rng);
       else if (name === "splitBrief") Bots.splitBrief(game, game.now());
+      else if (name === "geekWeek") Bots.geekWeek(game, game.now());
       else if (name === "mirrorLobby" || name === "mirrorShowtime") Bots.mirror(game, game.now());
     },
     onStart(game, name) {
       if (name === "splitBrief") Bots.splitBrief(game, game.now());
+      else if (name === "geekWeek") Bots.geekWeek(game, game.now());
       else if (name === "mirrorLobby" || name === "mirrorShowtime") Bots.mirror(game, game.now());
       else if (name === "writing") Bots.submit(game);
       else if (name === "giftWindow") Bots.gifts(game, game.rng);
@@ -387,6 +389,7 @@ const Bots = {
     },
     onTick(game, now) {
       Bots.splitBrief(game, now);
+      Bots.geekWeek(game, now);
       Bots.mirror(game, now);
     },
     onGift(game, gift) {
@@ -397,6 +400,22 @@ const Bots = {
       else if (phase === "vote") Bots.vote(game, game.round.trial.vote, game.rng);
       else if (phase === "openFloor" || phase === "giftWindow") Bots.answerAll(game, game.rng);
     },
+  },
+
+  /* Level 4 Geek Week bots: solve their own puzzle queue on a seeded pace (all times and mistakes
+     come from GeekWeekTrial hashes, zero Rng draws). Applies every action due by `now` (the timer
+     deadline while the trial closes), so a slept game catches up exactly. */
+  geekWeek(game, now) {
+    const t = game.round && game.round.trial;
+    if (!(t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
+    for (const p of game.players) {
+      if (!p.isBot || p.isStuck() || p.idle) continue;
+      let guard = 0;
+      while (t.botDueAt(p) <= now) {
+        if (++guard > 40) throw new Error("Geek Week bot loop.");
+        t.botAct(p);
+      }
+    }
   },
 
   /* Bot votes: rank 3 players from other teams at random. */

@@ -1076,7 +1076,7 @@ const LEVELS = [
   { n: 1, name: "Boot Up",    trialName: "SOP mini-game",                attr: "grit",       cost: 2, judged: false, trialKind: "sop" },
   { n: 2, name: "Sprint 1",   trialName: "Prioritize against a timer",   attr: "collab",     cost: 3, judged: false, trialKind: "splitBrief" },
   { n: 3, name: "The Mirror", trialName: "Presentation Day",             attr: "focus",      cost: 3, judged: false, trialKind: "mirror" },
-  { n: 4, name: "Geek Week",  trialName: "Testing challenge",            attr: "initiative", cost: 4, judged: false, trialKind: "auto" },
+  { n: 4, name: "Geek Week",  trialName: "Geek Week",                    attr: "initiative", cost: 4, judged: false, trialKind: "geekWeek" },
   { n: 5, name: "Sprint 2",   trialName: "Fix the broken team",          attr: "composure",  cost: 4, judged: true,  trialKind: "judged" },
   { n: 6, name: "Sprint 3",   trialName: "Final build and dream speech", attr: "composure",  cost: 5, judged: true,  trialKind: "judged" },
   { n: 7, name: "Graduation", trialName: "Crack the simulation",         attr: null,         cost: 0, judged: false, trialKind: null }
@@ -4197,7 +4197,8 @@ const Trial = (() => {
      SopTrial        Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
      SplitBriefTrial Level 2     Split Brief score (0 to 5) + influence, ties by post-twist lock-in order then random
      MirrorTrial     Level 3     Presentation Day coordinator (lobby, setup crew, dance crew), attention score 0 to 7 + influence
-     AutoTrial       Level 4     random whole number 0 to 7 + influence (placeholder until those mini-games exist)
+     GeekWeekTrial   Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
+     AutoTrial       fallback    random whole number 0 to 7 + influence (placeholder for levels without a mini-game)
    Light influence (Levels 1 to 4): 0.5 x (team's average in the tested attribute minus all teams' average).
      JudgedTrial     Levels 5-6  submissions to a prompt, then player Vote: points, then most first places, then random
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -4282,7 +4283,16 @@ class Trial {
     if (round.trialKind === "splitBrief") return new SplitBriefTrial(rng);
     if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
+    const Sub = Trial.kinds[round.trialKind];
+    if (Sub) return new Sub(rng);
     return new AutoTrial(rng);
+  }
+
+  /* Trial subclasses that live in their own files (Level4Parts, ...) register here so Trial.js
+     never imports them (they extend Trial, which would be a circular import). */
+  static register(kind, C) {
+    Trial.kinds[kind] = C;
+    Trial[C.name] = C;
   }
 
   /* Save (Part 13): plain data, teams and players by id. */
@@ -4310,6 +4320,8 @@ class Trial {
         const v = t.startVote(teams);
         v.ballots = new Map(data.vote.ballots.map(([id, ranking]) => [byId.get(id), ranking.map(r => byId.get(r))]));
       }
+    } else if (Trial.kinds[data.kind]) {
+      t = Trial.kinds[data.kind].fromJSON(data, { rng, teams, byId });
     } else {
       t = new AutoTrial(rng);
     }
@@ -5613,6 +5625,7 @@ class JudgedTrial extends Trial {
 
 Trial.INFLUENCE = 0.5;
 Trial.MAX_BASE = 7;
+Trial.kinds = {};
 SplitBriefTrial.MAX_NOTE_CHARS = 80;
 SplitBriefTrial.MAX_NOTES = 3;
 SplitBriefTrial.MAX_BOARD_TASKS = 2;
@@ -5632,6 +5645,317 @@ Trial.SplitBriefTrial = SplitBriefTrial;
 Trial.MirrorTrial = MirrorTrial;
 Trial.JudgedTrial = JudgedTrial;
 return Trial;
+})();
+
+/* ---------- rules/level4Data.js ---------- */
+const Level4Data = (() => {
+/* Level 4 Geek Week data: 12 fill-in-the-keyword SQL puzzles, easy to hard, on the made-up
+   Medline dataset (tables: incidents, sites, staff). Standard SQL only; no LIMIT or TOP.
+   Pure data plus tiny pure helpers. No Rng draws, no timers, no DOM (Screen State Rule).
+
+   Puzzle shape:
+     id      unique id
+     parts   query text as an array; each null is one blank, in blank order
+     blanks  [{ tile, accept? }] the correct tile per blank; accept lists valid alternatives
+     bank    the tile bank: every correct tile (with duplicates as needed) plus distractors
+
+   Blank markers render between the surrounding text parts, so clause order in the filled
+   query must follow: SELECT, FROM, JOIN/ON, WHERE, GROUP BY, HAVING, ORDER BY. */
+
+const PUZZLES = [
+  {
+    id: "gw01",
+    parts: ["SELECT *\nFROM incidents\n", null, " status = 'open'"],
+    blanks: [{ tile: "WHERE" }],
+    bank: ["WHERE", "ORDER BY", "GROUP BY", "HAVING"],
+  },
+  {
+    id: "gw02",
+    parts: ["SELECT name\nFROM staff\n", null, " active = 1\n", null, " name"],
+    blanks: [{ tile: "WHERE" }, { tile: "ORDER BY" }],
+    bank: ["WHERE", "ORDER BY", "GROUP BY", "ON", "HAVING"],
+  },
+  {
+    id: "gw03",
+    parts: ["SELECT site_id, COUNT(*) AS n\nFROM incidents\n", null, " site_id\n", null, " n DESC"],
+    blanks: [{ tile: "GROUP BY" }, { tile: "ORDER BY" }],
+    bank: ["GROUP BY", "ORDER BY", "WHERE", "HAVING", "JOIN"],
+  },
+  {
+    id: "gw04",
+    parts: ["SELECT s.name, i.severity\nFROM staff s\n", null, " incidents i ", null, " i.reporter_id = s.id"],
+    blanks: [{ tile: "JOIN", accept: ["JOIN", "INNER JOIN"] }, { tile: "ON" }],
+    bank: ["JOIN", "INNER JOIN", "ON", "WHERE", "AND"],
+  },
+  {
+    id: "gw05",
+    parts: ["SELECT *\nFROM incidents\n", null, " severity = 'high' ", null, " status = 'open'"],
+    blanks: [{ tile: "WHERE" }, { tile: "AND" }],
+    bank: ["WHERE", "AND", "OR", "ON", "HAVING"],
+  },
+  {
+    id: "gw06",
+    parts: ["SELECT ", null, " role\nFROM staff\n", null, " site_id ", null, " (SELECT id FROM sites WHERE region = 'north')"],
+    blanks: [{ tile: "DISTINCT" }, { tile: "WHERE" }, { tile: "IN" }],
+    bank: ["DISTINCT", "WHERE", "IN", "JOIN", "LIKE", "ON"],
+  },
+  {
+    id: "gw07",
+    parts: ["SELECT site_id, COUNT(*) AS n\nFROM incidents\n", null, " severity IN ('high', 'critical')\n", null, " site_id\n", null, " COUNT(*) > 5"],
+    blanks: [{ tile: "WHERE" }, { tile: "GROUP BY" }, { tile: "HAVING" }],
+    bank: ["WHERE", "GROUP BY", "HAVING", "ORDER BY", "AND"],
+  },
+  {
+    id: "gw08",
+    parts: ["SELECT id, reported_at\nFROM incidents\n", null, " reported_at ", null, " '2026-10-05' ", null, " '2026-10-09'"],
+    blanks: [{ tile: "WHERE" }, { tile: "BETWEEN" }, { tile: "AND" }],
+    bank: ["WHERE", "BETWEEN", "AND", "IN", "OR"],
+  },
+  {
+    id: "gw09",
+    parts: ["SELECT s.name\nFROM sites s\n", null, " incidents i ", null, " i.site_id = s.id\n", null, " i.id ", null],
+    blanks: [{ tile: "LEFT JOIN", accept: ["LEFT JOIN", "LEFT OUTER JOIN"] }, { tile: "ON" }, { tile: "WHERE" }, { tile: "IS NULL" }],
+    bank: ["LEFT JOIN", "LEFT OUTER JOIN", "ON", "WHERE", "IS NULL", "JOIN", "IN"],
+  },
+  {
+    id: "gw10",
+    parts: ["SELECT name\nFROM staff\n", null, " role ", null, " 'lead%'"],
+    blanks: [{ tile: "WHERE" }, { tile: "NOT LIKE" }],
+    bank: ["WHERE", "NOT LIKE", "LIKE", "IN", "AND"],
+  },
+  {
+    id: "gw11",
+    parts: ["SELECT s.region, COUNT(*) AS n\nFROM sites s\n", null, " incidents i ", null, " i.site_id = s.id\n", null, " i.status = 'resolved'\n", null, " s.region\n", null, " COUNT(*) >= 3\n", null, " n DESC"],
+    blanks: [{ tile: "JOIN", accept: ["JOIN", "INNER JOIN"] }, { tile: "ON" }, { tile: "WHERE" }, { tile: "GROUP BY" }, { tile: "HAVING" }, { tile: "ORDER BY" }],
+    bank: ["JOIN", "INNER JOIN", "ON", "WHERE", "GROUP BY", "HAVING", "ORDER BY", "AND", "LEFT JOIN", "IN"],
+  },
+  {
+    id: "gw12",
+    parts: ["SELECT name\nFROM staff\n", null, " active = 1\n", null, " site_id ", null, " (SELECT id ", null, " sites ", null, " region = 'south')\n", null, " name"],
+    blanks: [{ tile: "WHERE" }, { tile: "AND" }, { tile: "IN" }, { tile: "FROM" }, { tile: "WHERE" }, { tile: "ORDER BY" }],
+    bank: ["WHERE", "WHERE", "AND", "IN", "FROM", "ORDER BY", "OR", "ON"],
+  },
+];
+
+/* The clause order every filled query must follow (checked by Tests/check_geek_week.js). */
+const CLAUSE_ORDER = ["SELECT", "FROM", "JOIN", "INNER JOIN", "LEFT JOIN", "LEFT OUTER JOIN", "ON", "WHERE", "GROUP BY", "HAVING", "ORDER BY"];
+
+/* The query text with blank i replaced by fill[i] (tile text). For tests and bot fills. */
+function fillSql(puzzle, fill) {
+  let b = 0;
+  return puzzle.parts.map(part => (part === null ? fill[b++] : part)).join("");
+}
+
+const Level4Data = { PUZZLES, CLAUSE_ORDER, fillSql };
+return Level4Data;
+})();
+
+/* ---------- rules/Level4Parts.js ---------- */
+const GeekWeekTrial = (() => {
+/* Level 4 Geek Week: timed fill-in-the-keyword SQL puzzles (replaces the Level 4 AutoTrial placeholder).
+   Each player gets their own puzzle queue. The queue order comes from a pure hash of a saved seed
+   snapshot (like SopTrial.#pileSeed), so it costs zero Rng draws and Levels 1 to 3 stay identical.
+   Player score = puzzles solved. Team score = average solved across team members. Top half win.
+   Ties break hidden: fewer team mistakes first, then a seeded draw.
+   Rule code only. No screen code. Works in the browser and in Node. */
+
+/* Pure 32-bit FNV-1a + Murmur3 mix for queue order and bot pacing (no Math.random, no Rng draws). */
+function gwHash(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+class GeekWeekTrial extends Trial {
+  #seed;
+  #started = false;
+  #state = new Map();   // Player -> { idx, solved, mistakes, acts, nextAt }
+
+  constructor(rng, { seed = null } = {}) {
+    super(rng);
+    this.#seed = Number.isInteger(seed) ? (seed >>> 0) : (Rng.canSave(rng) ? (rng.getState() >>> 0) : 0);
+  }
+
+  get kind() { return "geekWeek"; }
+  get seed() { return this.#seed; }
+  get started() { return this.#started; }
+  static get TRIAL_SECONDS() { return 120; }
+  static get MAX_SCORE() { return Level4Data.PUZZLES.length; }
+
+  static get puzzles() { return Level4Data.PUZZLES; }
+  static puzzleById(id) { return Level4Data.PUZZLES.find(p => p.id === id) || null; }
+
+  /* This player's deterministic queue (a permutation of puzzle indices), from the saved seed. */
+  queueFor(player) {
+    const out = Level4Data.PUZZLES.map((p, i) => i);
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = gwHash(this.#seed + "|" + player.id + "|" + i) % (i + 1);
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  /* Called by Game when the trial step opens: every player starts at the first puzzle in their queue.
+     Bots get a seeded first action time anchored to now (the game clock); humans act through
+     geekWeekCheck only. */
+  start(teams, now = 0) {
+    if (this.#started) throw new Error("Geek Week already started.");
+    this.#started = true;
+    for (const team of teams) {
+      for (const p of team.members) {
+        this.#state.set(p, {
+          idx: 0,
+          solved: 0,
+          mistakes: 0,
+          acts: 0,
+          nextAt: p.isBot ? now + GeekWeekTrial.botStartAt(this.#seed, p.id) : null,
+        });
+      }
+    }
+  }
+
+  #mustHave(player) {
+    const st = this.#state.get(player);
+    if (!st) throw new Error("Player is not in this trial (start it first).");
+    return st;
+  }
+
+  /* The player's current puzzle, or null when they solved the whole queue. */
+  currentPuzzle(player) {
+    const st = this.#mustHave(player);
+    if (st.idx >= Level4Data.PUZZLES.length) return null;
+    return Level4Data.PUZZLES[this.queueFor(player)[st.idx]];
+  }
+
+  stateFor(player) {
+    const st = this.#mustHave(player);
+    return { solved: st.solved, mistakes: st.mistakes, finished: st.idx >= Level4Data.PUZZLES.length, puzzleNumber: Math.min(st.idx + 1, Level4Data.PUZZLES.length) };
+  }
+
+  /* Live team score: average solved across team members (unrounded; views round it). */
+  teamSolved(team) {
+    if (!team.members.length) return 0;
+    return team.members.reduce((n, p) => n + (this.#state.has(p) ? this.#state.get(p).solved : 0), 0) / team.members.length;
+  }
+
+  teamMistakes(team) {
+    return team.members.reduce((n, p) => n + (this.#state.has(p) ? this.#state.get(p).mistakes : 0), 0);
+  }
+
+  #activeWhy(player) {
+    if (!player) return "Unknown player.";
+    if (player.isStuck()) return "Stuck players cannot answer.";
+    if (player.idle) return "Idle players cannot answer.";
+    if (!player.isActive()) return "Only active players can answer.";
+    return null;
+  }
+
+  /* Submit one full attempt at the player's current puzzle. tiles: bank indices in blank order.
+     Correct: puzzle solved, move to the next one. Wrong: +1 mistake, stay on this puzzle. */
+  check(player, puzzleId, tiles) {
+    const st = this.#mustHave(player);
+    const puzzle = this.currentPuzzle(player);
+    const why = (this.ranking ? "The trial is closed." : null) ||
+      this.#activeWhy(player) ||
+      (!puzzle ? "You solved every puzzle." : null) ||
+      (puzzle && puzzleId !== puzzle.id ? "Not your current puzzle." : null) ||
+      (puzzle && (!Array.isArray(tiles) || tiles.length !== puzzle.blanks.length) ? "Fill every blank first." : null) ||
+      (puzzle && Array.isArray(tiles) && tiles.length === puzzle.blanks.length &&
+        (tiles.some(t => !Number.isInteger(t) || t < 0 || t >= puzzle.bank.length) || new Set(tiles).size !== tiles.length)
+        ? "Not a valid set of tiles." : null);
+    if (why) return { ok: false, reason: why };
+    const correct = puzzle.blanks.every((b, i) => (b.accept || [b.tile]).includes(puzzle.bank[tiles[i]]));
+    if (correct) {
+      st.solved += 1;
+      st.idx += 1;
+    } else {
+      st.mistakes += 1;
+    }
+    return { ok: true, correct, solved: st.solved, mistakes: st.mistakes, finished: st.idx >= Level4Data.PUZZLES.length };
+  }
+
+  /* ----- bots (called from Bots.hooks only) ----- */
+
+  static botStartAt(seed, playerId) { return 8000 + gwHash(seed + "|bot0|" + playerId) % 6000; }
+  static botPace(seed, playerId, acts) { return 12000 + gwHash(seed + "|pace|" + playerId + "|" + acts) % 9000; }
+  static botMistakes(seed, playerId, acts) { return gwHash(seed + "|miss|" + playerId + "|" + acts) % 100 < 25; }
+
+  /* When this bot's next action happens (ms on the game clock), or Infinity for humans and finished bots. */
+  botDueAt(player) {
+    const st = this.#state.get(player);
+    if (!st || st.nextAt == null) return Infinity;
+    if (st.idx >= Level4Data.PUZZLES.length) return Infinity;
+    return st.nextAt;
+  }
+
+  /* One bot action: attempt the current puzzle (with a seeded chance of one wrong tile), then schedule
+     the next action. Always advances the schedule, even if the attempt was rejected (idle, closed). */
+  botAct(player) {
+    const st = this.#mustHave(player);
+    const puzzle = this.currentPuzzle(player);
+    const at = st.nextAt;
+    st.acts += 1;
+    st.nextAt = at + GeekWeekTrial.botPace(this.#seed, player.id, st.acts);
+    if (!puzzle) return { ok: false, reason: "No puzzle left." };
+    // Map each correct answer to a bank index (first unused match keeps duplicate tiles distinct).
+    const used = new Set();
+    const pick = text => {
+      const i = puzzle.bank.findIndex((t, k) => t === text && !used.has(k));
+      used.add(i);
+      return i;
+    };
+    const tiles = puzzle.blanks.map(b => pick(b.tile));
+    if (GeekWeekTrial.botMistakes(this.#seed, player.id, st.acts)) {
+      const distractors = puzzle.bank.map((t, k) => k).filter(k => !used.has(k));
+      if (distractors.length) {
+        const blank = gwHash(this.#seed + "|missat|" + player.id + "|" + st.acts) % puzzle.blanks.length;
+        used.delete(tiles[blank]);
+        tiles[blank] = distractors[gwHash(this.#seed + "|which|" + player.id + "|" + st.acts) % distractors.length];
+      }
+    }
+    return this.check(player, puzzle.id, tiles);
+  }
+
+  /* Rank: average solved per team + light Initiative influence; ties on fewer team mistakes, then seeded draw. */
+  rank(round, teams) {
+    return this.rankWithInfluence(round, teams, t => this.teamSolved(t), [e => -this.teamMistakes(e.team)]);
+  }
+
+  /* Timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  close(round, teams) {
+    return this.runTrial(round, teams);
+  }
+
+  toJSON() {
+    return {
+      ...super.toJSON(),
+      seed: this.#seed,
+      started: this.#started,
+      players: [...this.#state].map(([p, st]) => [p.id, { ...st }]),
+    };
+  }
+
+  static fromJSON(data, { rng, byId }) {
+    const t = new GeekWeekTrial(rng, { seed: Number.isInteger(data.seed) ? (data.seed >>> 0) : 0 });
+    t.#started = !!data.started;
+    for (const [id, st] of data.players || []) {
+      const p = byId.get(id);
+      if (p) t.#state.set(p, { idx: st.idx, solved: st.solved, mistakes: st.mistakes, acts: st.acts, nextAt: st.nextAt == null ? null : st.nextAt });
+    }
+    return t;
+  }
+}
+
+Trial.register("geekWeek", GeekWeekTrial);
+return GeekWeekTrial;
 })();
 
 /* ---------- rules/Attendance.js ---------- */
@@ -5974,6 +6298,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      mirrorLobby     Level 3 Trial, 30 s connect lobby      ends: closeMirrorLobby
      mirrorReveal    Level 3 Trial, 1 s crew reveal         ends: startMirrorShowtime
      mirrorShowtime  Level 3 Trial, 75 s presentation       ends: closeMirror
+     geekWeek        Level 4 Trial, 120 s SQL puzzles       ends: closeGeekWeek (never closes early)
      writing         Levels 5-6, while writing is open      ends: closeWriting
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
@@ -5987,6 +6312,7 @@ const TIMER_SECONDS = {
   mirrorLobby: Trial.MirrorTrial.LOBBY_SECONDS,
   mirrorReveal: Trial.MirrorTrial.REVEAL_SECONDS,
   mirrorShowtime: Trial.MirrorTrial.SHOWTIME_SECONDS,
+  geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 120,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -6058,6 +6384,7 @@ class Game {
         if (t.phase === "showtime") return "mirrorShowtime";
         return null;
       }
+      if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -6130,6 +6457,7 @@ class Game {
       case "mirrorLobby": this.closeMirrorLobby(); break;
       case "mirrorReveal": this.startMirrorShowtime(); break;
       case "mirrorShowtime": this.closeMirror(); break;
+      case "geekWeek": this.closeGeekWeek(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -6259,6 +6587,9 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.JudgedTrial && !this.host) {
       if (!this.round.trial.writing) this.round.trial.startWriting({ host: this.host, prompts: this.prompts });
     }
+    if (step === "trial" && this.round.trial instanceof Trial.GeekWeekTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
     this.syncAttendance();
     this.refreshTimer();
     return step;
@@ -6273,6 +6604,10 @@ class Game {
     }
     if (this.step === "trial" && trial instanceof Trial.MirrorTrial) {
       if (!trial.lobbyStarted) trial.startLobby(this.teams);
+      this.refreshTimer();
+    }
+    if (this.step === "trial" && trial instanceof Trial.GeekWeekTrial) {
+      if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
   }
@@ -6369,6 +6704,12 @@ class Game {
                 if (!t.twistFired) t.fireTwist(this.teams);
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "splitBrief");
                 this.closeSplitBrief();
+              }
+            } else if (t instanceof Trial.GeekWeekTrial) {
+              if (timerIs("geekWeek")) this._timer.closeAt(this._timer.current.deadline);
+              else {
+                if (this.hooks.beforeClose) this.hooks.beforeClose(this, "geekWeek");
+                this.closeGeekWeek();
               }
             } else if (t instanceof Trial.JudgedTrial) {
               if (!t.writing) {
@@ -6609,6 +6950,80 @@ class Game {
       postTwistAnswer: closed ? t.postTwistAnswer : null,
       boardScore: closed ? Trial.SplitBriefTrial.score(board, t.postTwistAnswer) : null,
       shownScore: mine ? mine.shownScore : null,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+    };
+  }
+  /* ----- Level 4 Geek Week (SQL keyword puzzles) ----- */
+  geekWeek() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
+    return this.round.trial;
+  }
+  /* The 120 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  closeGeekWeek() {
+    const ranking = this.geekWeek().close(this.round, this.teams);
+    this.refreshTimer();
+    return ranking;
+  }
+  _geekWeekWhy() {
+    return this.wrongStep("trial") ||
+      (!(this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+  }
+  /* Submit one full attempt: tiles = bank indices in blank order for the player's current puzzle. */
+  geekWeekCheck(p, puzzleId, tiles) {
+    const why = this._geekWeekWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot answer." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot answer." };
+    this.activity(pl);
+    return this.round.trial.check(pl, puzzleId, tiles);
+  }
+  /* Player-scoped read-only view: own puzzle and tile bank, own solved/mistakes, rounded team score,
+     and (once closed) the final ranking with rounded scores only. Never answers, exact scores,
+     the tie-break, bot flags, or other players' puzzles. */
+  geekWeekView(p) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.GeekWeekTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const st = t.started ? t.stateFor(pl) : { solved: 0, mistakes: 0, finished: false, puzzleNumber: 1 };
+    const puzzle = t.started && !done ? t.currentPuzzle(pl) : null;
+    const maxScore = Trial.GeekWeekTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    return {
+      done,
+      kind: "geekWeek",
+      level: this.level,
+      secondsLeft: this.running ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.GeekWeekTrial.TRIAL_SECONDS,
+      puzzle: puzzle ? { id: puzzle.id, parts: puzzle.parts.slice(), blankCount: puzzle.blanks.length, bank: puzzle.bank.slice() } : null,
+      puzzleNumber: st.puzzleNumber,
+      totalPuzzles: maxScore,
+      solved: st.solved,
+      mistakes: st.mistakes,
+      finished: st.finished,
+      teamScore: t.started ? Math.round(t.teamSolved(team)) : 0,
+      maxScore,
+      canAct: !done && pl.isActive(),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
       winnersCount: ranking ? Trial.winners(ranking.length) : 0,
       ranking,
     };
@@ -6931,7 +7346,8 @@ class Game {
     const done = this.didRun("runTrial") || !!trial.ranking;
     const isSop = trial instanceof Trial.SopTrial;
     const isSplit = trial instanceof Trial.SplitBriefTrial;
-    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : Trial.MAX_BASE;
+    const isGeekWeek = Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial;
+    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : Trial.MAX_BASE;
     const ranking = done
       ? (trial.ranking || []).map(r => ({
           place: r.place,
@@ -7938,10 +8354,12 @@ const Bots = {
       if (name === "openFloor") Bots.openFloor(game, game.rng);
       else if (name === "glitchReport") Bots.accusations(game, game.rng);
       else if (name === "splitBrief") Bots.splitBrief(game, game.now());
+      else if (name === "geekWeek") Bots.geekWeek(game, game.now());
       else if (name === "mirrorLobby" || name === "mirrorShowtime") Bots.mirror(game, game.now());
     },
     onStart(game, name) {
       if (name === "splitBrief") Bots.splitBrief(game, game.now());
+      else if (name === "geekWeek") Bots.geekWeek(game, game.now());
       else if (name === "mirrorLobby" || name === "mirrorShowtime") Bots.mirror(game, game.now());
       else if (name === "writing") Bots.submit(game);
       else if (name === "giftWindow") Bots.gifts(game, game.rng);
@@ -7953,6 +8371,7 @@ const Bots = {
     },
     onTick(game, now) {
       Bots.splitBrief(game, now);
+      Bots.geekWeek(game, now);
       Bots.mirror(game, now);
     },
     onGift(game, gift) {
@@ -7963,6 +8382,22 @@ const Bots = {
       else if (phase === "vote") Bots.vote(game, game.round.trial.vote, game.rng);
       else if (phase === "openFloor" || phase === "giftWindow") Bots.answerAll(game, game.rng);
     },
+  },
+
+  /* Level 4 Geek Week bots: solve their own puzzle queue on a seeded pace (all times and mistakes
+     come from GeekWeekTrial hashes, zero Rng draws). Applies every action due by `now` (the timer
+     deadline while the trial closes), so a slept game catches up exactly. */
+  geekWeek(game, now) {
+    const t = game.round && game.round.trial;
+    if (!(t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
+    for (const p of game.players) {
+      if (!p.isBot || p.isStuck() || p.idle) continue;
+      let guard = 0;
+      while (t.botDueAt(p) <= now) {
+        if (++guard > 40) throw new Error("Geek Week bot loop.");
+        t.botAct(p);
+      }
+    }
   },
 
   /* Bot votes: rank 3 players from other teams at random. */
@@ -7979,5 +8414,5 @@ const Bots = {
 return Bots;
 })();
 
-globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Attendance, Timer, Economy, Game, Bots });
+globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Level4Data, GeekWeekTrial, Attendance, Timer, Economy, Game, Bots });
 })();

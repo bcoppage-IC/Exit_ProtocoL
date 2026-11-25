@@ -289,7 +289,7 @@ classDiagram
   class Trial {
     <<abstract>>
     +rng, ranking  best first
-    +kind  sop, splitBrief, mirror, auto, judged
+    +kind  sop, splitBrief, mirror, geekWeek, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
     +influence(round, teams)$ Levels 1 to 4
@@ -309,8 +309,25 @@ classDiagram
     +rank(round, teams) board score plus influence
   }
   class AutoTrial {
-    Level 4
+    fallback, placeholder for levels without a mini-game
     +rank(round, teams) random 0 to 7 plus influence
+  }
+  class GeekWeekTrial {
+    Level 4
+    -int #seed
+    -Map #state  per player idx, solved, mistakes, nextAt
+    +int TRIAL_SECONDS = 120$, MAX_SCORE = 12$
+    +start(teams, now), queueFor(player), currentPuzzle(player)
+    +check(player, puzzleId, tiles)  ok and reason
+    +teamSolved(team) average, teamMistakes(team)
+    +botDueAt(player), botAct(player)
+    +rank(round, teams) solved plus influence, mistakes tie-break
+    +toJSON(), fromJSON(data, opts)$
+  }
+  class Level4Data {
+    <<data, level4Data.js>>
+    +PUZZLES  12 SQL fill-in puzzles, gw01 to gw12
+    +CLAUSE_ORDER, fillSql(puzzle, fill)
   }
   class SplitBriefTrial {
     Level 2
@@ -408,9 +425,11 @@ classDiagram
   Round "1" o-- "0..1" Trial : levels 1 to 6, set by Game
   Trial <|-- SopTrial
   Trial <|-- AutoTrial
+  Trial <|-- GeekWeekTrial
   Trial <|-- SplitBriefTrial
   Trial <|-- MirrorTrial
   Trial <|-- JudgedTrial
+  GeekWeekTrial ..> Level4Data : reads puzzle data
   SplitBriefTrial ..> Scenarios : reads scenario data
   MirrorTrial "1" *-- "1" MirrorLobby : #lobby
   MirrorTrial "1" *-- "1" SetupCrew : #setup
@@ -432,7 +451,7 @@ classDiagram
   Game ..> Attributes : reads TIE_ORDER and ABILITY
   Bots ..> Sabotage : cost
   Bots ..> Gift : cost, pending
-  Bots ..> Trial : SplitBriefTrial, MirrorTrial, JudgedTrial
+  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, JudgedTrial
   Bots ..> MirrorData : boostCap
 
   Round ..> Sabotage : apply

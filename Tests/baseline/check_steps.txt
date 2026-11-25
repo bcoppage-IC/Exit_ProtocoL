@@ -143,8 +143,8 @@ PASS  Status Idle  -> Idle
 PASS  Status updates live (At risk back to Active)  -> Active
 PASS  Level 5 submissions appear on the board with name and level  -> 12 entries
 PASS  Team wins update after every trial (2 winners each level)
-PASS  Team wins add up to 12 after 6 levels  -> Team B0:4 Team B1:4 Team B2:4
-PASS  Level 6 submissions added after Level 5's  -> 12 at Level 6
+PASS  Team wins add up to 12 after 6 levels  -> Team B0:4 Team B1:5 Team B2:3
+PASS  Level 6 submissions added after Level 5's  -> 11 at Level 6
 PASS  No submissions on the board before Level 5
 PASS  Default settings: 60 s idle, 15 s popup, 1 per round  -> {"idleMs":60000,"popupMs":15000,"maxPerRound":1}
 PASS  Settings can be changed (idle, popup, per-round max)  -> {"idleMs":30000,"popupMs":5000,"maxPerRound":2}
