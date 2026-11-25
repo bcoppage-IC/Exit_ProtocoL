@@ -547,7 +547,66 @@ async function fullSevenLevelGame() {
       })()`);
       check("Level 3 trial result screen shows rules score, attention, ranking, and team summary (no tie rule)", res3.rowsMatch && res3.tieOk && res3.summaryOk && res3.winLossOk && res3.costOk && res3.clean);
     } else if (kind === "geekWeek") {
-      // Phase 1: no dedicated screen yet; the trial closes only at the 120 s timer.
+      check("Level 4 renders Geek Week puzzle UI with query, tile bank, Check, and timer",
+        !!$("#gwQuery") && !!$("#gwBank") && !!$("#gwCheck") && !!$("#gwTmr"));
+      // Wrong check first: blank 0 gets a tile outside its accept list, so the answer is always wrong.
+      const gwWrong = w.eval(`(() => {
+        const v = G.geekWeekView(ME);
+        const pz = EP.Level4Data.PUZZLES.find(p => p.id === v.puzzle.id);
+        const ok0 = pz.blanks[0].accept || [pz.blanks[0].tile];
+        const usedT = new Set();
+        const picks = pz.blanks.map((b, bi) => {
+          const ok = bi === 0 ? ok0 : (b.accept || [b.tile]);
+          let i = bi === 0 ? pz.bank.findIndex(t => !ok0.includes(t)) : pz.bank.findIndex((t, j) => !usedT.has(j) && ok.includes(t));
+          if (i < 0) i = pz.bank.findIndex((t, j) => !usedT.has(j));
+          usedT.add(i);
+          return i;
+        });
+        picks.forEach(i => document.querySelector('[data-gw-tile="' + i + '"]').click());
+        document.querySelector("#gwCheck").click();
+        const v2 = G.geekWeekView(ME);
+        return { mistakes: v2.mistakes, samePuzzle: !!v2.puzzle && v2.puzzle.id === pz.id,
+                 mark: (document.querySelector("#gwMark") || {}).textContent || "",
+                 focusSafe: (document.activeElement || {}).id !== "gwCheck" };
+      })()`);
+      check("Level 4 wrong Check adds one mistake, stays on the puzzle, and shows a brief mark", gwWrong.mistakes === 1 && gwWrong.samePuzzle && /mistake/i.test(gwWrong.mark), JSON.stringify(gwWrong));
+      check("Level 4 focus never lands on Check after an action", gwWrong.focusSafe);
+      // Tap a tile, then tap the filled blank to send it back; then Backspace clears a blank.
+      const gwTapBack = w.eval(`(() => {
+        [...document.querySelectorAll("[data-gw-blank].on")].forEach(b => b.click());
+        const startEmpty = document.querySelectorAll("[data-gw-blank].on").length;
+        [...document.querySelectorAll("[data-gw-tile]:not(:disabled)")][0].click();
+        const afterFill = document.querySelectorAll("[data-gw-blank].on").length;
+        document.querySelector("[data-gw-blank].on").click();
+        const afterReturn = document.querySelectorAll("[data-gw-blank].on").length;
+        [...document.querySelectorAll("[data-gw-tile]:not(:disabled)")][0].click();
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
+        const afterBs = document.querySelectorAll("[data-gw-blank].on").length;
+        return { startEmpty, afterFill, afterReturn, afterBs };
+      })()`);
+      check("Level 4 tap-to-fill, tap-filled-blank-to-return, and Backspace-to-clear all work",
+        gwTapBack.startEmpty === 0 && gwTapBack.afterFill === 1 && gwTapBack.afterReturn === 0 && gwTapBack.afterBs === 0, JSON.stringify(gwTapBack));
+      // Solve two puzzles correctly through the screen.
+      let gwSolvedOk = true;
+      for (let s = 0; s < 2; s++) {
+        const r = w.eval(`(() => {
+          [...document.querySelectorAll("[data-gw-blank].on")].forEach(b => b.click());
+          const v = G.geekWeekView(ME);
+          const pz = EP.Level4Data.PUZZLES.find(p => p.id === v.puzzle.id);
+          const usedT = new Set();
+          const picks = pz.blanks.map(b => {
+            const ok = b.accept || [b.tile];
+            const i = pz.bank.findIndex((t, j) => !usedT.has(j) && ok.includes(t));
+            usedT.add(i);
+            return i;
+          });
+          picks.forEach(i => document.querySelector('[data-gw-tile="' + i + '"]').click());
+          document.querySelector("#gwCheck").click();
+          return G.geekWeekView(ME).solved;
+        })()`);
+        if (r !== s + 1) gwSolvedOk = false;
+      }
+      check("Level 4 solving puzzles through the screen advances the solved count", gwSolvedOk);
       finishTimedStep("geekWeek"); await sleep(20);
     } else if (kind === "judged") {
       if ($("#subDraft")) {
@@ -646,13 +705,13 @@ async function fullSevenLevelGame() {
         statusOk && attrOrderOk &&
         p3Text.includes(p3.myTeam) && p3Text.includes(p3.wins + " / 3 trial wins") &&
         rankedOk &&
-        lockedCardText.includes("Level 4 locked") &&
+        lockedCardText.includes("Geek Week") &&
         !/Initiative/i.test(lockedCardText) &&
-        !$("#nextLevel") &&
+        !!$("#nextLevel") &&
         !!$("#replay") && $("#replay").textContent.includes("Replay") &&
         !!$("#restart") && $("#restart").textContent.includes("Back to sign-in") &&
-        $("#navNext").disabled && /Level 4 locked/.test($("#navNext").textContent);
-      check("Presentation Day Complete screen appears after Level 3 Stats Update with Level 4 locked", hasPresComplete);
+        !$("#navNext").disabled && /Start Level 4/.test($("#navNext").textContent);
+      check("Presentation Day Complete screen appears after Level 3 Stats Update with Level 4 ready", hasPresComplete);
       const leaksTypeOrPath = LEAK_RE.test(p3Text);
       check("Presentation Day Complete screen hides work style and secret path", !leaksTypeOrPath, leaksTypeOrPath ? "leaked" : "clean");
       w.eval("ME.idle = true; render();");
@@ -2968,11 +3027,11 @@ async function mirrorStep6eCases() {
         pdcText.includes(MYTEAM.name) &&
         pdcText.includes("2 / 3 trial wins") &&
         standingsOk &&
-        !!lockedBox && lockedBox.textContent.includes("Level 4 locked") && !/Initiative/i.test(lockedBox.textContent) &&
+        !!lockedBox && lockedBox.textContent.includes("Geek Week") && !/Initiative/i.test(lockedBox.textContent) &&
         !!document.querySelector("#replay") && !!document.querySelector("#restart") &&
-        !document.querySelector("#nextLevel") &&
-        document.querySelector("#navNext").disabled &&
-        document.querySelector("#navNext").textContent.includes("Level 4 locked");
+        !!document.querySelector("#nextLevel") &&
+        !document.querySelector("#navNext").disabled &&
+        document.querySelector("#navNext").textContent.includes("Start Level 4");
       pdcNoLeakOk = !LEAK_RE.test(pdcText) && !HARDCODED_TEAMS_RE.test(pdcText) && !/bot/i.test(pdcText);
 
       // Check every boardStatus() state renders cleanly (Active, At risk, Glitching, Idle, Stuck; never OK)
@@ -3531,7 +3590,7 @@ async function mirrorStep8Cases() {
         G.level === 3 && G.step === "intermission" && roundDone() &&
         pdcTxt.includes("Presentation Day Complete") &&
         resRows.length === 3 &&
-        pdcTxt.includes("Level 4 locked") &&
+        pdcTxt.includes("Geek Week") &&
         !!document.querySelector("#replay") &&
         !!document.querySelector("#restart") &&
         !HARDCODED_TEAMS_RE.test(pdcTxt) &&
@@ -5337,7 +5396,7 @@ async function step11ScoringAndStandingsCases() {
     const pdcText = $("#stage").textContent;
     if (cleanTextRe.test(pdcText)) noLeakWordsOk = false;
 
-    // 4. Level 4 Geek Week result view (dedicated screen lands in Phase 2; the trial closes at the 120 s timer)
+    // 4. Level 4 Geek Week pre-run and result view (the trial closes only at the 120 s timer)
     w.eval('devJump(4);'); await sleep(20);
     next(); await sleep(10); // -> Open Floor
     finishTimedStep("openFloor"); await sleep(20); // -> Geek Week trial

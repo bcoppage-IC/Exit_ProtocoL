@@ -336,7 +336,6 @@ function fwd(){
         return{label:"Lock in final points ▶",ok:placeLeft()===0,cls:"green"};
       }
       if(roundDone()){
-        if(R().n===3)return{label:"Level 4 locked",ok:false,cls:"soft"};
         const nx=EP.Round.LEVELS[R().n]||null;
         return{label:`Start Level ${nx?nx.n:R().n+1} ▶`,ok:true,cls:"red"};
       }
@@ -355,7 +354,7 @@ function goForward(){
     case 5:if(G.step==="briefing")G.advance();go(R().isFinal?9:6);return;   /* Briefing > Open Floor or Graduation */
     case 6:if(!floorOpen())go(7);return;
     case 7:payCost();go(8);return;
-    case 9:if(G&&G.over)return;if(R().n===3&&roundDone())return;if(!R().isFinal&&roundDone())startNextLevel();else lockPoints();return;
+    case 9:if(G&&G.over)return;if(!R().isFinal&&roundDone())startNextLevel();else lockPoints();return;
     default:go(S.step+1);
   }
 }
@@ -375,7 +374,7 @@ function updateNav(){
 /* ---------- chrome ---------- */
 const TIMER_LABELS={
   intermission:"Intermission",openFloor:"Open Floor",
-  sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",writing:"The Trial",
+  sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",writing:"The Trial",
   glitchReport:"Glitch Report",giftWindow:"Gift Window",statsUpdate:"Stats Update",graduation:"Graduation"
 };
 function chrome(){
@@ -549,6 +548,15 @@ ${trialDone()?trialResultHTML(tv,"AutoTrial placeholder: random 0 to 7 score.")
   const bind=()=>{on("#runAuto",()=>{if(!trialDone()){G.runTrial();render()}})};
   return {html,bind,waitHint:"Run the trial first"};
 }
+function trialGeekWeekScreen(){
+  const view=GeekWeekView.screen({
+    game:G,me:ME,state:S.trialUI,
+    header:()=>`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>${sabotageAlertHTML()}`,
+    costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
+    onRender:render,
+  });
+  return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};
+}
 function trialMirrorScreen(){
   const view=MirrorView.screen({
     game:G,me:ME,team:MYTEAM,state:S.trialUI,
@@ -576,6 +584,7 @@ const TRIAL_SCREENS={
   sop:trialSopScreen,
   splitBrief:trialSplitBriefScreen,
   mirror:trialMirrorScreen,
+  geekWeek:trialGeekWeekScreen,
   auto:trialAutoScreen,
   judged:trialJudgedScreen,
 };
@@ -680,7 +689,7 @@ function milestoneCompleteScreen({title,levelCount,locked,nextDetail}){
 const END_SCREENS={
   1:()=>nextLevelCard(1,"Sep 8–25 · Trial cost 3 · Attribute revealed at the briefing"),
   2:()=>milestoneCompleteScreen({title:"Sprint 1 Complete",levelCount:2,locked:false,nextDetail:`Oct 1 · Trial cost ${EP.Round.LEVELS[2].cost} · Attribute revealed at the briefing`}),
-  3:()=>milestoneCompleteScreen({title:"Presentation Day Complete",levelCount:3,locked:true,nextDetail:"Geek Week (Oct 5–9) · Coming next."}),
+  3:()=>milestoneCompleteScreen({title:"Presentation Day Complete",levelCount:3,locked:false,nextDetail:`Geek Week (Oct 5–9) · Trial cost ${EP.Round.LEVELS[3].cost} · Attribute revealed at the briefing`}),
   4:()=>nextLevelCard(4,"Oct 5–30 · Trial cost 4 · Attribute revealed at the briefing"),
   5:()=>nextLevelCard(5,"Nov 2–27 · Trial cost 5 · Attribute revealed at the briefing"),
   6:()=>nextLevelCard(6,"Nov 30 – Dec 1 · Final Performance Review · Trial cost 0"),
