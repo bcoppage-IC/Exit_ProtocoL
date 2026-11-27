@@ -5,7 +5,7 @@ Stuck:               6.8%
 
 Type          Win      Graduate   Second path
 Cooperative  69.4%    57.1%      29.8%
-Independent  61.6%    54.4%      15.9%
-Contrarian   90.9%    89.2%      15.0%
+Independent  61.7%    54.5%      15.8%
+Contrarian   90.9%    89.3%      15.0%
 
 Gap between types: 29.3 points  (target: 1 to 3)

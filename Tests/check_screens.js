@@ -335,7 +335,7 @@ async function bbAsClient() {
   $("#bbSend").click(); await sleep(80);
   const after = w.eval("G.blindBuildView(ME)");
   check("a sent hint reaches Game and lands in the feed", after.feed.length === before + 1, before + " -> " + after.feed.length);
-  check("the feed row reads Section · Setting: word", /\w+ · \w+: (correct|close|off|way off)/.test($("#bbFeed").textContent), $("#bbFeed").textContent.trim().slice(0, 50));
+  check("the feed row reads Section · Setting: word", /\w+ · \w+: (correct|very close|close|off|far|way off)/.test($("#bbFeed").textContent), $("#bbFeed").textContent.trim().slice(0, 50));
   check("Send is disabled during the cooldown, seconds left shown", $("#bbSend").disabled && /Send again in \d+s/.test($("#bbSend").textContent), $("#bbSend").textContent);
   check("focus stays in the hint bank after sending", d.activeElement && !!d.activeElement.closest(".bb-bank"), d.activeElement ? String(d.activeElement.className) : "none");
 }

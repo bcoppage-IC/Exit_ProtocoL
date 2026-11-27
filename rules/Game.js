@@ -703,7 +703,7 @@ class Game {
       (!(this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
-  /* A builder moves one slider of their own section. Values clamp to 0 to 100. */
+  /* A builder moves one slider of their own section. Values clamp to 0 to 200. */
   blindBuildSetSlider(p, setting, value) {
     const why = this._blindBuildWhy();
     if (why) return { ok: false, reason: why };
@@ -714,7 +714,7 @@ class Game {
     this.activity(pl);
     return this.round.trial.setSlider(pl, setting, value);
   }
-  /* The client posts a distance word for one slider to the team feed (10 s cooldown). */
+  /* The client posts a distance word for one slider to the team feed (4 s cooldown). */
   blindBuildSendHint(p, sectionId, setting) {
     const why = this._blindBuildWhy();
     if (why) return { ok: false, reason: why };

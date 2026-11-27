@@ -211,7 +211,7 @@ const Bots = {
   },
 
   /* Level 5 Blind Build bots: the bot client hints the team's furthest-from-target slider each
-     time the 10 s cooldown ends; a bot builder answers a hint on their own section after a seeded
+     time the 4 s cooldown ends; a bot builder answers a hint on their own section after a seeded
      2 to 5 s, closing a seeded 40% to 80% of the gap (20% wrong way). All pacing comes from
      BlindBuildTrial hashes, zero Rng draws. Applies every action due by `limit`, oldest first
      across all players (client hints schedule builder moves, so the interleaving matters).

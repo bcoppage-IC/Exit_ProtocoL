@@ -11,6 +11,11 @@
   const BB = root.EP && root.EP.BLIND_BUILD;
   const ORDER = BB ? BB.SECTIONS.slice() : ["header", "hero", "form", "footer"];
   const SETTING_IDS = BB ? BB.SETTINGS.slice() : ["color", "font", "size"];
+  const SLIDER_MIN = BB ? BB.SLIDER_MIN : 0;
+  const SLIDER_MAX = BB ? BB.SLIDER_MAX : 200;
+  const SLIDER_START = BB ? BB.SLIDER_START : 100;
+  const COOLDOWN = BB ? BB.COOLDOWN_SECONDS : 4;
+  const WORD_LADDER = (BB ? BB.HINT_WORDS.map(w => w[1]) : ["correct", "very close", "close", "off", "far", "way off"]).join(" · ");
   const SECTION_LABEL = { header: "Header", hero: "Hero", form: "Form", footer: "Footer" };
   const SETTING_LABEL = { color: "Color", font: "Font", size: "Size" };
   /* The mock "Signal" landing page copy. Display text only, never rule data. */
@@ -21,11 +26,11 @@
     footer: "Signal Health Systems · Cycle 60 build",
   };
 
-  /* One pure display function: a 0 to 100 slider value becomes a visual.
+  /* One pure display function: a slider value (SLIDER_MIN to SLIDER_MAX) becomes a visual.
      color -> shade (light to dark), font -> text size (small to large),
      size -> section height and padding (compact to roomy). Same value, same visual. */
   function displayFor(setting, v) {
-    const x = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+    const x = Math.max(0, Math.min(100, Math.round((Number(v) - SLIDER_MIN) * 100 / (SLIDER_MAX - SLIDER_MIN) || 0)));
     if (setting === "color") {
       const light = 82 - x * 0.54;   // 82% (light) down to 28% (dark)
       return { background: "hsl(215, 62%, " + light.toFixed(1) + "%)", color: x >= 55 ? "#f4f8ff" : "#101826" };
@@ -38,7 +43,7 @@
   function sectionStyle(vals) {
     const parts = [];
     for (const s of SETTING_IDS) {
-      const st = displayFor(s, vals ? vals[s] : 50);
+      const st = displayFor(s, vals ? vals[s] : SLIDER_START);
       for (const k in st) parts.push(k + ":" + st[k]);
     }
     return parts.join(";");
@@ -109,7 +114,7 @@
       role === "builder" ? "You are a builder · " + (SECTION_LABEL[own] || "no") + " section" :
       "Watching the build";
     const intro = role === "client"
-      ? "You have seen the client's design. Your builders have not. Pick a section and a setting, then Send: the feed tells them how close they are, never which way to move. One hint every 10 seconds. The client may change their mind mid-build."
+      ? "You have seen the client's design. Your builders have not. Pick a section and a setting, then Send: the feed tells them how close they are, never which way to move. One hint every " + COOLDOWN + " seconds. The client may change their mind mid-build."
       : role === "builder"
         ? "You own the " + (SECTION_LABEL[own] || "section") + " section of the Signal page. Tune the sliders until the feed says correct: the client sees how close you are, you never see the targets. The trial ends when the timer runs out."
         : "You are not building in this trial. You can watch your team's page.";
@@ -137,16 +142,16 @@
 <div class="panel bb-bank"><span class="label">Hint bank · tell the builders how close one setting is</span>
   <div class="bb-bankrow"><span class="label">Section</span><div class="bb-picks">${secs.map(id => `<button type="button" class="bb-pick${id === state.bbSel ? " on" : ""}" data-bb-sec="${id}" aria-pressed="${id === state.bbSel}">${SECTION_LABEL[id] || id}</button>`).join("")}</div></div>
   <div class="bb-bankrow"><span class="label">Setting</span><div class="bb-picks">${SETTING_IDS.map(s => `<button type="button" class="bb-pick${s === state.bbSet ? " on" : ""}" data-bb-set="${s}" aria-pressed="${s === state.bbSet}">${SETTING_LABEL[s]}</button>`).join("")}</div></div>
-  <div class="row"><button type="button" class="btn green" id="bbSend" ${cd > 0 ? "disabled" : ""}>${cd > 0 ? "Send again in " + cd + "s" : "Send hint"}</button><span class="hint">One hint every 10 seconds. The word says how close, never which way.</span></div>
+  <div class="row"><button type="button" class="btn green" id="bbSend" ${cd > 0 ? "disabled" : ""}>${cd > 0 ? "Send again in " + cd + "s" : "Send hint"}</button><span class="hint">One hint every ${COOLDOWN} seconds. Words: ${esc(WORD_LADDER)}. The word says how close, never which way.</span></div>
   ${state.bbMsg ? `<div class="err" id="bbMsg">${esc(state.bbMsg)}</div>` : `<div class="err" id="bbMsg"></div>`}
 </div>
 <div class="panel"><span class="label">Team feed · newest first</span><div class="bb-feed" id="bbFeed">${feedHTML(view.feed)}</div></div>`;
     } else if (role === "builder") {
       const sliders = (view.section ? view.section.settings : SETTING_IDS).map(s => {
-        const cur = state.bbDrag[s] != null ? state.bbDrag[s] : (values[own] ? values[own][s] : 50);
+        const cur = state.bbDrag[s] != null ? state.bbDrag[s] : (values[own] ? values[own][s] : SLIDER_START);
         return `<div class="bb-slrow"><label for="bb-sl-${s}">${SETTING_LABEL[s]}</label>` +
-          `<input type="range" class="bb-slider" id="bb-sl-${s}" data-bb-slider="${s}" min="0" max="100" step="1" value="${cur}" ` +
-          `aria-label="${SECTION_LABEL[own] || "Section"} ${SETTING_LABEL[s]} slider" aria-valuetext="${cur} of 100">` +
+          `<input type="range" class="bb-slider" id="bb-sl-${s}" data-bb-slider="${s}" min="${SLIDER_MIN}" max="${SLIDER_MAX}" step="1" value="${cur}" ` +
+          `aria-label="${SECTION_LABEL[own] || "Section"} ${SETTING_LABEL[s]} slider" aria-valuetext="${cur} of ${SLIDER_MAX}">` +
           `<span class="bb-slval" id="bb-val-${s}">${cur}</span></div>`;
       }).join("");
       main = `
@@ -200,7 +205,7 @@ ${main}`;
           const sl = mountedRoot.querySelector("#bb-sl-" + s);
           if (sl && state.bbDrag[s] == null) {
             sl.value = cur.values[own][s];
-            sl.setAttribute("aria-valuetext", cur.values[own][s] + " of 100");
+            sl.setAttribute("aria-valuetext", cur.values[own][s] + " of " + SLIDER_MAX);
             const lbl = mountedRoot.querySelector("#bb-val-" + s);
             if (lbl) lbl.textContent = cur.values[own][s];
           }
@@ -229,9 +234,9 @@ ${main}`;
       rootEl.querySelectorAll("[data-bb-slider]").forEach(sl => {
         const setting = sl.dataset.bbSlider;
         sl.addEventListener("input", () => {
-          const v = Math.max(0, Math.min(100, Math.round(+sl.value || 0)));
+          const v = Math.max(SLIDER_MIN, Math.min(SLIDER_MAX, Math.round(+sl.value || 0)));
           state.bbDrag[setting] = v;
-          sl.setAttribute("aria-valuetext", v + " of 100");
+          sl.setAttribute("aria-valuetext", v + " of " + SLIDER_MAX);
           const lbl = rootEl.querySelector("#bb-val-" + setting);
           if (lbl) lbl.textContent = v;
           const cur = G.blindBuildView(ME);
@@ -240,7 +245,7 @@ ${main}`;
           if (now - lastSendAt >= 250) { lastSendAt = now; sendSlider(setting, v); }
         });
         sl.addEventListener("change", () => {
-          const v = Math.max(0, Math.min(100, Math.round(+sl.value || 0)));
+          const v = Math.max(SLIDER_MIN, Math.min(SLIDER_MAX, Math.round(+sl.value || 0)));
           delete state.bbDrag[setting];
           if (sendSlider(setting, v)) lastSendAt = performance.now();
           refreshFromView();

@@ -3,21 +3,21 @@
 
    The trial: one teammate is the client and sees the target page settings; every other teammate
    is a builder and owns one page section (header, hero, form, footer). Each section has a color,
-   font, and size slider (0 to 100, starting at 50). The client sends distance-word hints; the
+   font, and size slider (0 to 200, starting at 100). The client sends distance-word hints; the
    builders never see the targets. At 90 s the client changes their mind: one target jumps. */
 
 const BLIND_BUILD = {
   TRIAL_SECONDS: 150,          // the trial runs the full time and never closes early
   TWIST_AFTER_SECONDS: 90,     // the client changes their mind 90 s in (60 s left)
-  TWIST_MIN_MOVE: 25,          // the twist moves one target at least this far
+  TWIST_MIN_MOVE: 50,          // the twist moves one target at least this far
   SLIDER_MIN: 0,
-  SLIDER_MAX: 100,
-  SLIDER_START: 50,
-  MIN_TARGET_GAP: 15,          // every target starts at least this far from the start value
-  HINT_WORDS: [[10, "correct"], [25, "close"], [45, "off"]],   // distance limit -> word (else "way off")
-  COOLDOWN_SECONDS: 10,        // the client sends at most one hint per this many seconds
-  SCORE_FULL_WITHIN: 10,       // distance up to this scores 100
-  SCORE_ZERO_AT: 60,           // distance from here up scores 0 (even drop between)
+  SLIDER_MAX: 200,
+  SLIDER_START: 100,
+  MIN_TARGET_GAP: 30,          // every target starts at least this far from the start value
+  HINT_WORDS: [[20, "correct"], [40, "very close"], [65, "close"], [95, "off"], [135, "far"], [Infinity, "way off"]],   // distance limit -> word
+  COOLDOWN_SECONDS: 4,         // the client sends at most one hint per this many seconds
+  SCORE_FULL_WITHIN: 20,       // distance up to this scores 100
+  SCORE_ZERO_AT: 120,          // distance from here up scores 0 (even drop between)
   SECTIONS: ["header", "hero", "form", "footer"],
   SETTINGS: ["color", "font", "size"],
   BOT_DELAY_MIN_MS: 2000,      // a bot builder answers a hint after a seeded 2 to 5 s
