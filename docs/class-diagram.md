@@ -28,7 +28,7 @@ classDiagram
     -ReadyCheck _ready
     +rng  function from Rng.seeded
     +bool host
-    +hooks  onStart, beforeClose, onTick, onReadyCheck
+    +hooks  onStart, beforeClose, onTick, onTickTo, onReadyCheck
     +log, prompts, submissions
     +step  current step, read-only
     +over  results ran, read-only
@@ -210,7 +210,7 @@ classDiagram
   class Bots {
     <<plain object, not a class>>
     +SETTINGS  rates from sim_v2.py
-    +hooks  onStart, beforeClose, onTick, onReadyCheck
+    +hooks  onStart, beforeClose, onTick, onTickTo, onReadyCheck
     +soloGame(...), typicalSpend(type), makePlayer(id, name, type)
     +openFloor(), trial(), submit(), accusations(), gifts(), answer(), statsUpdate(), graduation(), vote()
     +allocate(p, n, final)
@@ -340,10 +340,10 @@ classDiagram
     -Map #state  per team: clientId, sections, feed, twist flag
     -Map #moves  bot builder schedules
     +int TRIAL_SECONDS = 150$, MAX_SCORE = 100$
-    +start(teams, now) picks client, deals sections, sets targets
+    +start(teams, now) picks client, deals sections (cap 5 members), sets targets
     +setSlider(player, setting, value)  builders, own section only
     +sendHint(player, sectionId, setting, now)  client, distance word, 10 s cooldown
-    +tick(now)  fires the 90 s twist, once per team
+    +tick(now)  the 90 s twist, fired by Game, once per team
     +teamScore(team)  average slider score
     +roleOf(player), sectionOf(player), valuesFor(team), targetsFor(team)
     +feedFor(team), twistFlag(team), cooldownLeft(team, now)
@@ -413,5 +413,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code at commit `859854d` (branch levels-4-6).
+Made from the rules code at commit `a315741` (branch levels-4-6).
 Update this diagram whenever a class in `rules/` changes.
