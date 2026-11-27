@@ -225,7 +225,97 @@ async function level3() {
   next(); await sleep(50);   // > stats update
   for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(5); }
   next(); await sleep(50);   // lock in
-  check("Level 4 stays locked", /Level 4 locked/.test($("#navNext").textContent), $("#navNext").textContent);
+  check("points locked, Level 4 unlocked", /Start Level 4/.test($("#navNext").textContent), $("#navNext").textContent);
+}
+
+/* Level 4 (Geek Week): fill each SQL query with the right keywords. A wrong Check costs a mistake,
+   the trial closes when the timer runs out. Level 5 stays locked. */
+async function level4() {
+  next(); ready(); await sleep(50);   // start Level 4 (ready check) > briefing
+  check("Level 4 briefing shows", /Geek Week/.test($("#stage").innerHTML));
+  next(); ready(); await sleep(50);   // > open floor (ready check)
+  next(); await sleep(50);   // > trial (the Geek Week timer starts)
+  check("Geek Week puzzle UI shows task, query, tile bank, Check, and timer", !!$("#gwTask") && $("#gwTask").textContent.length > 10 && !!$("#gwQuery") && !!$("#gwBank") && !!$("#gwCheck") && !!$("#gwTmr"));
+  // a wrong Check: blank 0 gets a tile outside its accept list, so the answer is always wrong
+  const gwWrong = w.eval(`(() => {
+    const v = G.geekWeekView(ME);
+    const pz = EP.Level4Data.PUZZLES.find(p => p.id === v.puzzle.id);
+    const ok0 = pz.blanks[0].accept || [pz.blanks[0].tile];
+    const usedT = new Set();
+    const picks = pz.blanks.map((b, bi) => {
+      const ok = bi === 0 ? ok0 : (b.accept || [b.tile]);
+      let i = bi === 0 ? pz.bank.findIndex(t => !ok0.includes(t)) : pz.bank.findIndex((t, j) => !usedT.has(j) && ok.includes(t));
+      if (i < 0) i = pz.bank.findIndex((t, j) => !usedT.has(j));
+      usedT.add(i);
+      return i;
+    });
+    picks.forEach(i => document.querySelector('[data-gw-tile="' + i + '"]').click());
+    document.querySelector("#gwCheck").click();
+    const v2 = G.geekWeekView(ME);
+    return { mistakes: v2.mistakes, samePuzzle: !!v2.puzzle && v2.puzzle.id === pz.id,
+             mark: (document.querySelector("#gwMark") || {}).textContent || "",
+             focusSafe: (document.activeElement || {}).id !== "gwCheck" };
+  })()`);
+  check("a wrong Check adds one mistake and stays on the puzzle", gwWrong.mistakes === 1 && gwWrong.samePuzzle && /mistake/i.test(gwWrong.mark), JSON.stringify(gwWrong));
+  check("focus never lands on Check after an action", gwWrong.focusSafe);
+  // tap a tile, tap the filled blank to send it back, then Backspace clears it again
+  const gwTapBack = w.eval(`(() => {
+    [...document.querySelectorAll("[data-gw-blank].on")].forEach(b => b.click());
+    const startEmpty = document.querySelectorAll("[data-gw-blank].on").length;
+    [...document.querySelectorAll("[data-gw-tile]:not(:disabled)")][0].click();
+    const afterFill = document.querySelectorAll("[data-gw-blank].on").length;
+    document.querySelector("[data-gw-blank].on").click();
+    const afterReturn = document.querySelectorAll("[data-gw-blank].on").length;
+    [...document.querySelectorAll("[data-gw-tile]:not(:disabled)")][0].click();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
+    const afterBs = document.querySelectorAll("[data-gw-blank].on").length;
+    return { startEmpty, afterFill, afterReturn, afterBs };
+  })()`);
+  check("tap-to-fill, tap-to-return, and Backspace-to-clear all work",
+    gwTapBack.startEmpty === 0 && gwTapBack.afterFill === 1 && gwTapBack.afterReturn === 0 && gwTapBack.afterBs === 0, JSON.stringify(gwTapBack));
+  // Skip: moves on with no solve and no mistake, focus stays off Check
+  const gwSkip = w.eval(`(() => {
+    const v = G.geekWeekView(ME);
+    const before = { id: v.puzzle.id, solved: v.solved, mistakes: v.mistakes, skips: v.skips };
+    document.querySelector("#gwSkip").click();
+    const v2 = G.geekWeekView(ME);
+    return { moved: v2.puzzle && v2.puzzle.id !== before.id, solved: v2.solved === before.solved,
+             mistakes: v2.mistakes === before.mistakes, skips: v2.skips === before.skips + 1,
+             focusSafe: (document.activeElement || {}).id !== "gwCheck",
+             taskShown: (document.querySelector("#gwTask") || {}).textContent.length > 10 };
+  })()`);
+  check("Skip moves on with no solve and no mistake",
+    gwSkip.moved && gwSkip.solved && gwSkip.mistakes && gwSkip.skips && gwSkip.focusSafe && gwSkip.taskShown, JSON.stringify(gwSkip));
+  // solve two puzzles through the screen
+  let gwSolvedOk = true;
+  for (let s = 0; s < 2; s++) {
+    const r = w.eval(`(() => {
+      [...document.querySelectorAll("[data-gw-blank].on")].forEach(b => b.click());
+      const v = G.geekWeekView(ME);
+      const pz = EP.Level4Data.PUZZLES.find(p => p.id === v.puzzle.id);
+      const usedT = new Set();
+      const picks = pz.blanks.map(b => {
+        const ok = b.accept || [b.tile];
+        const i = pz.bank.findIndex((t, j) => !usedT.has(j) && ok.includes(t));
+        usedT.add(i);
+        return i;
+      });
+      picks.forEach(i => document.querySelector('[data-gw-tile="' + i + '"]').click());
+      document.querySelector("#gwCheck").click();
+      return G.geekWeekView(ME).solved;
+    })()`);
+    if (r !== s + 1) gwSolvedOk = false;
+  }
+  check("solving through the screen advances the solved count", gwSolvedOk);
+  w.eval("G.closeTimer(); render()"); await sleep(50);   // the Geek Week timer runs out: trial closes
+  check("Geek Week result shows", /Team (WIN|LOSS)\. Score \d+ of \d+/.test($("#stage").innerHTML));
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
+  $("#skipAcc").click(); await sleep(50);
+  w.eval("G.closeTimer(); render()"); await sleep(50);   // gift window closes now, then redraw
+  next(); await sleep(50);   // > stats update
+  for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(5); }
+  next(); await sleep(50);   // lock in
+  check("points locked, Level 5 stays locked", /Level 5 locked/.test($("#navNext").textContent), $("#navNext").textContent);
 }
 
 /* Run 4: Level 3 again, this time with you dealt onto the dance crew.
@@ -328,6 +418,7 @@ w.addEventListener("load", async () => {
     await level1(0);
     await level2();
     await level3();
+    await level4();
     await fullscreen();
     $("#replay").click(); await sleep(50);
     log("replay pressed");

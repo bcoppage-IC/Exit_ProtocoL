@@ -288,7 +288,7 @@ classDiagram
   class Trial {
     <<abstract>>
     +rng, ranking  best first
-    +kind  sop, auto, judged
+    +kind  sop, geekWeek, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
     +influence(round, teams)$ Levels 1 to 4
@@ -307,6 +307,23 @@ classDiagram
   class AutoTrial {
     Levels 2 to 4
     +rank(round, teams) random 0 to 7 plus influence
+  }
+  class GeekWeekTrial {
+    Level 4
+    -int #seed
+    -Map #state  per player idx, solved, mistakes, nextAt
+    +int TRIAL_SECONDS = 180$, MAX_SCORE = 15$
+    +start(teams, now), queueFor(player), currentPuzzle(player)
+    +check(player, puzzleId, tiles), skip(player)  ok and reason
+    +teamSolved(team) average, teamMistakes(team)
+    +botDueAt(player), botAct(player)
+    +rank(round, teams) solved plus influence, mistakes tie-break
+    +toJSON(), fromJSON(data, opts)$
+  }
+  class Level4Data {
+    <<data, level4Data.js>>
+    +PUZZLES  15 SQL fill-in puzzles with task lines, gw01 to gw15
+    +CLAUSE_ORDER, fillSql(puzzle, fill)
   }
   class JudgedTrial {
     Levels 5 and 6
@@ -334,7 +351,9 @@ classDiagram
   Round "1" o-- "0..1" Trial : levels 1 to 6, set by Game
   Trial <|-- SopTrial
   Trial <|-- AutoTrial
+  Trial <|-- GeekWeekTrial
   Trial <|-- JudgedTrial
+  GeekWeekTrial ..> Level4Data : reads puzzle data
   JudgedTrial "1" *-- "0..1" Vote : vote
   Vote "1" o-- "*" Team : ranks teams, sets won
   Vote "1" --> "*" Player : ballots, up to 3 ranked each
@@ -345,7 +364,7 @@ classDiagram
   Game ..> Round : delegates round actions
   Bots ..> Sabotage : cost
   Bots ..> Gift : cost, pending
-  Bots ..> Trial : JudgedTrial, BOT_ANSWER
+  Bots ..> Trial : GeekWeekTrial, JudgedTrial, BOT_ANSWER
 
   Round ..> Sabotage : apply
   Round ..> Accusation : apply

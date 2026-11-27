@@ -161,16 +161,43 @@ const Bots = {
     beforeClose(game, name) {
       if (name === "openFloor") Bots.openFloor(game, game.rng);
       else if (name === "glitchReport") Bots.accusations(game, game.rng);
+      else if (name === "geekWeek") Bots.geekWeek(game, game.now());
     },
     onStart(game, name) {
-      if (name === "giftWindow") Bots.gifts(game, game.rng);
+      if (name === "geekWeek") Bots.geekWeek(game, game.now());
+      else if (name === "giftWindow") Bots.gifts(game, game.rng);
       else if (name === "statsUpdate") Bots.statsUpdate(game);
       else if (name === "graduation") Bots.graduation(game);
+    },
+    /* Geek Week bots solve on a seeded pace through the trial clock (Level 4). */
+    onTick(game, now) {
+      Bots.geekWeek(game, now);
+    },
+    /* Dev jump fast-forward: bots finish the writing and vote phases at once. */
+    onFastForward(game, phase) {
+      if (phase === "writing") Bots.submit(game);
+      else if (phase === "vote") Bots.vote(game, game.round.trial.vote, game.rng);
     },
     /* A Ready Check opened: every bot clicks Ready at once. No random draws. */
     onReadyCheck(game) {
       for (const p of game.players) if (p.isBot) game.markReady(p);
     },
+  },
+
+  /* Level 4 Geek Week bots: solve their own puzzle queue on a seeded pace (all times and mistakes
+     come from GeekWeekTrial hashes, zero Rng draws). Applies every action due by `now` (the timer
+     deadline while the trial closes), so a slept game catches up exactly. */
+  geekWeek(game, now) {
+    const t = game.round && game.round.trial;
+    if (!(t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
+    for (const p of game.players) {
+      if (!p.isBot || p.isStuck() || p.idle) continue;
+      let guard = 0;
+      while (t.botDueAt(p) <= now) {
+        if (++guard > 40) throw new Error("Geek Week bot loop.");
+        t.botAct(p);
+      }
+    }
   },
 
   /* Bot votes: rank 3 players from other teams at random. */

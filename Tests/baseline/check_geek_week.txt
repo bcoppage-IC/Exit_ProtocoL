@@ -1,0 +1,86 @@
+-- 1. Puzzle data validity
+PASS  15 puzzles, unique ids
+PASS  Every puzzle has a task line of context
+PASS  Blank markers match blanks arrays
+PASS  Parts are strings and nulls only
+PASS  Every correct tile is in the bank
+PASS  Every accepted alternative is in the bank
+PASS  Every puzzle bank has at least one distractor
+PASS  Filled queries use no LIMIT or TOP
+PASS  Filled queries keep clause order (JOIN/ON, WHERE, GROUP BY, HAVING, ORDER BY)
+PASS  gw15 closes the query with a semicolon tile
+-- 2. Per-player seeded queues
+PASS  Queue is a permutation of the 15 puzzles
+PASS  Two players get different queues
+PASS  Queue order costs zero Rng draws
+PASS  Same seed snapshot gives the same queue
+PASS  Different seed can give a different queue
+-- 3. Scoring and wrong answers
+PASS  Wrong check: ok, not correct, +1 mistake
+PASS  Wrong check: player stays on the same puzzle
+PASS  Second wrong check: mistakes add up
+PASS  Correct check: solved, move to the next puzzle
+PASS  Stale puzzle id is rejected
+PASS  Partly filled attempt is rejected
+PASS  Reusing one tile twice is rejected
+PASS  Accepted alternative (INNER JOIN) counts as correct
+PASS  Team score averages solved across members  -> 3.25
+-- 4. Idle and Stuck players cannot act
+PASS  Idle player check is rejected
+PASS  Idle rejection adds no mistake
+PASS  Back active: the same check works
+PASS  Stuck player check is rejected
+PASS  Idle player skip is rejected
+PASS  Stuck player skip is rejected
+-- 4b. Skip moves on with no solve and no mistake
+PASS  Skip advances to the next puzzle, no solve, no mistake
+PASS  Skipping every puzzle finishes the queue at 0 solved, 0 mistakes  -> {"solved":0,"mistakes":0,"skips":15,"finished":true,"puzzleNumber":15}
+PASS  Skip past the end is rejected
+PASS  View still works after skipping the whole queue
+PASS  Trial closes and ranks after skips
+PASS  Skip is rejected once the trial is closed
+-- 5. Ranking, winners, and hidden tie-breaks
+PASS  Tie on solved: fewer team mistakes wins  -> B,A
+PASS  Full tie (same solved, same mistakes): seeded draw is deterministic  -> B,A
+PASS  Light influence uses the tested attribute (Initiative)  -> B:2.50,A:-0.50
+PASS  Timer close ranks the teams
+PASS  Top 2 of 4 teams win
+-- 6. The trial closes only when the 180 s timer runs out
+PASS  Timer is geekWeek with 180 s  -> 180
+PASS  Mid-trial tick does not close the trial
+PASS  1 s before the deadline: still open
+PASS  At the 180 s deadline the trial closes and ranks
+PASS  tick() reports the geekWeek close  -> geekWeek
+-- 7. Bots play on a seeded pace through hooks only
+PASS  Bots solve puzzles as time passes  -> 1,2,1,1,2,0,2,1,1,1,2,2,0,2,2
+PASS  Bot play costs zero Rng draws
+PASS  Bots make some mistakes  -> 1,0,0,1,1,3,1,3,2,2,1,0,3,1,2
+PASS  Humans are never auto-played
+PASS  Without hooks, bots stay at 0 solved
+PASS  Without hooks, the timer still closes and ranks the trial
+-- 8. Save and load mid-puzzle
+PASS  Saved and reloaded mid-puzzle: same solved/mistakes/puzzle
+PASS  Reloaded trial keeps the saved seed and queue
+PASS  Same finish after save/load: identical ranking
+-- 9. geekWeekView privacy and shape
+PASS  View has own puzzle, bank, counts, and rounded team score
+PASS  View never exposes answers or accept lists
+PASS  View never exposes bot flags
+PASS  View never exposes exact scores or the tie-break
+PASS  Ranking is hidden before the trial closes
+PASS  View never shows other players' puzzles
+PASS  View is null for players not in the game
+PASS  After close: ranking with rounded shownScore only
+PASS  View still works after the trial (waiting state data)
+-- 10. Two humans on one team
+PASS  Teammates get their own queues
+PASS  Each human solves their own queue independently
+PASS  Team score averages both humans (and bot teammates)  -> 0.75
+PASS  One idle teammate does not block the other
+-- 11. Registration and fast-forward
+PASS  Trial.forRound returns GeekWeekTrial for Level 4
+PASS  Round.LEVELS[3] is Geek Week with Initiative cost 4
+PASS  jumpToLevel(5) fast-forwards through Level 4 with bots
+PASS  jumpToLevel(6) ran Level 4 to a close (wins recorded)
+
+72 passed, 0 failed

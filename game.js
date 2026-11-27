@@ -95,7 +95,7 @@ const freshMirror=()=>({phase:0,pen:0,links:{},rack:[],rackBag:null,rackNext:0,f
   sound:45,soundOk:false,hold:0,spikeAt:0,micRound:0,micIdx:0,micOk:false,micSeq:null,micHideAt:0});
 
 /* Trials past this level are still being built; their Next card stays locked. */
-const BUILT_LEVELS=3;
+const BUILT_LEVELS=4;
 /* Anomalies: the 3 CLUES above are the only ones that count. Ghosts give hints only. */
 const anomaliesFound=()=>CLUES.filter(c=>S.found[c.id]).length;
 const STEPS=["Sign in","Menu","Wardrobe","Work style","Arrival","Briefing","Open Floor","Trial","Glitch Report","Stats Update"];
@@ -119,6 +119,7 @@ function facLines(step){
   if(step===6)return FAC[6];
   if(step===7)return r.trialKind==="sop"?FAC[7]
     :r.trialKind==="mirror"?["Presentation Day: teams connect their machines, find the signed deck and hold the room. Attention left when the deck wraps up is the score (0 to 7)."]
+    :r.trialKind==="geekWeek"?["Geek Week: each player gets their own queue of SQL puzzles. Tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. The trial runs the full 3 minutes and never ends early.","Score is puzzles solved, averaged across the team, out of 15, plus light stat influence. Ties break to fewer team mistakes, then random. Top 2 of 4 teams win."]
     :["This trial is a stand-in run by the System while its mini-game is being built. Read the result, then call the all-hands."];
   if(step===8)return FAC[8];
   return FAC[9];
@@ -133,7 +134,11 @@ const BRIEFINGS={
      phase:"Weeks 3\u20135: Sprint 1, backlog in Plaky, back-planning, first client meeting",shops:"Prioritization workshop · Status updates"},
   3:{title:"The Mirror: Presentation Day",
      memo:"Today your team gives its initial client presentation to Medline. Grab every teammate's signal in the green before the doors close, then the deal splits the team at random: the setup crew patches the rack off a moving cable belt, holds the sound steady while the crowd spikes it, taps back three rounds of mic orders from memory and grabs the signed deck out of a reshuffling drive, while the dance crew keeps the room alive on the rhythm lane. You play whichever crew you draw. Then the Q&A gauntlet comes rapid-fire, and every question is on a clock.",
-     phase:"Weeks 5\u20136: The Mirror, initial client presentation, feedback and Q&A",shops:"Verbal Presence · Professional Presence"}};
+     phase:"Weeks 5\u20136: The Mirror, initial client presentation, feedback and Q&A",shops:"Verbal Presence · Professional Presence"},
+  4:{title:"Geek Week: Testing Challenge",
+     memo:"Medline's review board meets at the end of the week, and the incident reports are still sitting in the database. Pull them up: complete each query by filling the blanks with the right keywords in the right clause order, then Check your work. A wrong check costs one mistake. The trial ends when the timer runs out, not a second before. Step up and close the gap.",
+     phase:"Week 6 (Oct 5 \u2013 Oct 9): Geek Week, incident report pull for the Medline review",shops:"LW6A Adaptability · LW6B Team Inclusion Audit · BW6B Organize for Outcomes · W6A Reframing for Growth"},
+};
 
 /* ---------- state ---------- */
 const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:"",found:{},
@@ -143,7 +148,7 @@ const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:"",found:{},
   of:{msg:""},mmHidden:false,prog:{level:0,done:0},/* badge: highest level reached, levels completed */
   sop:{pile:[],inTime:true},/* pile: display order only. The board itself is in Game (G.sopBoard). */
   mirror:freshMirror(),
-  pay:null,acc:{target:"",result:null},gw:{received:[],sent:[]},   /* countdowns: Game deadlines */
+  pay:null,acc:{target:"",result:null},gw:{received:[],sent:[]},trialUI:{},   /* countdowns: Game deadlines */
   });
 let S=fresh();
 
@@ -163,7 +168,7 @@ const sopDone=()=>!!G&&G.didRun("runTrial");
 const accDone=()=>!!G&&G.didRun("endGlitchReport");
 const gwClosed=()=>!!G&&G.didRun("lockIn");
 const roundDone=()=>!!G&&G.didRun("finishRound");
-function endSession(){G=null;ME=null;MYTEAM=null}
+function endSession(){if(gwView&&gwView.cleanup)gwView.cleanup();gwView=null;G=null;ME=null;MYTEAM=null}
 /* Sign out keeps only the display name, saved under the email. Look, tool and progress reset.
    The name comes back on the next sign-in with the same email. */
 const NAMES={};
@@ -198,7 +203,7 @@ function readyNav(key){
 const nextLevel=()=>EP.Round.LEVELS[R().n]||null;
 const canStartNext=()=>{const nx=nextLevel();return roundDone()&&!!nx&&nx.n<=BUILT_LEVELS};
 /* Per-round screen state resets when a new level starts (the rules keep the history). */
-function resetRoundScreen(){S.sop={pile:[],inTime:true};S.pay=null;S.acc={target:"",result:null};S.gw={received:[],sent:[]};S.of={msg:""};S.panel=false;S.mirror=freshMirror()}
+function resetRoundScreen(){S.sop={pile:[],inTime:true};S.pay=null;S.acc={target:"",result:null};S.gw={received:[],sent:[]};S.of={msg:""};S.panel=false;S.mirror=freshMirror();S.trialUI={}}
 /* The previous level is done: Start Level N opens a ready check, then the briefing (readyNav). */
 const R=()=>G&&G.round?G.round:new EP.Round(1);
 
@@ -231,7 +236,7 @@ function afterClose(closed){
     else if(n==="statsUpdate")S.prog.done=Math.max(S.prog.done,G.level);
   }
   render()}
-setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop();mirrorTick()},250);
+setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop();mirrorTick();gwTick()},250);
 
 /* ---------- navigation ---------- */
 function canBack(){if(S.step===0)return false;if(S.maxStep>=5&&S.step<=4)return false;return true}
@@ -416,7 +421,7 @@ ${sopDone()?`<div class="result"><b style="color:${MYTEAM.won?"var(--ok)":"var(-
 
 /* The Trial screen depends on the level's trial kind. Level 1: SOP board (above).
    Level 3: Presentation Day. Levels with no mini-game yet: a stand-in run by the System. */
-V[7]=()=>R().trialKind==="sop"?sopView():R().trialKind==="mirror"?mirrorView():autoView();
+V[7]=()=>R().trialKind==="sop"?sopView():R().trialKind==="mirror"?mirrorView():R().trialKind==="geekWeek"?geekWeekView():autoView();
 
 function trialResult(extra=""){const rank=G.round.trial.ranking||[];const mine=rank.find(x=>x.team===MYTEAM);
   return `<div class="result"><b style="color:${MYTEAM.won?"var(--ok)":"var(--bad)"}">Team ${MYTEAM.won?"WIN":"LOSS"}. Score ${shownScore(mine.score)} of ${EP.Trial.MAX_BASE}.</b>${extra}
@@ -429,6 +434,18 @@ function autoView(){const hit=G.round.drainOn(ME);
 ${hit?`<div class="toast"><b>&gt; ALERT:</b> someone on your team sabotaged you. ${AN[R().attr]} −${hit}. Remember this at the all-hands.</div>`:""}
 <p class="hint">This trial's mini-game is still being built by the team. For now the System runs it: your team's ${AN[R().attr]} nudges the outcome, and the top half of teams win.</p>
 ${sopDone()?trialResult():`<div class="row"><button class="btn green" id="runTrial">Run the trial</button></div>`}`}
+
+/* Level 4 Geek Week: the puzzle screen lives in geekweek-view.js. gwView keeps the mounted view
+   so bind, tick, and cleanup reach it between renders. */
+let gwView=null;
+function geekWeekView(){
+  gwView=GeekWeekView.screen({game:G,me:ME,state:S.trialUI,
+    header:()=>{const hit=G.round.drainOn(ME);return `<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>${hit?`<div class="toast"><b>&gt; ALERT:</b> someone on your team sabotaged you. ${AN[R().attr]} −${hit}. Remember this at the all-hands.</div>`:""}`},
+    costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
+    onRender:render});
+  return gwView.html;
+}
+function gwTick(){if(S.step!==7||!G||!G.round||R().trialKind!=="geekWeek"||!gwView||!gwView.tick)return;const s=G.secondsLeft();gwView.tick(fmt(s==null?0:s),s!=null&&s<=10)}
 
 /* Audience attention: the trial timer counts down from 100%; mistakes drain it faster.
    baseBoost resets the meter to full when showtime starts; danceBoost is the dance crew holding the room. */
@@ -794,6 +811,7 @@ addEventListener("keydown",e=>{if(e.key!=="Escape"&&e.key!=="Esc")return;const w
 
 /* ---------- render + bind ---------- */
 function render(){
+  if(gwView&&gwView.cleanup)gwView.cleanup();gwView=null;
   if(S.step===7&&!S.sop.pile.length)S.sop.pile=shuffle([...SOP,DECOY]);
   stopWorld();chrome();$("#stage").innerHTML=V[S.step]();bind();BOARD.refresh();
   document.body.classList.toggle("mapscreen",!!$("#world"));
@@ -849,6 +867,7 @@ function bind(){
   if(S.step===7&&R().trialKind==="auto"){
     on("#runTrial",()=>readyUp("trialRun"));
   }
+  if(S.step===7&&R().trialKind==="geekWeek"&&gwView&&gwView.bind)gwView.bind(document);
   if(S.step===7&&R().trialKind==="mirror"){
     $$("[data-login]").forEach(b=>b.onclick=()=>grabSignal(+b.dataset.login));
     $$("[data-mteam]").forEach(b=>b.onclick=()=>plugCable(b.dataset.mteam));

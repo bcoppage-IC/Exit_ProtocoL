@@ -31,6 +31,7 @@ import { Trial } from "./Trial.js";
 
 // Part 6: a team with this many active players or fewer gets the quiet heart buff at round start.
 const QUIET_HEART_TEAM_MAX = 3;
+const roundDisplayScore = (x, max) => Math.min(max, Math.max(0, Math.round(x)));
 
 const STEP_NAME = { openFloor: "Open Floor", trial: "Trial", glitchReport: "Glitch Report",
                     giftWindow: "Gift window", lockIn: "Lock-in", statsUpdate: "Stats Update",
@@ -61,6 +62,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      openFloor                                            ends: advance (unanswered gifts expire)
      sop           Level 1 Trial, until the SOP is scored ends: closeSop (each board scored as it stands)
      mirror        Level 3 Trial, while the room is watching ends: closeMirror (the last score set stands)
+     geekWeek      Level 4 Trial, 180 s SQL puzzles   ends: closeGeekWeek (never closes early)
      writing       Levels 5-6, while writing is open     ends: closeWriting
      glitchReport  until accusations close                ends: closeGlitchReport
      giftWindow                                           ends: closeGiftWindow (Lock-in, earnings)
@@ -71,6 +73,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
 const TIMER_SECONDS = {
   intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor, sop: STEP_SECONDS.sopTrial,
   mirror: STEP_SECONDS.mirrorTrial,
+  geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 180,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -127,6 +130,7 @@ class Game {
       const t = this.round.trial;
       if (t instanceof Trial.SopTrial && !this.didRun("runTrial")) return "sop";
       if (t instanceof Trial.MirrorTrial && !this.didRun("runTrial")) return "mirror";
+      if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -139,6 +143,7 @@ class Game {
   secondsLeft(now) { return this._timer.secondsLeft(now); }
   tick(now) {
     const closed = this._timer.tick(now);
+    if (this.hooks.onTick) this.hooks.onTick(this, this.now());
     this._recheckReady();
     return closed;
   }
@@ -150,6 +155,7 @@ class Game {
       case "openFloor": this.advance(); break;
       case "sop": this.closeSop(); break;
       case "mirror": this.closeMirror(); break;
+      case "geekWeek": this.closeGeekWeek(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -288,7 +294,7 @@ class Game {
   /* Every active player ready (0 active: advance at once). Runs the step's normal advance. */
   _recheckReady() {
     const key = this._ready.key;
-    if (!key) return null;
+    if (!key || this._ff) return null;
     if (this._readyActive().some(p => !this._ready.has(p.id))) return null;
     this._ready.clear();
     const result = this._readyAdvance(key);
@@ -326,6 +332,9 @@ class Game {
     if (need && !this.didRun(need)) throw new Error("Finish " + this.stepName() + " first (" + need + ").");
     if (this.step === "openFloor" || this.step === "giftWindow") Gift.expireAll(this.round);   // no answer = declined
     const step = this.round.nextStep();
+    if (step === "trial" && this.round.trial instanceof Trial.GeekWeekTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
     this.syncAttendance();
     this.refreshTimer();
     this._syncReady();
@@ -347,6 +356,135 @@ class Game {
     this.syncAttendance();   // briefing: paused
     this.refreshTimer();
     this._syncReady();
+    return this.round;
+  }
+
+  /* Dev jump (remove or gate before Base44): fast-forward this game to targetLevel's briefing.
+     During fast-forward, human players act via the existing bot rules (hooks / auto-pilot). */
+  jumpToLevel(targetLevel) {
+    if (!Number.isInteger(targetLevel) || targetLevel < 1 || targetLevel > Round.LEVELS.length) {
+      throw new Error("No level " + targetLevel);
+    }
+    if (this.level === targetLevel && this.step === "briefing") {
+      if (!this.running) this.start();
+      return this.round;
+    }
+    if (this.level > targetLevel || (this.level === targetLevel && this.step !== "briefing")) {
+      throw new Error("Cannot jump backward on an active game.");
+    }
+    if (!this.running) this.start();
+
+    const humans = this.players.filter(p => !p.isBot);
+    const setBotPilot = on => {
+      for (const p of humans) {
+        p.isBot = on;
+        if (!p.isStuck()) p.idle = false;
+      }
+    };
+    const timerIs = name => !!(this._timer.current && this._timer.current.name === name);
+
+    this._ff = true;
+    try {
+      setBotPilot(true);
+      let guard = 0;
+      while (!(this.level === targetLevel && this.step === "briefing")) {
+        if (++guard > 200) throw new Error("Jump loop.");
+        const s = this.step;
+        if (s === "intermission") {
+          if (timerIs("intermission")) this.closeTimerAt(this._timer.current.deadline);
+          else this.startNextRound();
+        } else if (s === "briefing") {
+          this.advance();
+        } else if (s === "openFloor") {
+          if (this.hooks.onFastForward) this.hooks.onFastForward(this, "openFloor");
+          if (timerIs("openFloor")) this.closeTimerAt(this._timer.current.deadline);
+          else {
+            if (this.hooks.beforeClose) this.hooks.beforeClose(this, "openFloor");
+            this.advance();
+          }
+        } else if (s === "trial") {
+          const t = this.round.trial;
+          if (!this.didRun("runTrial")) {
+            if (t instanceof Trial.MirrorTrial) {
+              if (timerIs("mirror")) this.closeTimerAt(this._timer.current.deadline);
+              else this.closeMirror();
+            } else if (t instanceof Trial.SopTrial) {
+              if (timerIs("sop")) this.closeTimerAt(this._timer.current.deadline);
+              else this.closeSop();
+            } else if (t instanceof Trial.GeekWeekTrial) {
+              if (timerIs("geekWeek")) this.closeTimerAt(this._timer.current.deadline);
+              else {
+                if (this.hooks.beforeClose) this.hooks.beforeClose(this, "geekWeek");
+                this.closeGeekWeek();
+              }
+            } else if (t instanceof Trial.JudgedTrial) {
+              if (!t.writing) {
+                if (this.host && !t.prompt) {
+                  this.setPrompt(Math.floor(this.rng() * Trial.JudgedTrial.prompts(this.level).length));
+                }
+                this.startWriting();
+              } else if (t.writing === "open") {
+                if (this.hooks.onFastForward) this.hooks.onFastForward(this, "writing");
+                if (t.writing === "open") {
+                  if (timerIs("writing")) this.closeTimerAt(this._timer.current.deadline);
+                  else this.closeWriting();
+                }
+              } else if (!t.vote) {
+                this.startVote();
+              } else {
+                if (this.hooks.onFastForward) this.hooks.onFastForward(this, "vote");
+                if (!this.didRun("runTrial")) this.runTrial();
+              }
+            } else {
+              this.runTrial();
+            }
+          } else {
+            if (!this.didRun("payTrialCosts")) this.endTrial();
+            else this.advance();
+          }
+        } else if (s === "glitchReport") {
+          if (!this.didRun("endGlitchReport")) {
+            if (timerIs("glitchReport")) this.closeTimerAt(this._timer.current.deadline);
+            else {
+              if (this.hooks.beforeClose) this.hooks.beforeClose(this, "glitchReport");
+              this.closeGlitchReport();
+            }
+          } else {
+            this.advance();
+          }
+        } else if (s === "giftWindow") {
+          if (this.hooks.onFastForward) this.hooks.onFastForward(this, "giftWindow");
+          if (timerIs("giftWindow")) this.closeTimerAt(this._timer.current.deadline);
+          else this.closeGiftWindow();
+        } else if (s === "lockIn") {
+          if (!this.didRun("lockIn")) this.lockIn();
+          this.advance();
+        } else if (s === "statsUpdate") {
+          if (!this.didRun("computeEarnings")) this.computeEarnings();
+          else if (timerIs("statsUpdate")) this.closeTimerAt(this._timer.current.deadline);
+          else {
+            this.placeAllRemaining();
+            this.finishRound();
+          }
+        } else {
+          throw new Error("Cannot fast-forward from step " + s + ".");
+        }
+      }
+    } finally {
+      const now = this.now();
+      for (const p of humans) {
+        p.isBot = false;
+        if (!p.isStuck()) p.idle = false;
+        if (p.lastActivity != null && p.lastActivity > now) p.lastActivity = now;
+        if (p.attendanceResumeAt != null && p.attendanceResumeAt > now) p.attendanceResumeAt = now;
+        if (p.attendanceMissAt != null && p.attendanceMissAt > now) p.attendanceMissAt = now;
+      }
+      this._ff = false;
+      this._ready.clear();
+      this.syncAttendance(now);
+      this.refreshTimer();
+      this._syncReady();
+    }
     return this.round;
   }
 
@@ -432,6 +570,96 @@ class Game {
     this.refreshTimer();
     this._syncReady();
     return ranking;
+  }
+  /* ----- Level 4 Geek Week (SQL keyword puzzles) ----- */
+  geekWeek() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
+    return this.round.trial;
+  }
+  /* The 180 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  closeGeekWeek() {
+    const ranking = this.geekWeek().close(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  _geekWeekWhy() {
+    return this.wrongStep("trial") ||
+      (!(this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+  }
+  /* Submit one full attempt: tiles = bank indices in blank order for the player's current puzzle. */
+  geekWeekCheck(p, puzzleId, tiles) {
+    const why = this._geekWeekWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot answer." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot answer." };
+    this.activity(pl);
+    return this.round.trial.check(pl, puzzleId, tiles);
+  }
+  geekWeekSkip(p) {
+    const why = this._geekWeekWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
+    this.activity(pl);
+    return this.round.trial.skip(pl);
+  }
+  /* Player-scoped read-only view: own puzzle and tile bank, own solved/mistakes, rounded team score,
+     and (once closed) the final ranking with rounded scores only. Never answers, exact scores,
+     the tie-break, bot flags, or other players' puzzles. */
+  geekWeekView(p) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.GeekWeekTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const st = t.started ? t.stateFor(pl) : { solved: 0, mistakes: 0, finished: false, puzzleNumber: 1 };
+    const puzzle = t.started && !done ? t.currentPuzzle(pl) : null;
+    const maxScore = Trial.GeekWeekTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    return {
+      done,
+      kind: "geekWeek",
+      level: this.level,
+      secondsLeft: this.running ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.GeekWeekTrial.TRIAL_SECONDS,
+      puzzle: puzzle ? { id: puzzle.id, task: puzzle.task, parts: puzzle.parts.slice(), blankCount: puzzle.blanks.length, bank: puzzle.bank.slice() } : null,
+      puzzleNumber: st.puzzleNumber,
+      totalPuzzles: maxScore,
+      solved: st.solved,
+      mistakes: st.mistakes,
+      skips: st.skips,
+      finished: st.finished,
+      teamScore: t.started ? Math.round(t.teamSolved(team)) : 0,
+      maxScore,
+      canAct: !done && pl.isActive(),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+    };
+  }
+  _resolvePlayer(playerOrId) {
+    if (this.players.includes(playerOrId)) return playerOrId;
+    return this.players.find(p => p.id === playerOrId) || null;
   }
   /* Level 3, Presentation Day: the screen reports the team's audience attention (0 to 100)
      as it changes; the last score set before closeMirror stands. */

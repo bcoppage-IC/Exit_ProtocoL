@@ -81,7 +81,7 @@ Refactor result:
 | Accusation | One per player per round, correct or wrong, point effects. |
 | Gift | Cost by type, Independent refusal and refund, overflow refund, Lifeline credit. |
 | Vote | Ranked top 3, team totals, top half wins (rounded up), tie rule. |
-| Trial | Base class. Takes the round and the teams, returns a ranked list (best first). Top half win, rounded up: 4 teams 2 win, 5 teams 3, 7 teams 4. Subclasses: `SopTrial` (Level 1, owns `setSopBoard` and `closeSop`), `AutoTrial` (Levels 2 to 4, random order for now), `JudgedTrial` (Levels 5 and 6, owns prompts, writing, and `Vote`). Ties: judged = more first places, then random; others = random. |
+| Trial | Base class. Takes the round and the teams, returns a ranked list (best first). Top half win, rounded up: 4 teams 2 win, 5 teams 3, 7 teams 4. Subclasses: `SopTrial` (Level 1, owns `setSopBoard` and `closeSop`), `MirrorTrial` (Level 3), `GeekWeekTrial` (Level 4, owns the SQL puzzle queues), `AutoTrial` (Level 2, random order for now), `JudgedTrial` (Levels 5 and 6, owns prompts, writing, and `Vote`). Ties: Geek Week = fewer team mistakes, then random; judged = more first places, then random; others = random. |
 | Economy | Trial cost payments, Stats Update earnings, draft/lock/auto-place points, Cash Out. |
 | Timer | Step timer deadlines, injected clock, `tick()`, `close()`, and save/restore state. |
 | Attendance | Idle and popup timers, pause/resume, and missed check-in detection. |
@@ -137,7 +137,7 @@ These are rules v2 from my OOAD Class Reference v2, plus changes decided after b
 | 1 Boot Up | SOP mini-game | Grit | 2 | SopTrial: SOP score |
 | 2 Sprint 1 | Prioritize against a timer | Collaboration | 3 | AutoTrial (random for now) |
 | 3 The Mirror | Q&A gauntlet | Focus | 3 | AutoTrial (random for now; later set answers) |
-| 4 Geek Week | Testing challenge | Initiative | 4 | AutoTrial (random for now) |
+| 4 Geek Week | Testing challenge | Initiative | 4 | GeekWeekTrial: SQL puzzles solved (0-15) |
 | 5 Sprint 2 | Fix the broken team | Composure | 4 | JudgedTrial: player vote |
 | 6 Sprint 3 | Final build and dream speech | Composure (was Grit, changed after balance testing) | 5 (was 6, changed after balance testing) | JudgedTrial: player vote |
 | 7 Graduation | Crack the simulation | All five | none | Graduation check |
@@ -149,6 +149,8 @@ Every trial ranks the teams. **Top half win, rounded up** (5 teams: 3 win; 7 tea
 SOP score (Level 1, decided in Part 3): 1 point per step in the right place (0 to 6), +1 if the endless step is left out (max 7). Placing nothing does not count as leaving it out. Higher score ranks higher; ties random. Bot teams get a random score from 0 to 7. The old pass mark (5 right and endless step out) is gone.
 
 SOP sharing (Level 1): the team SOP is shared. Any active teammate can edit it. The board state when the 60-second timer ends is scored. No input from anyone: it scores as it stands (placing nothing scores 0 steps and no endless-step point).
+
+Geek Week (Level 4): a timed 180-second SQL fill-in-the-keyword puzzle (`Level4Parts.js`, data in `level4Data.js`). Each player gets their own seeded puzzle queue (pure hash of the saved seed, no extra Rng draws). Tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. Skip moves on with no solve and no mistake. Player score is puzzles solved (0 to 15); team score is the average across the team, plus light stat influence. Ties break to fewer team mistakes, then random. Bots solve on a seeded pace through Game hooks only. The trial runs the full 180 seconds and never closes early.
 
 ### Round step order (levels 1 to 6)
 Each level opens with a **Briefing** (no player actions). After Stats Update the game is in **Intermission** until the next level starts; a new game also starts in Intermission. Level 7: Briefing, then Graduation.
@@ -359,8 +361,8 @@ Next up: nothing queued. Parts 1 to 13 are done.
 12. Convert every file in rules/ to ES modules (export class / import). Browser prototype keeps working (script type="module"); all Node tests keep passing.
    Done (Option A, decided): browsers block ES modules on file://, so double-click needs a build step. rules/*.js are ES modules (import / export). rules/index.js lists them all; Node tests and Base44 import from it. rules/package.json marks the folder as modules. tools/build-rules.js ("npm run build") joins them into rules/rules.bundle.js, one plain script that sets the global EP; index.html and pages/vote-test.html load only that file. Never edit the bundle by hand.
 13. Save and load. Game.toJSON() returns the whole state as plain data (players, teams, hearts, glitches, round, step, gifts, sabotages, accusations, votes, attendance, idle flags, rng state), with players and teams referenced by id. Game.fromJSON(data) rebuilds an identical game. Tests/check_save.js plays random bot games, saves and reloads after every step, and confirms final results match games that never reload. Reason: Base44 Actors sleep after about 10 seconds of quiet and lose anything not saved.
-   Done. Decisions: steps with no timer in the rules (Briefing, Trial in Levels 2-4, the Level 5-6 vote, Intermission after Level 1) stay untimed; the SOP board and unlocked point picks moved into Game; bots act through Game hooks (Bots.hooks: onStart, beforeClose); a timer that ends starts the next one from its own deadline.
-   How: rules/Rng.js is the seeded, saveable rng. Game owns the step timers as deadlines (start, tick, closeTimer, secondsLeft) on an injected clock. Timed: first Intermission 90 s, Open Floor 90 s, SOP 60 s, writing 180 s, Glitch Report 30 s, gift window 30 s, Stats Update 30 s, Graduation 60 s. Game.fromJSON closes any passed timer at once. Screens read countdowns from Game.
+   Done. Decisions: steps with no timer in the rules (Briefing, the Level 2 and 3 stand-in Trials, the Level 5-6 vote, Intermission after Level 1) stay untimed; the SOP board and unlocked point picks moved into Game; bots act through Game hooks (Bots.hooks: onStart, beforeClose); a timer that ends starts the next one from its own deadline.
+   How: rules/Rng.js is the seeded, saveable rng. Game owns the step timers as deadlines (start, tick, closeTimer, secondsLeft) on an injected clock. Timed: first Intermission 90 s, Open Floor 90 s, SOP 60 s, Geek Week 180 s, writing 180 s, Glitch Report 30 s, gift window 30 s, Stats Update 30 s, Graduation 60 s. Game.fromJSON closes any passed timer at once. Screens read countdowns from Game.
    Screen change to notice: the Stats Update timer now starts when the gift window closes (when Game enters Stats Update), not when you open the Stats Update screen.
 
 ## Levels 5-6 submissions and vote

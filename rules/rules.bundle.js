@@ -1057,7 +1057,7 @@ const LEVELS = [
   { n: 1, name: "Boot Up",    trialName: "SOP mini-game",                attr: "grit",       cost: 2, judged: false, trialKind: "sop" },
   { n: 2, name: "Sprint 1",   trialName: "Prioritize against a timer",   attr: "collab",     cost: 3, judged: false, trialKind: "auto" },
   { n: 3, name: "The Mirror", trialName: "Presentation Day",             attr: "focus",      cost: 3, judged: false, trialKind: "mirror" },
-  { n: 4, name: "Geek Week",  trialName: "Testing challenge",            attr: "initiative", cost: 4, judged: false, trialKind: "auto" },
+  { n: 4, name: "Geek Week",  trialName: "Geek Week",                    attr: "initiative", cost: 4, judged: false, trialKind: "geekWeek" },
   { n: 5, name: "Sprint 2",   trialName: "Fix the broken team",          attr: "composure",  cost: 4, judged: true,  trialKind: "judged" },
   { n: 6, name: "Sprint 3",   trialName: "Final build and dream speech", attr: "composure",  cost: 5, judged: true,  trialKind: "judged" },
   { n: 7, name: "Graduation", trialName: "Crack the simulation",         attr: null,         cost: 0, judged: false, trialKind: null }
@@ -1249,9 +1249,10 @@ const Trial = (() => {
    Every trial takes the round and the teams and returns a ranked list (best first).
    Winners = half the teams, rounded up: 4 teams -> 2, 5 teams -> 3, 7 teams -> 4.
    Subclasses only decide the order:
-     SopTrial    Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
-     MirrorTrial Level 3     Presentation Day score (audience attention left, 0 to 7) + influence, ties random
-     AutoTrial   Levels 2, 4 random whole number 0 to 7 + influence (placeholder until those mini-games exist)
+     SopTrial      Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
+     MirrorTrial   Level 3     Presentation Day score (audience attention left, 0 to 7) + influence, ties random
+     GeekWeekTrial Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
+     AutoTrial     Level 2     random whole number 0 to 7 + influence (placeholder until that mini-game exists)
    Light influence (Levels 1 to 4): 0.5 x (team's average in the tested attribute minus all teams' average).
      JudgedTrial Levels 5-6  submissions to a prompt, then player Vote: points, then most first places, then random
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -1276,6 +1277,10 @@ class Trial {
     this.ranking = order.map((r, i) => {
       r.team.won = i < w;
       if (r.team.won) r.team.trialWins += 1;
+      if (round && round.n) {
+        if (!r.team.trialResults) r.team.trialResults = {};
+        r.team.trialResults[round.n] = r.team.won;
+      }
       return { ...r, place: i + 1, won: r.team.won };
     });
     return this.ranking;
@@ -1313,14 +1318,14 @@ class Trial {
     return new Map(teams.map(t => [t, avg.has(t) ? Trial.INFLUENCE * (avg.get(t) - all) : 0]));
   }
 
-  /* Rank by base + influence. Ties random. */
-  rankWithInfluence(round, teams, baseOf) {
+  /* Rank by base + influence. Ties random after any extraKeys. */
+  rankWithInfluence(round, teams, baseOf, extraKeys = []) {
     const inf = Trial.influence(round, teams);
     const entries = teams.map(team => {
       const base = baseOf(team);
       return { team, base, influence: inf.get(team), score: base + inf.get(team) };
     });
-    return this.sortBy(entries, [e => e.score]);
+    return this.sortBy(entries, [e => e.score, ...extraKeys]);
   }
 
   /* A random whole number from 0 to 7 (same range as the SOP score). */
@@ -1331,7 +1336,16 @@ class Trial {
     if (round.trialKind === "sop") return new SopTrial(rng);
     if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
+    const Sub = Trial.kinds[round.trialKind];
+    if (Sub) return new Sub(rng);
     return new AutoTrial(rng);
+  }
+
+  /* Trial subclasses that live in their own files (Level4Parts, ...) register here so Trial.js
+     never imports them (they extend Trial, which would be a circular import). */
+  static register(kind, C) {
+    Trial.kinds[kind] = C;
+    Trial[C.name] = C;
   }
 
   /* Save (Part 13): plain data, teams and players by id. */
@@ -1355,6 +1369,8 @@ class Trial {
         const v = t.startVote(teams);
         v.ballots = new Map(data.vote.ballots.map(([id, ranking]) => [byId.get(id), ranking.map(r => byId.get(r))]));
       }
+    } else if (Trial.kinds[data.kind]) {
+      t = Trial.kinds[data.kind].fromJSON(data, { rng, teams, byId });
     } else {
       t = new AutoTrial(rng);
     }
@@ -1628,6 +1644,7 @@ class JudgedTrial extends Trial {
 
 Trial.INFLUENCE = 0.5;
 Trial.MAX_BASE = 7;
+Trial.kinds = {};
 JudgedTrial.MAX_CHARS = 300;          // submission length
 JudgedTrial.MAX_PROMPT_CHARS = 200;   // custom host prompt length
 JudgedTrial.WRITING_SECONDS = 180;    // writing timer: 3 minutes
@@ -1637,6 +1654,365 @@ Trial.AutoTrial = AutoTrial;
 Trial.MirrorTrial = MirrorTrial;
 Trial.JudgedTrial = JudgedTrial;
 return Trial;
+})();
+
+/* ---------- rules/level4Data.js ---------- */
+const Level4Data = (() => {
+/* Level 4 Geek Week data: 15 fill-in-the-keyword SQL puzzles, easy to medium, on the made-up
+   Medline dataset (tables: incidents, sites, staff). Standard SQL only; no LIMIT or TOP.
+   Pure data plus tiny pure helpers. No Rng draws, no timers, no DOM (Screen State Rule).
+
+   Puzzle shape:
+     id      unique id
+     task    one line of Medline context: what this query is for (safe to show on screen)
+     parts   query text as an array; each null is one blank, in blank order
+     blanks  [{ tile, accept? }] the correct tile per blank; accept lists valid alternatives
+     bank    the tile bank: every correct tile (with duplicates as needed) plus distractors
+
+   Blank markers render between the surrounding text parts, so clause order in the filled
+   query must follow: SELECT, FROM, JOIN/ON, WHERE, GROUP BY, HAVING, ORDER BY. */
+
+const PUZZLES = [
+  {
+    id: "gw01",
+    task: "The review board only wants incidents that are still open.",
+    parts: ["SELECT *\nFROM incidents\n", null, " status = 'open'"],
+    blanks: [{ tile: "WHERE" }],
+    bank: ["WHERE", "ORDER BY", "GROUP BY", "HAVING"],
+  },
+  {
+    id: "gw02",
+    task: "List every active staff member, names A to Z, for the shift roster.",
+    parts: ["SELECT name\nFROM staff\n", null, " active = 1\n", null, " name"],
+    blanks: [{ tile: "WHERE" }, { tile: "ORDER BY" }],
+    bank: ["WHERE", "ORDER BY", "GROUP BY", "ON", "HAVING"],
+  },
+  {
+    id: "gw03",
+    task: "The board wants sites in the north or the south. Pull both regions in one pass.",
+    parts: ["SELECT name\nFROM sites\nWHERE region = 'north' ", null, " region = 'south'"],
+    blanks: [{ tile: "OR" }],
+    bank: ["OR", "AND", "IN", "NOT"],
+  },
+  {
+    id: "gw04",
+    task: "Count the incidents at each site, busiest site first.",
+    parts: ["SELECT site_id, COUNT(*) AS n\nFROM incidents\n", null, " site_id\n", null, " n DESC"],
+    blanks: [{ tile: "GROUP BY" }, { tile: "ORDER BY" }],
+    bank: ["GROUP BY", "ORDER BY", "WHERE", "HAVING", "JOIN"],
+  },
+  {
+    id: "gw05",
+    task: "Count how many different sites have incidents on file. Each site counts once.",
+    parts: ["SELECT COUNT(", null, " site_id) AS n\nFROM incidents"],
+    blanks: [{ tile: "DISTINCT" }],
+    bank: ["DISTINCT", "ALL", "*", "AS"],
+  },
+  {
+    id: "gw06",
+    task: "Match each incident to the staff member who reported it.",
+    parts: ["SELECT s.name, i.severity\nFROM staff s\n", null, " incidents i ", null, " i.reporter_id = s.id"],
+    blanks: [{ tile: "JOIN", accept: ["JOIN", "INNER JOIN"] }, { tile: "ON" }],
+    bank: ["JOIN", "INNER JOIN", "ON", "WHERE", "AND"],
+  },
+  {
+    id: "gw07",
+    task: "Narrow it to incidents that are both high severity and still open.",
+    parts: ["SELECT *\nFROM incidents\n", null, " severity = 'high' ", null, " status = 'open'"],
+    blanks: [{ tile: "WHERE" }, { tile: "AND" }],
+    bank: ["WHERE", "AND", "OR", "ON", "HAVING"],
+  },
+  {
+    id: "gw08",
+    task: "List the different roles on the active staff, each role once.",
+    parts: ["SELECT ", null, " role\nFROM staff\n", null, " active = 1"],
+    blanks: [{ tile: "DISTINCT" }, { tile: "WHERE" }],
+    bank: ["DISTINCT", "WHERE", "ALL", "AND", "ORDER BY"],
+  },
+  {
+    id: "gw09",
+    task: "Flag the sites with more than 5 high or critical incidents.",
+    parts: ["SELECT site_id, COUNT(*) AS n\nFROM incidents\n", null, " severity IN ('high', 'critical')\n", null, " site_id\n", null, " COUNT(*) > 5"],
+    blanks: [{ tile: "WHERE" }, { tile: "GROUP BY" }, { tile: "HAVING" }],
+    bank: ["WHERE", "GROUP BY", "HAVING", "ORDER BY", "AND"],
+  },
+  {
+    id: "gw10",
+    task: "Pull every incident reported during Geek Week, Oct 5 to Oct 9.",
+    parts: ["SELECT id, reported_at\nFROM incidents\n", null, " reported_at ", null, " '2026-10-05' ", null, " '2026-10-09'"],
+    blanks: [{ tile: "WHERE" }, { tile: "BETWEEN" }, { tile: "AND" }],
+    bank: ["WHERE", "BETWEEN", "AND", "IN", "OR"],
+  },
+  {
+    id: "gw11",
+    task: "Find the sites with no incidents on file at all.",
+    parts: ["SELECT name\nFROM sites\n", null, " id ", null, " (SELECT site_id FROM incidents)"],
+    blanks: [{ tile: "WHERE" }, { tile: "NOT IN" }],
+    bank: ["WHERE", "NOT IN", "IN", "OR", "ON"],
+  },
+  {
+    id: "gw12",
+    task: "List the staff whose role does not start with 'lead'.",
+    parts: ["SELECT name\nFROM staff\n", null, " role ", null, " 'lead%'"],
+    blanks: [{ tile: "WHERE" }, { tile: "NOT LIKE" }],
+    bank: ["WHERE", "NOT LIKE", "LIKE", "IN", "AND"],
+  },
+  {
+    id: "gw13",
+    task: "Rank the severities by resolved incident count, severities with at least 3 only.",
+    parts: ["SELECT severity, COUNT(*) AS n\nFROM incidents\n", null, " status = 'resolved'\n", null, " severity\n", null, " COUNT(*) >= 3\n", null, " n DESC"],
+    blanks: [{ tile: "WHERE" }, { tile: "GROUP BY" }, { tile: "HAVING" }, { tile: "ORDER BY" }],
+    bank: ["WHERE", "GROUP BY", "HAVING", "ORDER BY", "AND", "IN"],
+  },
+  {
+    id: "gw14",
+    task: "List the staff at south-region sites.",
+    parts: ["SELECT name\nFROM staff\n", null, " site_id ", null, " (SELECT id ", null, " sites ", null, " region = 'south')"],
+    blanks: [{ tile: "WHERE" }, { tile: "IN" }, { tile: "FROM" }, { tile: "WHERE" }],
+    bank: ["WHERE", "WHERE", "IN", "FROM", "ON", "AND"],
+  },
+  {
+    id: "gw15",
+    task: "The review system rejects unterminated statements. Close the query.",
+    parts: ["SELECT id, status\nFROM incidents\nWHERE site_id = 4", null],
+    blanks: [{ tile: ";" }],
+    bank: [";", ".", ",", ")"],
+  },
+];
+
+/* The clause order every filled query must follow (checked by Tests/check_geek_week.js). */
+const CLAUSE_ORDER = ["SELECT", "FROM", "JOIN", "INNER JOIN", "LEFT JOIN", "LEFT OUTER JOIN", "ON", "WHERE", "GROUP BY", "HAVING", "ORDER BY"];
+
+/* The query text with blank i replaced by fill[i] (tile text). For tests and bot fills. */
+function fillSql(puzzle, fill) {
+  let b = 0;
+  return puzzle.parts.map(part => (part === null ? fill[b++] : part)).join("");
+}
+
+const Level4Data = { PUZZLES, CLAUSE_ORDER, fillSql };
+return Level4Data;
+})();
+
+/* ---------- rules/Level4Parts.js ---------- */
+const GeekWeekTrial = (() => {
+/* Level 4 Geek Week: timed fill-in-the-keyword SQL puzzles (replaces the Level 4 AutoTrial placeholder).
+   Each player gets their own puzzle queue. The queue order comes from a pure hash of a saved seed
+   snapshot (like SopTrial.#pileSeed), so it costs zero Rng draws and Levels 1 to 3 stay identical.
+   Player score = puzzles solved. Team score = average solved across team members. Top half win.
+   Ties break hidden: fewer team mistakes first, then a seeded draw.
+   Rule code only. No screen code. Works in the browser and in Node. */
+
+/* Pure 32-bit FNV-1a + Murmur3 mix for queue order and bot pacing (no Math.random, no Rng draws). */
+function gwHash(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+class GeekWeekTrial extends Trial {
+  #seed;
+  #started = false;
+  #state = new Map();   // Player -> { idx, solved, mistakes, acts, nextAt }
+
+  constructor(rng, { seed = null } = {}) {
+    super(rng);
+    this.#seed = Number.isInteger(seed) ? (seed >>> 0) : (Rng.canSave(rng) ? (rng.getState() >>> 0) : 0);
+  }
+
+  get kind() { return "geekWeek"; }
+  get seed() { return this.#seed; }
+  get started() { return this.#started; }
+  static get TRIAL_SECONDS() { return 180; }
+  static get MAX_SCORE() { return Level4Data.PUZZLES.length; }
+
+  static get puzzles() { return Level4Data.PUZZLES; }
+  static puzzleById(id) { return Level4Data.PUZZLES.find(p => p.id === id) || null; }
+
+  /* This player's deterministic queue (a permutation of puzzle indices), from the saved seed. */
+  queueFor(player) {
+    const out = Level4Data.PUZZLES.map((p, i) => i);
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = gwHash(this.#seed + "|" + player.id + "|" + i) % (i + 1);
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  /* Called by Game when the trial step opens: every player starts at the first puzzle in their queue.
+     Bots get a seeded first action time anchored to now (the game clock); humans act through
+     geekWeekCheck only. */
+  start(teams, now = 0) {
+    if (this.#started) throw new Error("Geek Week already started.");
+    this.#started = true;
+    for (const team of teams) {
+      for (const p of team.members) {
+        this.#state.set(p, {
+          idx: 0,
+          solved: 0,
+          mistakes: 0,
+          skips: 0,
+          acts: 0,
+          nextAt: p.isBot ? now + GeekWeekTrial.botStartAt(this.#seed, p.id) : null,
+        });
+      }
+    }
+  }
+
+  #mustHave(player) {
+    const st = this.#state.get(player);
+    if (!st) throw new Error("Player is not in this trial (start it first).");
+    return st;
+  }
+
+  /* The player's current puzzle, or null when they solved the whole queue. */
+  currentPuzzle(player) {
+    const st = this.#mustHave(player);
+    if (st.idx >= Level4Data.PUZZLES.length) return null;
+    return Level4Data.PUZZLES[this.queueFor(player)[st.idx]];
+  }
+
+  stateFor(player) {
+    const st = this.#mustHave(player);
+    return { solved: st.solved, mistakes: st.mistakes, skips: st.skips, finished: st.idx >= Level4Data.PUZZLES.length, puzzleNumber: Math.min(st.idx + 1, Level4Data.PUZZLES.length) };
+  }
+
+  /* Live team score: average solved across team members (unrounded; views round it). */
+  teamSolved(team) {
+    if (!team.members.length) return 0;
+    return team.members.reduce((n, p) => n + (this.#state.has(p) ? this.#state.get(p).solved : 0), 0) / team.members.length;
+  }
+
+  teamMistakes(team) {
+    return team.members.reduce((n, p) => n + (this.#state.has(p) ? this.#state.get(p).mistakes : 0), 0);
+  }
+
+  #activeWhy(player) {
+    if (!player) return "Unknown player.";
+    if (player.isStuck()) return "Stuck players cannot answer.";
+    if (player.idle) return "Idle players cannot answer.";
+    if (!player.isActive()) return "Only active players can answer.";
+    return null;
+  }
+
+  /* Submit one full attempt at the player's current puzzle. tiles: bank indices in blank order.
+     Correct: puzzle solved, move to the next one. Wrong: +1 mistake, stay on this puzzle. */
+  check(player, puzzleId, tiles) {
+    const st = this.#mustHave(player);
+    const puzzle = this.currentPuzzle(player);
+    const why = (this.ranking ? "The trial is closed." : null) ||
+      this.#activeWhy(player) ||
+      (!puzzle ? "You solved every puzzle." : null) ||
+      (puzzle && puzzleId !== puzzle.id ? "Not your current puzzle." : null) ||
+      (puzzle && (!Array.isArray(tiles) || tiles.length !== puzzle.blanks.length) ? "Fill every blank first." : null) ||
+      (puzzle && Array.isArray(tiles) && tiles.length === puzzle.blanks.length &&
+        (tiles.some(t => !Number.isInteger(t) || t < 0 || t >= puzzle.bank.length) || new Set(tiles).size !== tiles.length)
+        ? "Not a valid set of tiles." : null);
+    if (why) return { ok: false, reason: why };
+    const correct = puzzle.blanks.every((b, i) => (b.accept || [b.tile]).includes(puzzle.bank[tiles[i]]));
+    if (correct) {
+      st.solved += 1;
+      st.idx += 1;
+    } else {
+      st.mistakes += 1;
+    }
+    return { ok: true, correct, solved: st.solved, mistakes: st.mistakes, finished: st.idx >= Level4Data.PUZZLES.length };
+  }
+
+  /* Give up on the current puzzle and move on: no solve, no mistake. */
+  skip(player) {
+    const st = this.#mustHave(player);
+    const puzzle = this.currentPuzzle(player);
+    const why = (this.ranking ? "The trial is closed." : null) ||
+      this.#activeWhy(player) ||
+      (!puzzle ? "No puzzle left to skip." : null);
+    if (why) return { ok: false, reason: why };
+    st.skips += 1;
+    st.idx += 1;
+    return { ok: true, skipped: true, finished: st.idx >= Level4Data.PUZZLES.length };
+  }
+
+  /* ----- bots (called from Bots.hooks only) ----- */
+
+  static botStartAt(seed, playerId) { return 8000 + gwHash(seed + "|bot0|" + playerId) % 6000; }
+  static botPace(seed, playerId, acts) { return 12000 + gwHash(seed + "|pace|" + playerId + "|" + acts) % 9000; }
+  static botMistakes(seed, playerId, acts) { return gwHash(seed + "|miss|" + playerId + "|" + acts) % 100 < 25; }
+
+  /* When this bot's next action happens (ms on the game clock), or Infinity for humans and finished bots. */
+  botDueAt(player) {
+    const st = this.#state.get(player);
+    if (!st || st.nextAt == null) return Infinity;
+    if (st.idx >= Level4Data.PUZZLES.length) return Infinity;
+    return st.nextAt;
+  }
+
+  /* One bot action: attempt the current puzzle (with a seeded chance of one wrong tile), then schedule
+     the next action. Always advances the schedule, even if the attempt was rejected (idle, closed). */
+  botAct(player) {
+    const st = this.#mustHave(player);
+    const puzzle = this.currentPuzzle(player);
+    const at = st.nextAt;
+    st.acts += 1;
+    st.nextAt = at + GeekWeekTrial.botPace(this.#seed, player.id, st.acts);
+    if (!puzzle) return { ok: false, reason: "No puzzle left." };
+    // Map each correct answer to a bank index (first unused match keeps duplicate tiles distinct).
+    const used = new Set();
+    const pick = text => {
+      const i = puzzle.bank.findIndex((t, k) => t === text && !used.has(k));
+      used.add(i);
+      return i;
+    };
+    const tiles = puzzle.blanks.map(b => pick(b.tile));
+    if (GeekWeekTrial.botMistakes(this.#seed, player.id, st.acts)) {
+      const distractors = puzzle.bank.map((t, k) => k).filter(k => !used.has(k));
+      if (distractors.length) {
+        const blank = gwHash(this.#seed + "|missat|" + player.id + "|" + st.acts) % puzzle.blanks.length;
+        used.delete(tiles[blank]);
+        tiles[blank] = distractors[gwHash(this.#seed + "|which|" + player.id + "|" + st.acts) % distractors.length];
+      }
+    }
+    return this.check(player, puzzle.id, tiles);
+  }
+
+  /* Rank: average solved per team + light Initiative influence; ties on fewer team mistakes, then seeded draw. */
+  rank(round, teams) {
+    return this.rankWithInfluence(round, teams, t => this.teamSolved(t), [e => -this.teamMistakes(e.team)]);
+  }
+
+  /* Timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  close(round, teams) {
+    return this.runTrial(round, teams);
+  }
+
+  toJSON() {
+    return {
+      ...super.toJSON(),
+      seed: this.#seed,
+      started: this.#started,
+      players: [...this.#state].map(([p, st]) => [p.id, { ...st }]),
+    };
+  }
+
+  static fromJSON(data, { rng, byId }) {
+    const t = new GeekWeekTrial(rng, { seed: Number.isInteger(data.seed) ? (data.seed >>> 0) : 0 });
+    t.#started = !!data.started;
+    for (const [id, st] of data.players || []) {
+      const p = byId.get(id);
+      if (p) t.#state.set(p, { idx: st.idx, solved: st.solved, mistakes: st.mistakes, skips: st.skips || 0, acts: st.acts, nextAt: st.nextAt == null ? null : st.nextAt });
+    }
+    return t;
+  }
+}
+
+Trial.register("geekWeek", GeekWeekTrial);
+return GeekWeekTrial;
 })();
 
 /* ---------- rules/Attendance.js ---------- */
@@ -1969,6 +2345,7 @@ const Game = (() => {
 
 // Part 6: a team with this many active players or fewer gets the quiet heart buff at round start.
 const QUIET_HEART_TEAM_MAX = 3;
+const roundDisplayScore = (x, max) => Math.min(max, Math.max(0, Math.round(x)));
 
 const STEP_NAME = { openFloor: "Open Floor", trial: "Trial", glitchReport: "Glitch Report",
                     giftWindow: "Gift window", lockIn: "Lock-in", statsUpdate: "Stats Update",
@@ -1999,6 +2376,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      openFloor                                            ends: advance (unanswered gifts expire)
      sop           Level 1 Trial, until the SOP is scored ends: closeSop (each board scored as it stands)
      mirror        Level 3 Trial, while the room is watching ends: closeMirror (the last score set stands)
+     geekWeek      Level 4 Trial, 180 s SQL puzzles   ends: closeGeekWeek (never closes early)
      writing       Levels 5-6, while writing is open     ends: closeWriting
      glitchReport  until accusations close                ends: closeGlitchReport
      giftWindow                                           ends: closeGiftWindow (Lock-in, earnings)
@@ -2009,6 +2387,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
 const TIMER_SECONDS = {
   intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor, sop: STEP_SECONDS.sopTrial,
   mirror: STEP_SECONDS.mirrorTrial,
+  geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 180,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -2065,6 +2444,7 @@ class Game {
       const t = this.round.trial;
       if (t instanceof Trial.SopTrial && !this.didRun("runTrial")) return "sop";
       if (t instanceof Trial.MirrorTrial && !this.didRun("runTrial")) return "mirror";
+      if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -2077,6 +2457,7 @@ class Game {
   secondsLeft(now) { return this._timer.secondsLeft(now); }
   tick(now) {
     const closed = this._timer.tick(now);
+    if (this.hooks.onTick) this.hooks.onTick(this, this.now());
     this._recheckReady();
     return closed;
   }
@@ -2088,6 +2469,7 @@ class Game {
       case "openFloor": this.advance(); break;
       case "sop": this.closeSop(); break;
       case "mirror": this.closeMirror(); break;
+      case "geekWeek": this.closeGeekWeek(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -2226,7 +2608,7 @@ class Game {
   /* Every active player ready (0 active: advance at once). Runs the step's normal advance. */
   _recheckReady() {
     const key = this._ready.key;
-    if (!key) return null;
+    if (!key || this._ff) return null;
     if (this._readyActive().some(p => !this._ready.has(p.id))) return null;
     this._ready.clear();
     const result = this._readyAdvance(key);
@@ -2264,6 +2646,9 @@ class Game {
     if (need && !this.didRun(need)) throw new Error("Finish " + this.stepName() + " first (" + need + ").");
     if (this.step === "openFloor" || this.step === "giftWindow") Gift.expireAll(this.round);   // no answer = declined
     const step = this.round.nextStep();
+    if (step === "trial" && this.round.trial instanceof Trial.GeekWeekTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
     this.syncAttendance();
     this.refreshTimer();
     this._syncReady();
@@ -2285,6 +2670,135 @@ class Game {
     this.syncAttendance();   // briefing: paused
     this.refreshTimer();
     this._syncReady();
+    return this.round;
+  }
+
+  /* Dev jump (remove or gate before Base44): fast-forward this game to targetLevel's briefing.
+     During fast-forward, human players act via the existing bot rules (hooks / auto-pilot). */
+  jumpToLevel(targetLevel) {
+    if (!Number.isInteger(targetLevel) || targetLevel < 1 || targetLevel > Round.LEVELS.length) {
+      throw new Error("No level " + targetLevel);
+    }
+    if (this.level === targetLevel && this.step === "briefing") {
+      if (!this.running) this.start();
+      return this.round;
+    }
+    if (this.level > targetLevel || (this.level === targetLevel && this.step !== "briefing")) {
+      throw new Error("Cannot jump backward on an active game.");
+    }
+    if (!this.running) this.start();
+
+    const humans = this.players.filter(p => !p.isBot);
+    const setBotPilot = on => {
+      for (const p of humans) {
+        p.isBot = on;
+        if (!p.isStuck()) p.idle = false;
+      }
+    };
+    const timerIs = name => !!(this._timer.current && this._timer.current.name === name);
+
+    this._ff = true;
+    try {
+      setBotPilot(true);
+      let guard = 0;
+      while (!(this.level === targetLevel && this.step === "briefing")) {
+        if (++guard > 200) throw new Error("Jump loop.");
+        const s = this.step;
+        if (s === "intermission") {
+          if (timerIs("intermission")) this.closeTimerAt(this._timer.current.deadline);
+          else this.startNextRound();
+        } else if (s === "briefing") {
+          this.advance();
+        } else if (s === "openFloor") {
+          if (this.hooks.onFastForward) this.hooks.onFastForward(this, "openFloor");
+          if (timerIs("openFloor")) this.closeTimerAt(this._timer.current.deadline);
+          else {
+            if (this.hooks.beforeClose) this.hooks.beforeClose(this, "openFloor");
+            this.advance();
+          }
+        } else if (s === "trial") {
+          const t = this.round.trial;
+          if (!this.didRun("runTrial")) {
+            if (t instanceof Trial.MirrorTrial) {
+              if (timerIs("mirror")) this.closeTimerAt(this._timer.current.deadline);
+              else this.closeMirror();
+            } else if (t instanceof Trial.SopTrial) {
+              if (timerIs("sop")) this.closeTimerAt(this._timer.current.deadline);
+              else this.closeSop();
+            } else if (t instanceof Trial.GeekWeekTrial) {
+              if (timerIs("geekWeek")) this.closeTimerAt(this._timer.current.deadline);
+              else {
+                if (this.hooks.beforeClose) this.hooks.beforeClose(this, "geekWeek");
+                this.closeGeekWeek();
+              }
+            } else if (t instanceof Trial.JudgedTrial) {
+              if (!t.writing) {
+                if (this.host && !t.prompt) {
+                  this.setPrompt(Math.floor(this.rng() * Trial.JudgedTrial.prompts(this.level).length));
+                }
+                this.startWriting();
+              } else if (t.writing === "open") {
+                if (this.hooks.onFastForward) this.hooks.onFastForward(this, "writing");
+                if (t.writing === "open") {
+                  if (timerIs("writing")) this.closeTimerAt(this._timer.current.deadline);
+                  else this.closeWriting();
+                }
+              } else if (!t.vote) {
+                this.startVote();
+              } else {
+                if (this.hooks.onFastForward) this.hooks.onFastForward(this, "vote");
+                if (!this.didRun("runTrial")) this.runTrial();
+              }
+            } else {
+              this.runTrial();
+            }
+          } else {
+            if (!this.didRun("payTrialCosts")) this.endTrial();
+            else this.advance();
+          }
+        } else if (s === "glitchReport") {
+          if (!this.didRun("endGlitchReport")) {
+            if (timerIs("glitchReport")) this.closeTimerAt(this._timer.current.deadline);
+            else {
+              if (this.hooks.beforeClose) this.hooks.beforeClose(this, "glitchReport");
+              this.closeGlitchReport();
+            }
+          } else {
+            this.advance();
+          }
+        } else if (s === "giftWindow") {
+          if (this.hooks.onFastForward) this.hooks.onFastForward(this, "giftWindow");
+          if (timerIs("giftWindow")) this.closeTimerAt(this._timer.current.deadline);
+          else this.closeGiftWindow();
+        } else if (s === "lockIn") {
+          if (!this.didRun("lockIn")) this.lockIn();
+          this.advance();
+        } else if (s === "statsUpdate") {
+          if (!this.didRun("computeEarnings")) this.computeEarnings();
+          else if (timerIs("statsUpdate")) this.closeTimerAt(this._timer.current.deadline);
+          else {
+            this.placeAllRemaining();
+            this.finishRound();
+          }
+        } else {
+          throw new Error("Cannot fast-forward from step " + s + ".");
+        }
+      }
+    } finally {
+      const now = this.now();
+      for (const p of humans) {
+        p.isBot = false;
+        if (!p.isStuck()) p.idle = false;
+        if (p.lastActivity != null && p.lastActivity > now) p.lastActivity = now;
+        if (p.attendanceResumeAt != null && p.attendanceResumeAt > now) p.attendanceResumeAt = now;
+        if (p.attendanceMissAt != null && p.attendanceMissAt > now) p.attendanceMissAt = now;
+      }
+      this._ff = false;
+      this._ready.clear();
+      this.syncAttendance(now);
+      this.refreshTimer();
+      this._syncReady();
+    }
     return this.round;
   }
 
@@ -2370,6 +2884,96 @@ class Game {
     this.refreshTimer();
     this._syncReady();
     return ranking;
+  }
+  /* ----- Level 4 Geek Week (SQL keyword puzzles) ----- */
+  geekWeek() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
+    return this.round.trial;
+  }
+  /* The 180 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  closeGeekWeek() {
+    const ranking = this.geekWeek().close(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  _geekWeekWhy() {
+    return this.wrongStep("trial") ||
+      (!(this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+  }
+  /* Submit one full attempt: tiles = bank indices in blank order for the player's current puzzle. */
+  geekWeekCheck(p, puzzleId, tiles) {
+    const why = this._geekWeekWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot answer." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot answer." };
+    this.activity(pl);
+    return this.round.trial.check(pl, puzzleId, tiles);
+  }
+  geekWeekSkip(p) {
+    const why = this._geekWeekWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
+    this.activity(pl);
+    return this.round.trial.skip(pl);
+  }
+  /* Player-scoped read-only view: own puzzle and tile bank, own solved/mistakes, rounded team score,
+     and (once closed) the final ranking with rounded scores only. Never answers, exact scores,
+     the tie-break, bot flags, or other players' puzzles. */
+  geekWeekView(p) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.GeekWeekTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const st = t.started ? t.stateFor(pl) : { solved: 0, mistakes: 0, finished: false, puzzleNumber: 1 };
+    const puzzle = t.started && !done ? t.currentPuzzle(pl) : null;
+    const maxScore = Trial.GeekWeekTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    return {
+      done,
+      kind: "geekWeek",
+      level: this.level,
+      secondsLeft: this.running ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.GeekWeekTrial.TRIAL_SECONDS,
+      puzzle: puzzle ? { id: puzzle.id, task: puzzle.task, parts: puzzle.parts.slice(), blankCount: puzzle.blanks.length, bank: puzzle.bank.slice() } : null,
+      puzzleNumber: st.puzzleNumber,
+      totalPuzzles: maxScore,
+      solved: st.solved,
+      mistakes: st.mistakes,
+      skips: st.skips,
+      finished: st.finished,
+      teamScore: t.started ? Math.round(t.teamSolved(team)) : 0,
+      maxScore,
+      canAct: !done && pl.isActive(),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+    };
+  }
+  _resolvePlayer(playerOrId) {
+    if (this.players.includes(playerOrId)) return playerOrId;
+    return this.players.find(p => p.id === playerOrId) || null;
   }
   /* Level 3, Presentation Day: the screen reports the team's audience attention (0 to 100)
      as it changes; the last score set before closeMirror stands. */
@@ -2818,16 +3422,43 @@ const Bots = {
     beforeClose(game, name) {
       if (name === "openFloor") Bots.openFloor(game, game.rng);
       else if (name === "glitchReport") Bots.accusations(game, game.rng);
+      else if (name === "geekWeek") Bots.geekWeek(game, game.now());
     },
     onStart(game, name) {
-      if (name === "giftWindow") Bots.gifts(game, game.rng);
+      if (name === "geekWeek") Bots.geekWeek(game, game.now());
+      else if (name === "giftWindow") Bots.gifts(game, game.rng);
       else if (name === "statsUpdate") Bots.statsUpdate(game);
       else if (name === "graduation") Bots.graduation(game);
+    },
+    /* Geek Week bots solve on a seeded pace through the trial clock (Level 4). */
+    onTick(game, now) {
+      Bots.geekWeek(game, now);
+    },
+    /* Dev jump fast-forward: bots finish the writing and vote phases at once. */
+    onFastForward(game, phase) {
+      if (phase === "writing") Bots.submit(game);
+      else if (phase === "vote") Bots.vote(game, game.round.trial.vote, game.rng);
     },
     /* A Ready Check opened: every bot clicks Ready at once. No random draws. */
     onReadyCheck(game) {
       for (const p of game.players) if (p.isBot) game.markReady(p);
     },
+  },
+
+  /* Level 4 Geek Week bots: solve their own puzzle queue on a seeded pace (all times and mistakes
+     come from GeekWeekTrial hashes, zero Rng draws). Applies every action due by `now` (the timer
+     deadline while the trial closes), so a slept game catches up exactly. */
+  geekWeek(game, now) {
+    const t = game.round && game.round.trial;
+    if (!(t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
+    for (const p of game.players) {
+      if (!p.isBot || p.isStuck() || p.idle) continue;
+      let guard = 0;
+      while (t.botDueAt(p) <= now) {
+        if (++guard > 40) throw new Error("Geek Week bot loop.");
+        t.botAct(p);
+      }
+    }
   },
 
   /* Bot votes: rank 3 players from other teams at random. */
@@ -2844,5 +3475,5 @@ const Bots = {
 return Bots;
 })();
 
-globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Trial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
+globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Trial, Level4Data, GeekWeekTrial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
 })();

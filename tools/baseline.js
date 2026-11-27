@@ -18,6 +18,7 @@ const TESTS = [
   "check_balance",
   "check_cheese",
   "check_save",
+  "check_geek_week",
 ];
 
 function runTest(name) {

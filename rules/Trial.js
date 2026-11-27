@@ -2,9 +2,10 @@
    Every trial takes the round and the teams and returns a ranked list (best first).
    Winners = half the teams, rounded up: 4 teams -> 2, 5 teams -> 3, 7 teams -> 4.
    Subclasses only decide the order:
-     SopTrial    Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
-     MirrorTrial Level 3     Presentation Day score (audience attention left, 0 to 7) + influence, ties random
-     AutoTrial   Levels 2, 4 random whole number 0 to 7 + influence (placeholder until those mini-games exist)
+     SopTrial      Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
+     MirrorTrial   Level 3     Presentation Day score (audience attention left, 0 to 7) + influence, ties random
+     GeekWeekTrial Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
+     AutoTrial     Level 2     random whole number 0 to 7 + influence (placeholder until that mini-game exists)
    Light influence (Levels 1 to 4): 0.5 x (team's average in the tested attribute minus all teams' average).
      JudgedTrial Levels 5-6  submissions to a prompt, then player Vote: points, then most first places, then random
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -30,6 +31,10 @@ class Trial {
     this.ranking = order.map((r, i) => {
       r.team.won = i < w;
       if (r.team.won) r.team.trialWins += 1;
+      if (round && round.n) {
+        if (!r.team.trialResults) r.team.trialResults = {};
+        r.team.trialResults[round.n] = r.team.won;
+      }
       return { ...r, place: i + 1, won: r.team.won };
     });
     return this.ranking;
@@ -67,14 +72,14 @@ class Trial {
     return new Map(teams.map(t => [t, avg.has(t) ? Trial.INFLUENCE * (avg.get(t) - all) : 0]));
   }
 
-  /* Rank by base + influence. Ties random. */
-  rankWithInfluence(round, teams, baseOf) {
+  /* Rank by base + influence. Ties random after any extraKeys. */
+  rankWithInfluence(round, teams, baseOf, extraKeys = []) {
     const inf = Trial.influence(round, teams);
     const entries = teams.map(team => {
       const base = baseOf(team);
       return { team, base, influence: inf.get(team), score: base + inf.get(team) };
     });
-    return this.sortBy(entries, [e => e.score]);
+    return this.sortBy(entries, [e => e.score, ...extraKeys]);
   }
 
   /* A random whole number from 0 to 7 (same range as the SOP score). */
@@ -85,7 +90,16 @@ class Trial {
     if (round.trialKind === "sop") return new SopTrial(rng);
     if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
+    const Sub = Trial.kinds[round.trialKind];
+    if (Sub) return new Sub(rng);
     return new AutoTrial(rng);
+  }
+
+  /* Trial subclasses that live in their own files (Level4Parts, ...) register here so Trial.js
+     never imports them (they extend Trial, which would be a circular import). */
+  static register(kind, C) {
+    Trial.kinds[kind] = C;
+    Trial[C.name] = C;
   }
 
   /* Save (Part 13): plain data, teams and players by id. */
@@ -109,6 +123,8 @@ class Trial {
         const v = t.startVote(teams);
         v.ballots = new Map(data.vote.ballots.map(([id, ranking]) => [byId.get(id), ranking.map(r => byId.get(r))]));
       }
+    } else if (Trial.kinds[data.kind]) {
+      t = Trial.kinds[data.kind].fromJSON(data, { rng, teams, byId });
     } else {
       t = new AutoTrial(rng);
     }
@@ -382,6 +398,7 @@ class JudgedTrial extends Trial {
 
 Trial.INFLUENCE = 0.5;
 Trial.MAX_BASE = 7;
+Trial.kinds = {};
 JudgedTrial.MAX_CHARS = 300;          // submission length
 JudgedTrial.MAX_PROMPT_CHARS = 200;   // custom host prompt length
 JudgedTrial.WRITING_SECONDS = 180;    // writing timer: 3 minutes

@@ -17,6 +17,8 @@ export { Gift } from "./Gift.js";
 export { Round } from "./Round.js";
 export { Vote } from "./Vote.js";
 export { Trial } from "./Trial.js";
+export { Level4Data } from "./level4Data.js";
+export { GeekWeekTrial } from "./Level4Parts.js";
 export { Attendance } from "./Attendance.js";
 export { Timer } from "./Timer.js";
 export { Economy } from "./Economy.js";
