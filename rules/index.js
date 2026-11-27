@@ -19,6 +19,8 @@ export { Vote } from "./Vote.js";
 export { Trial } from "./Trial.js";
 export { Level4Data } from "./level4Data.js";
 export { GeekWeekTrial } from "./Level4Parts.js";
+export { BLIND_BUILD } from "./blindBuildData.js";
+export { BlindBuildTrial } from "./Level5Parts.js";
 export { Attendance } from "./Attendance.js";
 export { Timer } from "./Timer.js";
 export { Economy } from "./Economy.js";

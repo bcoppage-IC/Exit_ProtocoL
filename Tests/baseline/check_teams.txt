@@ -1,41 +1,41 @@
 === 16 players: 4 teams (4 of 4), 1000 games ===
-Graduation 60.7%   Overall win 71.0%
+Graduation 58.6%   Overall win 72.5%
 Win by type:
-  Cooperative 65.9%
-  Independent 72.4%
-  Contrarian  74.7%
-Type gap 8.8 points: FAIL  <-- outside the 1 to 3 goal
+  Cooperative 77.6%
+  Independent 62.3%
+  Contrarian  77.9%
+Type gap 15.6 points: FAIL  <-- outside the 1 to 3 goal
 By team size:  Size  Players  Win      Graduate  Trials won  Coop win  Indep win  Contra win
-                  4    16000  71.0%    60.7%     50.0%       65.9%     72.4%      74.7%
+                  4    16000  72.5%    58.6%     50.0%       77.6%     62.3%      77.9%
 All teams the same size, so no size comparison.
 
 === 20 players: 5 teams (5 of 4), 1000 games ===
-Graduation 73.1%   Overall win 80.4%
+Graduation 71.7%   Overall win 81.1%
 Win by type:
-  Cooperative 78.1%
-  Independent 80.3%
-  Contrarian  82.7%
-Type gap 4.6 points: FAIL  <-- outside the 1 to 3 goal
+  Cooperative 85.6%
+  Independent 73.3%
+  Contrarian  84.4%
+Type gap 12.4 points: FAIL  <-- outside the 1 to 3 goal
 By team size:  Size  Players  Win      Graduate  Trials won  Coop win  Indep win  Contra win
-                  4    20000  80.4%    73.1%     60.0%       78.1%     80.3%      82.7%
+                  4    20000  81.1%    71.7%     60.0%       85.6%     73.3%      84.4%
 All teams the same size, so no size comparison.
 
 === 24 players: 7 teams (3 of 4, 4 of 3), 1000 games ===
-Graduation 69.3%   Overall win 77.1%
+Graduation 67.7%   Overall win 77.8%
 Win by type:
-  Cooperative 72.4%
-  Independent 78.8%
-  Contrarian  79.9%
-Type gap 7.6 points: FAIL  <-- outside the 1 to 3 goal
+  Cooperative 81.2%
+  Independent 70.9%
+  Contrarian  81.5%
+Type gap 10.6 points: FAIL  <-- outside the 1 to 3 goal
 By team size:  Size  Players  Win      Graduate  Trials won  Coop win  Indep win  Contra win
-                  4    12000  77.0%    68.8%     56.7%       73.0%     76.8%      81.3%
-                  3    12000  77.1%    69.7%     57.5%       71.7%     80.7%      78.5%
-Team size win spread 0.0 points (largest minus smallest win %).
+                  4    12000  78.9%    68.7%     57.6%       83.8%     70.7%      82.3%
+                  3    12000  76.8%    66.8%     56.8%       78.5%     71.2%      80.7%
+Team size win spread 2.2 points (largest minus smallest win %).
 
 === Target check: type gap 1 to 3 points ===
 Players  Graduation  Gap    Result
-16       60.7%       8.8    FAIL
-20       73.1%       4.6    FAIL
-24       69.3%       7.6    FAIL
+16       58.6%       15.6   FAIL
+20       71.7%       12.4   FAIL
+24       67.7%       10.6   FAIL
 
-Full run time: 1.9 seconds.
+Full run time: 1.7 seconds.

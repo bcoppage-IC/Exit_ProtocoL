@@ -98,9 +98,9 @@ PASS  5 vs 3: top half win (3 teams -> 2): S and B
 PASS  Initiative first, then divide: B (3+3+8) / 30 = 0.467 beats S (3+3+4) / 24 = 0.417  -> B:14/(5x6)=0.467 S:10/(3x8)=0.417 X:0/(3x8)=0.000
 PASS  Stuck not counted: B 10 / (3 x 6) = 0.556 beats S 8 / (3 x 6) = 0.444  -> B:10/(3x6)=0.556 S:8/(3x6)=0.444 X:0/(3x6)=0.000
 PASS  Team with no active players scores 0  -> B:10/(5x3)=0.667 S:8/(0x8)=0.000 X:0/(3x5)=0.000
-PASS  10 prompts each for Levels 5 and 6
+PASS  10 prompts for Level 6
 PASS  No host: setPrompt is refused  -> No host. The engine picks the prompt.
-PASS  No host: random prompt from the Level 5 list  -> Halfway through the sprint, you find a bug that breaks the main feature. Fix it now or finish the planned work first? Why?
+PASS  No host: random prompt from the Level 6 list  -> The deadline is tomorrow and one feature is not done. Cut it or ask for more time? Why?
 PASS  No host: different seeds pick different prompts  -> 6,7,9,5,0,1
 PASS  Host: writing cannot start before a prompt is picked  -> The host picks a prompt first.
 PASS  Host: empty custom prompt is refused  -> Type a prompt first.
@@ -108,7 +108,7 @@ PASS  Host: custom prompt of 201 characters is refused  -> Prompt too long: 201 
 PASS  Host: custom prompt of exactly 200 characters is accepted
 PASS  Host: list pick works
 PASS  Host: custom prompt replaces the pick
-PASS  Custom prompt saved on the game record  -> {"level":5,"index":null,"text":"What did you learn this week?","custom":true}
+PASS  Custom prompt saved on the game record  -> {"level":6,"index":null,"text":"What did you learn this week?","custom":true}
 PASS  Custom prompt not added to the list
 PASS  Prompt cannot change after writing starts  -> Writing already started.
 PASS  Submission of 301 characters is refused  -> Too long: 301 of 300 characters.
@@ -141,11 +141,11 @@ PASS  Status Glitching  -> Glitching
 PASS  Status Stuck  -> Stuck
 PASS  Status Idle  -> Idle
 PASS  Status updates live (At risk back to Active)  -> Active
-PASS  Level 5 submissions appear on the board with name and level  -> 12 entries
+PASS  Level 6 submissions appear on the board with name and level  -> 11 entries
 PASS  Team wins update after every trial (2 winners each level)
 PASS  Team wins add up to 12 after 6 levels  -> Team B0:4 Team B1:6 Team B2:2
-PASS  Level 6 submissions added after Level 5's  -> 11 at Level 6
-PASS  No submissions on the board before Level 5
+PASS  Only Level 6 leaves submissions on the board (Level 5 is Blind Build)  -> 11 entries
+PASS  No submissions on the board at the start
 PASS  Default settings: 60 s idle, 15 s popup, 1 per round  -> {"idleMs":60000,"popupMs":15000,"maxPerRound":1}
 PASS  Settings can be changed (idle, popup, per-round max)  -> {"idleMs":30000,"popupMs":5000,"maxPerRound":2}
 PASS  A bad setting is refused  -> Bad value for idleMs: -5
@@ -265,7 +265,7 @@ PASS  Part 8: idle player's points are auto-placed at Stats Update  -> 4 points,
 PASS  Round finishes with the idle player's points placed
 PASS  Part 8: team switching is not blocked for idle players
 PASS  Part 8: light influence leaves out idle players  -> 0 / 0
-PASS  Level 5 trial
+PASS  Level 6 trial
 PASS  Part 8: writing closes early when every active player has submitted (idle not waited for)
 PASS  Part 8: idle players are not in the ranking choices
 PASS  Only the 2 active players on team 1 can be ranked  -> 2

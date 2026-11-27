@@ -120,6 +120,7 @@ function facLines(step){
   if(step===7)return r.trialKind==="sop"?FAC[7]
     :r.trialKind==="mirror"?["Presentation Day: teams connect their machines, find the signed deck and hold the room. Attention left when the deck wraps up is the score (0 to 7)."]
     :r.trialKind==="geekWeek"?["Geek Week: each player gets their own queue of SQL puzzles. Tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. The trial runs the full 3 minutes and never ends early.","Score is puzzles solved, averaged across the team, out of 15, plus light stat influence. Ties break to fewer team mistakes, then random. Top 2 of 4 teams win."]
+    :r.trialKind==="blindBuild"?["Blind Build: one teammate is the client and sees the target page settings. Every other teammate is a builder and owns one page section, but never sees the targets: the client sends distance words (correct, close, off, way off), one hint every 10 seconds. With 60 seconds left the client changes their mind on one setting.","Score is how close every slider lands, averaged across the team as a percent out of 100, plus light stat influence. Ties break random. Top 2 of 4 teams win."]
     :["This trial is a stand-in run by the System while its mini-game is being built. Read the result, then call the all-hands."];
   if(step===8)return FAC[8];
   return FAC[9];
@@ -421,7 +422,7 @@ ${sopDone()?`<div class="result"><b style="color:${MYTEAM.won?"var(--ok)":"var(-
 
 /* The Trial screen depends on the level's trial kind. Level 1: SOP board (above).
    Level 3: Presentation Day. Levels with no mini-game yet: a stand-in run by the System. */
-V[7]=()=>R().trialKind==="sop"?sopView():R().trialKind==="mirror"?mirrorView():R().trialKind==="geekWeek"?geekWeekView():autoView();
+V[7]=()=>R().trialKind==="sop"?sopView():R().trialKind==="mirror"?mirrorView():R().trialKind==="geekWeek"?geekWeekView():R().trialKind==="blindBuild"?bbView():autoView();
 
 function trialResult(extra=""){const rank=G.round.trial.ranking||[];const mine=rank.find(x=>x.team===MYTEAM);
   return `<div class="result"><b style="color:${MYTEAM.won?"var(--ok)":"var(--bad)"}">Team ${MYTEAM.won?"WIN":"LOSS"}. Score ${shownScore(mine.score)} of ${EP.Trial.MAX_BASE}.</b>${extra}
@@ -446,6 +447,18 @@ function geekWeekView(){
   return gwView.html;
 }
 function gwTick(){if(S.step!==7||!G||!G.round||R().trialKind!=="geekWeek"||!gwView||!gwView.tick)return;const s=G.secondsLeft();gwView.tick(fmt(s==null?0:s),s!=null&&s<=10)}
+
+/* Level 5 Blind Build: the rules are built; the real screen comes next. This placeholder keeps
+   the level openable through the dev jump and shows the ranking once the timer closes. */
+function bbView(){const hit=G.round.drainOn(ME);
+  return `<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>
+${hit?`<div class="toast"><b>&gt; ALERT:</b> someone on your team sabotaged you. ${AN[R().attr]} −${hit}. Remember this at the all-hands.</div>`:""}
+<p class="hint">Blind Build screen coming next. The System runs the trial on a countdown and closes it when the time runs out.</p>
+${sopDone()?bbResult():""}`}
+function bbResult(){const v=G.blindBuildView(ME);if(!v||!v.ranking)return "";
+  return `<div class="result"><b style="color:${MYTEAM.won?"var(--ok)":"var(--bad)"}">Team ${MYTEAM.won?"WIN":"LOSS"}. Score ${v.mine.shownScore} of ${EP.BlindBuildTrial.MAX_SCORE}.</b>
+  <span class="hint">Ranking: ${v.ranking.map(x=>`${x.place}. ${esc(x.teamName)} (${x.shownScore})`).join(" · ")}. Top ${EP.Trial.winners(v.ranking.length)} of ${v.ranking.length} teams win.</span>
+  <span class="hint">Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.</span></div>`}
 
 /* Audience attention: the trial timer counts down from 100%; mistakes drain it faster.
    baseBoost resets the meter to full when showtime starts; danceBoost is the dance crew holding the room. */

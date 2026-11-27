@@ -5,7 +5,7 @@
    Order each level 1 to 6 (advance() moves to the next step):
      briefing:     no player actions (Attendance paused)             > advance
      openFloor:    sabotage*, gift*, answerGift*, switchTeam*           > advance (unanswered gifts expire)
-     trial:        setSopScore (Level 1) / Levels 5-6: setPrompt (host only), startWriting, typeSubmission*, submit*,
+     trial:        setSopScore (Level 1) / Level 6: setPrompt (host only), startWriting, typeSubmission*, submit*,
                    closeWriting (or early close), startVote + cast; then runTrial, payTrialCosts  > advance
      glitchReport: accuse*, endGlitchReport (auto after 30 s)  > advance
      giftWindow:   gift*, answerGift*                         > advance (unanswered gifts expire)
@@ -63,7 +63,8 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      sop           Level 1 Trial, until the SOP is scored ends: closeSop (each board scored as it stands)
      mirror        Level 3 Trial, while the room is watching ends: closeMirror (the last score set stands)
      geekWeek      Level 4 Trial, 180 s SQL puzzles   ends: closeGeekWeek (never closes early)
-     writing       Levels 5-6, while writing is open     ends: closeWriting
+     blindBuild    Level 5 Trial, 150 s client hints  ends: closeBlindBuild (never closes early)
+     writing       Level 6, while writing is open        ends: closeWriting
      glitchReport  until accusations close                ends: closeGlitchReport
      giftWindow                                           ends: closeGiftWindow (Lock-in, earnings)
      statsUpdate   after earnings                         ends: unplaced points by the bot rule, finishRound
@@ -74,6 +75,7 @@ const TIMER_SECONDS = {
   intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor, sop: STEP_SECONDS.sopTrial,
   mirror: STEP_SECONDS.mirrorTrial,
   geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 180,
+  blindBuild: Trial.BlindBuildTrial ? Trial.BlindBuildTrial.TRIAL_SECONDS : 150,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -131,6 +133,7 @@ class Game {
       if (t instanceof Trial.SopTrial && !this.didRun("runTrial")) return "sop";
       if (t instanceof Trial.MirrorTrial && !this.didRun("runTrial")) return "mirror";
       if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
+      if (t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -156,6 +159,7 @@ class Game {
       case "sop": this.closeSop(); break;
       case "mirror": this.closeMirror(); break;
       case "geekWeek": this.closeGeekWeek(); break;
+      case "blindBuild": this.closeBlindBuild(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -335,6 +339,9 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.GeekWeekTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
+    if (step === "trial" && this.round.trial instanceof Trial.BlindBuildTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
     this.syncAttendance();
     this.refreshTimer();
     this._syncReady();
@@ -416,6 +423,12 @@ class Game {
               else {
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "geekWeek");
                 this.closeGeekWeek();
+              }
+            } else if (t instanceof Trial.BlindBuildTrial) {
+              if (timerIs("blindBuild")) this.closeTimerAt(this._timer.current.deadline);
+              else {
+                if (this.hooks.beforeClose) this.hooks.beforeClose(this, "blindBuild");
+                this.closeBlindBuild();
               }
             } else if (t instanceof Trial.JudgedTrial) {
               if (!t.writing) {
@@ -655,6 +668,103 @@ class Game {
       teamWon: mine ? mine.won : !!team.won,
       winnersCount: ranking ? Trial.winners(ranking.length) : 0,
       ranking,
+    };
+  }
+  /* ----- Level 5 Blind Build (client hints, builders move blind) ----- */
+  blindBuild() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
+    return this.round.trial;
+  }
+  /* The 150 s timer ran out: rank the teams as the sliders stand. The trial never closes early. */
+  closeBlindBuild() {
+    const ranking = this.blindBuild().close(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  _blindBuildWhy() {
+    return this.wrongStep("trial") ||
+      (!(this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+  }
+  /* A builder moves one slider of their own section. Values clamp to 0 to 100. */
+  blindBuildSetSlider(p, setting, value) {
+    const why = this._blindBuildWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
+    this.activity(pl);
+    return this.round.trial.setSlider(pl, setting, value);
+  }
+  /* The client posts a distance word for one slider to the team feed (10 s cooldown). */
+  blindBuildSendHint(p, sectionId, setting) {
+    const why = this._blindBuildWhy();
+    if (why) return { ok: false, reason: why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { ok: false, reason: "Unknown player." };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
+    this.activity(pl);
+    return this.round.trial.sendHint(pl, sectionId, setting, this.now());
+  }
+  /* Player-scoped read-only view. The client sees the targets, all team values, the feed, the
+     cooldown, a meter rounded to steps of 10, and the twist flag. A builder sees their own
+     section and setting ids, all team values, the feed, and the twist flag, never the targets,
+     the meter, or any hint math. Never bot flags, exact scores, or other teams. */
+  blindBuildView(p) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.BlindBuildTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const maxScore = Trial.BlindBuildTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    const role = t.started ? t.roleOf(pl) : null;
+    const base = {
+      done,
+      kind: "blindBuild",
+      level: this.level,
+      role,
+      secondsLeft: this.running ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.BlindBuildTrial.TRIAL_SECONDS,
+      maxScore,
+      teamWon: mine ? mine.won : !!team.won,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+      mine,
+    };
+    if (!t.started) return base;
+    if (role === "client") {
+      return {
+        ...base,
+        targets: t.targetsFor(team),
+        values: t.valuesFor(team),
+        feed: t.feedFor(team),
+        cooldownLeft: t.cooldownLeft(team, this.now()),
+        meter: Math.max(0, Math.min(maxScore, Math.round(t.teamScore(team) / 10) * 10)),
+        twist: t.twistFlag(team),
+      };
+    }
+    return {
+      ...base,
+      section: t.sectionOf(pl),
+      values: t.valuesFor(team),
+      feed: t.feedFor(team),
+      twist: t.twistFlag(team),
     };
   }
   _resolvePlayer(playerOrId) {

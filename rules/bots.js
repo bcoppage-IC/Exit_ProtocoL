@@ -162,16 +162,20 @@ const Bots = {
       if (name === "openFloor") Bots.openFloor(game, game.rng);
       else if (name === "glitchReport") Bots.accusations(game, game.rng);
       else if (name === "geekWeek") Bots.geekWeek(game, game.now());
+      else if (name === "blindBuild") Bots.blindBuild(game, game.now());
     },
     onStart(game, name) {
       if (name === "geekWeek") Bots.geekWeek(game, game.now());
+      else if (name === "blindBuild") Bots.blindBuild(game, game.now());
       else if (name === "giftWindow") Bots.gifts(game, game.rng);
       else if (name === "statsUpdate") Bots.statsUpdate(game);
       else if (name === "graduation") Bots.graduation(game);
     },
-    /* Geek Week bots solve on a seeded pace through the trial clock (Level 4). */
+    /* Timed-trial bots act through the trial clock: Geek Week solves (Level 4),
+       Blind Build hints and moves (Level 5, also fires the twist). */
     onTick(game, now) {
       Bots.geekWeek(game, now);
+      Bots.blindBuild(game, now);
     },
     /* Dev jump fast-forward: bots finish the writing and vote phases at once. */
     onFastForward(game, phase) {
@@ -198,6 +202,44 @@ const Bots = {
         t.botAct(p);
       }
     }
+  },
+
+  /* Level 5 Blind Build bots: the bot client hints the team's furthest-from-target slider each
+     time the 10 s cooldown ends; a bot builder answers a hint on their own section after a seeded
+     2 to 5 s, closing a seeded 40% to 80% of the gap (20% wrong way). All pacing comes from
+     BlindBuildTrial hashes, zero Rng draws. Also fires the 90 s twist (t.tick), so a slept game
+     catches up exactly. */
+  blindBuild(game, now) {
+    const t = game.round && game.round.trial;
+    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    /* One pass of bot actions due by limit, oldest first across all players (client hints
+       schedule builder moves, so the interleaving matters). inclusive: actions exactly at
+       the limit count. */
+    const runTo = (limit, inclusive) => {
+      let guard = 0;
+      for (;;) {
+        if (++guard > 500) throw new Error("Blind Build bot loop.");
+        let best = null, bestAt = Infinity;
+        for (const p of game.players) {
+          if (!p.isBot || p.isStuck() || p.idle) continue;
+          const at = t.botDueAt(p);
+          if (at < bestAt) { bestAt = at; best = p; }
+        }
+        if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+        t.botAct(best, bestAt);
+      }
+    };
+    /* A game that slept catches up exactly as if it never stopped: everything before the
+       twist deadline plays out first, the twist fires, then the rest moves against the
+       changed target. */
+    const twistAt = t.twistPendingAt;
+    if (twistAt != null && twistAt <= now) {
+      runTo(twistAt, false);
+      t.tick(twistAt);
+    } else {
+      t.tick(now);
+    }
+    runTo(now, true);
   },
 
   /* Bot votes: rank 3 players from other teams at random. */

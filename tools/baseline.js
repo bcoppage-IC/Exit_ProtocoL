@@ -19,6 +19,7 @@ const TESTS = [
   "check_cheese",
   "check_save",
   "check_geek_week",
+  "check_blind_build",
 ];
 
 function runTest(name) {

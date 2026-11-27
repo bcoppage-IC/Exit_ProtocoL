@@ -5,9 +5,10 @@
      SopTrial      Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
      MirrorTrial   Level 3     Presentation Day score (audience attention left, 0 to 7) + influence, ties random
      GeekWeekTrial Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
+     BlindBuildTrial Level 5   client hints, builders move sliders blind (rules/Level5Parts.js), average slider score (0 to 100) + influence, ties random
      AutoTrial     Level 2     random whole number 0 to 7 + influence (placeholder until that mini-game exists)
-   Light influence (Levels 1 to 4): 0.5 x (team's average in the tested attribute minus all teams' average).
-     JudgedTrial Levels 5-6  submissions to a prompt, then player Vote: points, then most first places, then random
+   Light influence (Levels 1 to 5): 0.5 x (team's average in the tested attribute minus all teams' average).
+     JudgedTrial Level 6     submissions to a prompt, then player Vote: points, then most first places, then random
    Rule code only. No screen code. Works in the browser and in Node. */
 import { Vote } from "./Vote.js";
 
@@ -252,20 +253,8 @@ class MirrorTrial extends Trial {
   toJSON() { return { ...super.toJSON(), scores: [...this.scores].map(([team, s]) => [team.id, s]) }; }
 }
 
-/* Levels 5-6 prompts. Fixed, reviewed list (placeholders; the team may change them). */
+/* Level 6 prompts. Fixed, reviewed list (placeholders; the team may change them). */
 const PROMPTS = {
-  5: [
-    "Halfway through the sprint, you find a bug that breaks the main feature. Fix it now or finish the planned work first? Why?",
-    "A teammate keeps missing standups and their tasks are falling behind. What do you do first?",
-    "The client changed a requirement after you built it. How do you respond?",
-    "Two teammates disagree on a fix and work has stopped. How do you get it moving?",
-    "Your code passed testing, but a teammate says it is hard to read. Rewrite it or move on? Why?",
-    "A task will take twice as long as planned. What do you tell the client?",
-    "You find a mistake in work a teammate already marked done. How do you raise it?",
-    "The backlog has more fixes than time. How do you decide what to drop?",
-    "A fix you made broke something else. What is your next step?",
-    "Your team hits the same problem every sprint. What one change would you make?",
-  ],
   6: [
     "The deadline is tomorrow and one feature is not done. Cut it or ask for more time? Why?",
     "You have five minutes to demo to the client. What do you show first?",
@@ -280,7 +269,7 @@ const PROMPTS = {
   ],
 };
 
-/* Levels 5-6: submissions, then a player vote.
+/* Level 6: submissions, then a player vote.
    Order: prompt (host picks or writes one; no host = random) > startWriting > submit* > closeWriting
    (closes early when every active player has submitted) > startVote > cast* > run().
    A player with no submission cannot be ranked, but can still vote. */
@@ -322,7 +311,7 @@ class JudgedTrial extends Trial {
     return this.prompt;
   }
 
-  /* Levels 5-6, host only: a list number (0 to 9) or custom text. */
+  /* Level 6, host only: a list number (0 to 9) or custom text. */
   setPrompt(choice, host = true) {
     if (!host) return { ok: false, reason: "No host. The engine picks the prompt." };
     return typeof choice === "number" ? this.choosePrompt(choice) : this.customPrompt(choice);

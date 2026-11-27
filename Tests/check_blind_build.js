@@ -1,0 +1,403 @@
+/* Unit tests for Level 5 BlindBuildTrial (rules only): seeded client pick and section deal,
+   slider moves and clamps, hint words and cooldown, the 90 s twist (once per team, private),
+   scoring curve, idle/Stuck rejection, bots on hooks, save/load mid-trial, timer close,
+   blindBuildView privacy, and fast-forward through Level 5.
+   Fixed seeds throughout (Rng.seeded). Never uses Math.random.
+   Run from the repo folder:  node Tests/check_blind_build.js */
+const EP = require("../rules/index.js");
+const { Bots, Game, Rng, Team, Trial } = EP;
+const { BlindBuildTrial, BLIND_BUILD } = EP;
+
+let pass = 0, fail = 0;
+function expect(label, ok, detail) {
+  console.log((ok ? "PASS  " : "FAIL  ") + label + (detail !== undefined ? "  -> " + detail : ""));
+  ok ? pass++ : fail++;
+}
+
+function mkGame(seed, humanIdx = [], perTeam = 4, teamCount = 4) {
+  const ps = Array.from({ length: teamCount * perTeam }, (_, i) => Bots.makePlayer(100 + i, "BB" + i, ["coop", "indep", "contra"][i % 3]));
+  for (const i of humanIdx) ps[i].isBot = false;
+  const teams = Array.from({ length: teamCount }, (_, i) => new Team({ id: "bbT" + i, name: "BB Team " + i, members: ps.slice(i * perTeam, (i + 1) * perTeam) }));
+  const clock = { now: 1000000 };
+  const g = new Game({ teams, rng: Rng.seeded(seed), clock: () => clock.now, hooks: Bots.hooks });
+  return { g, ps, teams, clock };
+}
+
+/* Jump to Level 5 and open the trial step. */
+function openTrial(g) {
+  g.jumpToLevel(5);
+  if (g.step === "briefing") g.advance(); // briefing -> openFloor
+  if (g.step === "openFloor") g.advance(); // openFloor -> trial (deals roles and starts the 150 s timer)
+  return g.round.trial;
+}
+
+/* Advance the fake clock in 5 s steps, ticking the game each step (mutate the clock first:
+   Game hooks read the game clock, not the tick argument). */
+function runTicks(g, clock, seconds) {
+  for (let s = 0; s < seconds; s += 5) { clock.now += 5000; g.tick(clock.now); }
+}
+
+const clientOn = (t, team) => team.members.find(p => t.roleOf(p) === "client");
+const buildersOn = (t, team) => team.members.filter(p => t.roleOf(p) === "builder");
+const sectionIds = (t, team) => buildersOn(t, team).map(b => t.sectionOf(b).id).sort();
+
+/* Which (section, setting) differs between two target maps, and how. */
+function targetDiffs(before, after) {
+  const diffs = [];
+  for (const sec of Object.keys(after)) {
+    for (const s of Object.keys(after[sec])) {
+      if (before[sec][s] !== after[sec][s]) diffs.push({ sec, s, from: before[sec][s], to: after[sec][s] });
+    }
+  }
+  return diffs;
+}
+
+console.log("-- 1. Roles, sections, seeded client pick, and target gaps");
+{
+  const { g, teams } = mkGame(31);
+  const t = openTrial(g);
+  expect("Level 5 trial is BlindBuildTrial", t instanceof BlindBuildTrial);
+  expect("Every team has exactly one client", teams.every(tm => !!clientOn(t, tm) && buildersOn(t, tm).length === tm.members.length - 1));
+  expect("The client owns no section", teams.every(tm => t.sectionOf(clientOn(t, tm)) === null));
+  const ids = teams.map(tm => sectionIds(t, tm));
+  expect("Team of 4: header and hero always, plus form or footer",
+    ids.every(s => s.length === 3 && s.includes("header") && s.includes("hero") && (s.includes("form") || s.includes("footer"))), ids.map(s => s.join(",")).join(" | "));
+  expect("Section ids are unique within a team", ids.every(s => new Set(s).size === s.length));
+
+  const g3 = mkGame(33, [], 3), t3 = openTrial(g3.g);
+  expect("Team of 3: one client, two builders with header and hero",
+    g3.teams.every(tm => buildersOn(t3, tm).length === 2 && sectionIds(t3, tm).join(",") === "header,hero"));
+  const g5 = mkGame(34, [], 5), t5 = openTrial(g5.g);
+  expect("Team of 5: one client, four builders with all four sections",
+    g5.teams.every(tm => buildersOn(t5, tm).length === 4 && sectionIds(t5, tm).join(",") === "footer,form,header,hero"));
+
+  const clients = seed => { const x = mkGame(seed); const xt = openTrial(x.g); return x.teams.map(tm => clientOn(xt, tm).id).join(","); };
+  expect("Same seed picks the same clients", clients(32) === clients(32));
+  expect("Every builder owns exactly one section", teams.every(tm => buildersOn(t, tm).every(b => !!t.sectionOf(b))));
+
+  let gapsOk = true, rangeOk = true, startOk = true;
+  for (const tm of teams) {
+    const targets = t.targetsFor(tm), values = t.valuesFor(tm);
+    for (const sec of Object.keys(targets)) {
+      for (const s of Object.keys(targets[sec])) {
+        const tv = targets[sec][s];
+        if (!Number.isInteger(tv) || tv < 0 || tv > 100) rangeOk = false;
+        if (Math.abs(tv - 50) < BLIND_BUILD.MIN_TARGET_GAP) gapsOk = false;
+        if (values[sec][s] !== BLIND_BUILD.SLIDER_START) startOk = false;
+      }
+    }
+  }
+  expect("Every target is a whole number from 0 to 100", rangeOk);
+  expect("Every target starts at least 25 from the start value", gapsOk);
+  expect("Every slider starts at 50", startOk);
+}
+
+console.log("-- 2. Builders move only their own section; values clamp");
+{
+  const { g, teams } = mkGame(41, [0, 1, 2, 3]);
+  const t = openTrial(g);
+  const team = teams[0];
+  const c = clientOn(t, team), b = buildersOn(t, team)[0];
+  const sec = t.sectionOf(b).id;
+  const otherSec = sectionIds(t, team).find(id => id !== sec);
+
+  const r1 = g.blindBuildSetSlider(b, "color", 75);
+  expect("Builder sets a slider on their own section", r1.ok && r1.value === 75 && t.valuesFor(team)[sec].color === 75);
+  expect("Other sections are untouched", t.valuesFor(team)[otherSec].color === 50);
+  const r2 = g.blindBuildSetSlider(b, "font", 500);
+  expect("Values clamp to 100", r2.ok && r2.value === 100 && t.valuesFor(team)[sec].font === 100);
+  const r3 = g.blindBuildSetSlider(b, "size", -20);
+  expect("Values clamp to 0", r3.ok && r3.value === 0 && t.valuesFor(team)[sec].size === 0);
+  const r4 = g.blindBuildSetSlider(b, "nope", 10);
+  expect("Unknown setting is rejected", !r4.ok && /No such setting/.test(r4.reason), r4.reason);
+  const r5 = g.blindBuildSetSlider(c, "color", 60);
+  expect("The client cannot move sliders", !r5.ok && /client/.test(r5.reason), r5.reason);
+  const r6 = g.blindBuildSendHint(b, sec, "color");
+  expect("A builder cannot send hints", !r6.ok && /client/.test(r6.reason), r6.reason);
+  const r7 = g.blindBuildSendHint(c, "nope", "color");
+  expect("Unknown section is rejected", !r7.ok && /No such section/.test(r7.reason), r7.reason);
+  const r8 = g.blindBuildSendHint(c, sec, "nope");
+  expect("Unknown hint setting is rejected", !r8.ok && /No such setting/.test(r8.reason), r8.reason);
+}
+
+console.log("-- 3. Hint words at the distance boundaries, feed, and the 10 s cooldown");
+{
+  const { g, teams, clock } = mkGame(42, [0, 1, 2, 3]);
+  const t = openTrial(g);
+  const team = teams[0];
+  const c = clientOn(t, team), b = buildersOn(t, team)[0];
+  const sec = t.sectionOf(b).id;
+  const target = t.targetsFor(team)[sec].color;
+  const atDistance = d => g.blindBuildSetSlider(b, "color", target >= 50 ? target - d : target + d);
+
+  const cases = [[10, "correct"], [11, "close"], [25, "close"], [26, "off"], [45, "off"], [46, "way off"]];
+  const words = [];
+  for (const [d, want] of cases) {
+    atDistance(d);
+    const r = g.blindBuildSendHint(c, sec, "color");
+    words.push(r.ok ? r.word : "REJECTED:" + r.reason);
+    if (r.ok && words.length === 1) {
+      const feed = t.feedFor(team);
+      expect("Hints post to the team feed with section and setting",
+        feed.length === 1 && feed[0].sectionId === sec && feed[0].setting === "color" && feed[0].word === "correct" && typeof feed[0].at === "number",
+        JSON.stringify(feed[0]));
+    }
+    clock.now += 10000; g.tick(clock.now);   // let the cooldown pass
+  }
+  expect("Hint words at distances 10, 11, 25, 26, 45, 46", words.join(",") === cases.map(x => x[1]).join(","), words.join(","));
+
+  const r1 = g.blindBuildSendHint(c, sec, "color");
+  expect("Hint lands when the cooldown has passed", r1.ok, r1.reason || r1.word);
+  const r2 = g.blindBuildSendHint(c, sec, "color");
+  expect("A second hint inside 10 s is rejected", !r2.ok && /cooldown/.test(r2.reason), r2.reason);
+  clock.now += 9000; g.tick(clock.now);
+  const r3 = g.blindBuildSendHint(c, sec, "color");
+  expect("Still rejected at 9 s", !r3.ok && /cooldown/.test(r3.reason), r3.reason);
+  clock.now += 1000; g.tick(clock.now);
+  const r4 = g.blindBuildSendHint(c, sec, "color");
+  expect("Allowed again at exactly 10 s", r4.ok, r4.reason || r4.word);
+}
+
+console.log("-- 4. The twist fires once at 90 s, survives a long tick gap, and stays private");
+{
+  const { g, teams, clock } = mkGame(43, [0, 1, 2, 3]);
+  const t = openTrial(g);
+  const before = teams.map(tm => t.targetsFor(tm));
+
+  clock.now += 89000; g.tick(clock.now);
+  expect("At 89 s the twist has not fired", teams.every(tm => t.twistFlag(tm) === false));
+  expect("Targets are unchanged before 90 s", teams.every((tm, i) => targetDiffs(before[i], t.targetsFor(tm)).length === 0));
+
+  clock.now += 2000; g.tick(clock.now);   // 91 s
+  expect("At 90 s the twist fires for every team", teams.every(tm => t.twistFlag(tm) === true));
+  const moves = teams.map((tm, i) => targetDiffs(before[i], t.targetsFor(tm)));
+  expect("The twist moves exactly one target per team", moves.every(m => m.length === 1), moves.map(m => m.length).join(","));
+  expect("The move is at least 25 and stays inside 0 to 100",
+    moves.every(m => m.length === 1 && Math.abs(m[0].to - m[0].from) >= BLIND_BUILD.TWIST_MIN_MOVE && m[0].to >= 0 && m[0].to <= 100),
+    moves.map(m => m.length ? m[0].from + ">" + m[0].to : "-").join(","));
+
+  const after = teams.map(tm => t.targetsFor(tm));
+  const feedLen = t.feedFor(teams[0]).length;
+  clock.now += 20000; g.tick(clock.now);
+  expect("The twist fires exactly once (no second move on later ticks)", teams.every((tm, i) => targetDiffs(after[i], t.targetsFor(tm)).length === 0));
+  expect("The twist posts nothing to the team feed", t.feedFor(teams[0]).length === feedLen);
+
+  // Long tick gap: sleep past the whole trial in one tick; the close path must still fire the twist once
+  const g2 = mkGame(44, []);
+  const t2 = openTrial(g2.g);
+  const before2 = g2.teams.map(tm => t2.targetsFor(tm));
+  g2.clock.now += 200000; g2.g.tick(g2.clock.now);
+  expect("After one 200 s tick the twist still fired exactly once per team",
+    g2.teams.every((tm, i) => t2.twistFlag(tm) === true && targetDiffs(before2[i], t2.targetsFor(tm)).length === 1));
+  expect("The long tick also closed the trial", g2.g.didRun("runTrial") && !!t2.ranking);
+}
+
+console.log("-- 5. Scoring curve and live team score");
+{
+  const s = BlindBuildTrial.scoreSlider;
+  expect("Distance 0 scores 100", s(50, 50) === 100);
+  expect("Distance 10 scores 100", s(40, 50) === 100);
+  expect("Distance 35 scores 50", s(15, 50) === 50, s(15, 50));
+  expect("Distance 60 scores 0", s(110, 50) === 0);
+  expect("Distance 100 scores 0", s(150, 50) === 0);
+  expect("wordFor boundaries", BlindBuildTrial.wordFor(10) === "correct" && BlindBuildTrial.wordFor(25) === "close" &&
+    BlindBuildTrial.wordFor(45) === "off" && BlindBuildTrial.wordFor(46) === "way off");
+
+  const { g, teams } = mkGame(45, [0, 1, 2, 3]);
+  const t = openTrial(g);
+  const targets = t.targetsFor(teams[0]);
+  let sum = 0, n = 0;
+  for (const sec of Object.keys(targets)) for (const st of Object.keys(targets[sec])) { sum += s(50, targets[sec][st]); n += 1; }
+  expect("Team score is the average slider score as a percent", Math.abs(t.teamScore(teams[0]) - sum / n) < 1e-9, t.teamScore(teams[0]).toFixed(2));
+}
+
+console.log("-- 6. Idle and Stuck players cannot act");
+{
+  const { g, teams } = mkGame(46, [0, 1, 2, 3]);
+  const t = openTrial(g);
+  const team = teams[0];
+  const c = clientOn(t, team), b = buildersOn(t, team)[0];
+  const sec = t.sectionOf(b).id;
+
+  c.idle = true;
+  const r1 = g.blindBuildSendHint(c, sec, "color");
+  expect("Idle client cannot hint", !r1.ok && /Idle/.test(r1.reason), r1.reason);
+  expect("An idle client posts nothing", t.feedFor(team).length === 0);
+  c.idle = false;
+  b.idle = true;
+  const r2 = g.blindBuildSetSlider(b, "color", 75);
+  expect("Idle builder cannot move a slider", !r2.ok && /Idle/.test(r2.reason), r2.reason);
+  expect("An idle builder changes nothing", t.valuesFor(team)[sec].color === 50);
+  b.idle = false;
+
+  c.glitches = 2;   // Stuck
+  const r3 = g.blindBuildSendHint(c, sec, "color");
+  expect("Stuck client cannot hint", !r3.ok && /Stuck/.test(r3.reason), r3.reason);
+  c.glitches = 0;
+  b.glitches = 2;
+  const r4 = g.blindBuildSetSlider(b, "color", 75);
+  expect("Stuck builder cannot move a slider", !r4.ok && /Stuck/.test(r4.reason), r4.reason);
+  b.glitches = 0;
+}
+
+console.log("-- 7. Bots play through hooks only, on seeded pacing");
+{
+  const { g, ps, teams, clock } = mkGame(47, [0]);
+  const t = openTrial(g);
+
+  expect("Bot clients hint as soon as the trial opens", teams.slice(1).every(tm => t.feedFor(tm).length >= 1),
+    teams.map(tm => t.feedFor(tm).length).join(","));
+  let firstOk = true;
+  for (const tm of teams.slice(1)) {
+    const targets = t.targetsFor(tm);
+    let best = null;
+    for (const sec of Object.keys(targets)) {
+      for (const st of Object.keys(targets[sec])) {
+        const d = Math.abs(50 - targets[sec][st]);
+        if (!best || d > best.d) best = { sec, st, d };
+      }
+    }
+    const f = t.feedFor(tm)[0];
+    if (!f || f.sectionId !== best.sec || f.setting !== best.st || f.word !== BlindBuildTrial.wordFor(best.d)) firstOk = false;
+  }
+  expect("The first hint names the slider furthest from its target", firstOk);
+
+  const rngBefore = g.rng.getState();
+  runTicks(g, clock, 30);
+  const rngAfter = g.rng.getState();
+  expect("Bot play costs zero Rng draws", JSON.stringify(rngBefore) === JSON.stringify(rngAfter));
+  const moved = teams.slice(1).some(tm => Object.values(t.valuesFor(tm)).some(vs => Object.values(vs).some(v => v !== 50)));
+  expect("Bot builders move after a hint", moved);
+
+  const human = ps[0];
+  if (t.roleOf(human) === "client") {
+    expect("Human client is never auto-played (no hints)", t.feedFor(teams[0]).length === 0);
+  } else {
+    const sec = t.sectionOf(human).id;
+    expect("Human builder is never auto-played (sliders stay 50)", Object.values(t.valuesFor(teams[0])[sec]).every(v => v === 50));
+  }
+
+  runTicks(g, clock, 130);   // past the 150 s deadline
+  expect("The trial closes on the timer with bots playing", g.didRun("runTrial") && !!t.ranking);
+  const scores = teams.slice(1).map(tm => t.teamScore(tm));
+  expect("All-bot teams land above 50", scores.every(x => x > 50), scores.map(x => x.toFixed(1)).join(","));
+
+  // No hooks: bots never act, the twist never fires, the timer still closes the trial
+  const ps2 = Array.from({ length: 16 }, (_, i) => Bots.makePlayer(200 + i, "NH" + i, "coop"));
+  const teams2 = [0, 1, 2, 3].map(i => new Team({ id: "nhT" + i, name: "NH " + i, members: ps2.slice(i * 4, i * 4 + 4) }));
+  const clock2 = { now: 0 };
+  const g2 = new Game({ teams: teams2, rng: Rng.seeded(48), clock: () => clock2.now });
+  g2.jumpToLevel(5); if (g2.step === "briefing") g2.advance(); if (g2.step === "openFloor") g2.advance();
+  const t2 = g2.round.trial;
+  clock2.now += 60000; g2.tick(clock2.now);
+  expect("Without hooks, nothing happens (no hints, no moves, no twist)",
+    teams2.every(tm => t2.feedFor(tm).length === 0 && t2.twistFlag(tm) === false &&
+      Object.values(t2.valuesFor(tm)).every(vs => Object.values(vs).every(v => v === 50))));
+  clock2.now += 100000; g2.tick(clock2.now);
+  expect("Without hooks, the timer still closes and ranks the trial", g2.didRun("runTrial") && !!t2.ranking);
+}
+
+console.log("-- 8. Save and load mid-trial");
+{
+  const { g, teams, clock } = mkGame(49, []);
+  const t = openTrial(g);
+
+  const snap = () => teams.map(tm => JSON.stringify({
+    values: t.valuesFor(tm), feed: t.feedFor(tm), twist: t.twistFlag(tm), score: t.teamScore(tm),
+  }));
+
+  runTicks(g, clock, 30);
+  const snapA = snap(), savedA = JSON.parse(JSON.stringify(g.toJSON()));
+  runTicks(g, clock, 65);   // 95 s: past the twist
+  const snapB = snap(), savedB = JSON.parse(JSON.stringify(g.toJSON()));
+  runTicks(g, clock, 65);   // 160 s: closed
+  const rank1 = t.ranking.map(r => r.team.id + ":" + r.place + ":" + r.won + ":" + r.score.toFixed(4)).join("|");
+
+  const finish = saved => {
+    const g2 = Game.fromJSON(saved, { hooks: Bots.hooks, tick: false });
+    const t2 = g2.round.trial;
+    const mid = g2.teams.map(tm => JSON.stringify({
+      values: t2.valuesFor(tm), feed: t2.feedFor(tm), twist: t2.twistFlag(tm), score: t2.teamScore(tm),
+    }));
+    g2.tick(g2.now() + 1000);   // restored on a live clock: the trial closes at its deadline
+    return { t2, mid, rank: t2.ranking.map(r => r.team.id + ":" + r.place + ":" + r.won + ":" + r.score.toFixed(4)).join("|") };
+  };
+
+  const a = finish(savedA);
+  expect("Saved at 30 s: reloaded mid-trial state matches", a.mid.join("|") === snapA.join("|"));
+  expect("Saved at 30 s: same finish after load (identical ranking)", a.rank === rank1);
+  expect("Reloaded trial keeps the saved seed", a.t2.seed === t.seed);
+  const b = finish(savedB);
+  expect("Saved at 95 s (after the twist): reloaded state matches", b.mid.join("|") === snapB.join("|"));
+  expect("Saved at 95 s: same finish after load (identical ranking)", b.rank === rank1);
+}
+
+console.log("-- 9. The trial closes only when the 150 s timer runs out");
+{
+  const { g, teams, clock } = mkGame(50, [0]);
+  const t = openTrial(g);
+  const left = g.secondsLeft();
+  expect("Timer is blindBuild with 150 s", g.timerName() === "blindBuild" && left <= 150 && left >= 149, left);
+  g.tick(clock.now + 60000);
+  expect("Mid-trial tick does not close the trial", !g.didRun("runTrial") && g.step === "trial");
+  g.tick(clock.now + 149000);
+  expect("1 s before the deadline: still open", !g.didRun("runTrial"));
+  const closed = g.tick(clock.now + 150000);
+  expect("At the 150 s deadline the trial closes and ranks", g.didRun("runTrial") && !!t.ranking);
+  expect("tick() reports the blindBuild close", closed.includes("blindBuild"), closed.join(","));
+  expect("Top 2 of 4 teams win", t.ranking.filter(r => r.won).length === 2 && teams.filter(x => x.won).length === 2);
+}
+
+console.log("-- 10. blindBuildView privacy and shape");
+{
+  const { g, teams, clock } = mkGame(51, [0, 1, 2, 3]);
+  const t = openTrial(g);
+  const c = clientOn(t, teams[0]), b = buildersOn(t, teams[0])[0];
+
+  const cv = g.blindBuildView(c);
+  expect("Client view has targets, values, feed, cooldown, meter, twist",
+    cv && cv.targets && cv.values && Array.isArray(cv.feed) && typeof cv.cooldownLeft === "number" && typeof cv.meter === "number" && typeof cv.twist === "boolean");
+  expect("The meter is rounded to steps of 10", cv.meter % 10 === 0 && cv.meter >= 0 && cv.meter <= 100, cv.meter);
+  expect("Client view never exposes bot flags", !JSON.stringify(cv).includes("isBot"));
+  expect("Client view has no hint math (words only in the feed)", !JSON.stringify(cv).includes('"distance"') && cv.feed.every(f => ["at", "sectionId", "setting", "word"].every(k => k in f) && Object.keys(f).length === 4));
+
+  const bv = g.blindBuildView(b);
+  const bjson = JSON.stringify(bv);
+  expect("Builder view has own section and setting ids, values, feed, twist",
+    bv && bv.section && typeof bv.section.id === "string" && bv.section.settings.join(",") === "color,font,size" && bv.values && Array.isArray(bv.feed) && typeof bv.twist === "boolean");
+  expect("Builder view never contains targets", !bjson.includes("targets"));
+  expect("Builder view never contains the meter or exact scores", !bjson.includes("meter") && !bjson.includes('"score"') && !bjson.includes('"base"') && !bjson.includes('"influence"'));
+  expect("Builder view never exposes the cooldown or bot flags", !bjson.includes("cooldownLeft") && !bjson.includes("isBot"));
+  expect("Builder twist flag is a plain boolean", typeof bv.twist === "boolean");
+  expect("Client twist flag is a plain boolean", typeof cv.twist === "boolean");
+  expect("Ranking is hidden before the trial closes", cv.ranking === null && bv.ranking === null);
+  const outsider = g.blindBuildView(Bots.makePlayer(999, "Outsider", "coop"));
+  expect("View is null for players not in the game", outsider === null);
+
+  runTicks(g, clock, 160);
+  const cv2 = g.blindBuildView(c);
+  expect("After close: ranking with rounded shownScore only (0 to 100)",
+    cv2.done && cv2.ranking.every(r => Number.isInteger(r.shownScore) && r.shownScore >= 0 && r.shownScore <= 100) && !JSON.stringify(cv2.ranking).includes('"score"'));
+  expect("After close: builder view still hides targets", !JSON.stringify(g.blindBuildView(b)).includes("targets"));
+}
+
+console.log("-- 11. Registration, round data, and fast-forward");
+{
+  const { g } = mkGame(52, [0]);
+  openTrial(g);
+  expect("Trial.forRound returns BlindBuildTrial for Level 5", g.round.trial instanceof BlindBuildTrial);
+  expect("Round.LEVELS[4] is Blind Build with collab cost 4, not judged",
+    g.round.trialKind === "blindBuild" && g.round.trialName === "Blind Build" && g.round.attr === "collab" && g.round.cost === 4 && g.round.judged === false);
+  expect("Level 6 is unchanged (judged, composure, cost 5)",
+    EP.Round.LEVELS[5].trialKind === "judged" && EP.Round.LEVELS[5].attr === "composure" && EP.Round.LEVELS[5].cost === 5);
+
+  const { g: g6, teams: teams6 } = mkGame(53, []);
+  g6.jumpToLevel(6);
+  expect("jumpToLevel(6) fast-forwards through Level 5 with bots", g6.level === 6 && g6.round.n === 6);
+  expect("Level 5 ran to a close on the way (wins recorded)",
+    teams6.every(tm => tm.trialResults && typeof tm.trialResults[5] === "boolean"),
+    teams6.map(tm => String(tm.trialResults && tm.trialResults[5])).join(","));
+}
+
+console.log("\n" + pass + " passed, " + fail + " failed");
+process.exit(fail ? 1 : 0);

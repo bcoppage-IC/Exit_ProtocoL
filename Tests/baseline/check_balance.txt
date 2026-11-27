@@ -1,158 +1,158 @@
 === 16 players (4 teams: 4/4/4/4), typical spending, 2000 games ===
-Graduation 60.4%   Stuck 6.5%   Sabotages caught 38.7% of 20241
-Later trials (Levels 2-6) won: Level 1 winners 52.1%, Level 1 losers 47.9%
+Graduation 58.8%   Stuck 12.0%   Sabotages caught 38.0% of 20313
+Later trials (Levels 2-6) won: Level 1 winners 52.5%, Level 1 losers 47.5%
 Type          Win      Graduate   Second path
-  Cooperative 66.6%    53.6%      30.8%
-  Independent 71.0%    57.7%      26.0%
-  Contrarian  74.1%    69.9%      15.4%
-Type gap 7.5 points: FAIL
-By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
-                            0      4     48.5%      61.3%         -    12.8 FAIL  (few games)
-                            1     21     60.5%      71.2%       90.5%  29.9 FAIL  (few games)
-                            2     96     63.3%      72.1%       92.2%  28.9 FAIL
-                            3    210     65.3%      71.9%       84.9%  19.6 FAIL
-                            4    329     66.7%      72.5%       81.5%  14.8 FAIL
-                            5    425     66.9%      69.8%       77.4%  10.5 FAIL
-                            6    376     66.5%      71.2%       73.7%   7.2 FAIL
-                            7    284     68.3%      69.5%       69.5%   1.2 PASS
-                            8    156     69.3%      69.0%       67.9%   1.4 PASS
-                            9     62     70.6%      73.3%       65.4%   7.9 FAIL
-                           10     25     71.6%      67.5%       65.6%   6.0 FAIL  (few games)
-                           11      9     76.0%      85.0%       59.6%  25.4 FAIL  (few games)
-                           12      3     50.0%      75.0%       58.3%  25.0 FAIL  (few games)
-
-=== 20 players (5 teams: 4/4/4/4/4), typical spending, 2000 games ===
-Graduation 72.7%   Stuck 6.0%   Sabotages caught 38.8% of 24967
-Later trials (Levels 2-6) won: Level 1 winners 62.1%, Level 1 losers 56.8%
-Type          Win      Graduate   Second path
-  Cooperative 78.5%    69.7%      33.5%
-  Independent 79.4%    68.7%      25.8%
-  Contrarian  82.6%    79.7%      15.1%
-Type gap 4.0 points: FAIL
-By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
-                            1      8     65.3%      97.5%      100.0%  34.7 FAIL  (few games)
-                            2     38     77.4%      84.7%       92.1%  14.7 FAIL  (few games)
-                            3     69     78.5%      82.4%       93.7%  15.2 FAIL
-                            4    201     76.7%      82.3%       90.4%  13.7 FAIL
-                            5    268     80.4%      81.0%       86.7%   6.4 FAIL
-                            6    371     79.0%      79.3%       86.1%   7.0 FAIL
-                            7    371     78.7%      77.4%       82.7%   5.3 FAIL
-                            8    276     78.9%      78.0%       82.3%   4.3 FAIL
-                            9    219     78.2%      75.7%       78.8%   3.1 FAIL
-                           10    110     76.7%      78.3%       76.5%   1.7 PASS
-                           11     46     75.4%      79.8%       73.3%   6.5 FAIL  (few games)
-                           12     15     87.1%      74.1%       72.8%  14.3 FAIL  (few games)
-                           13      7     76.9%      78.3%       62.6%  15.6 FAIL  (few games)
-                           14      1    100.0%       0.0%       78.6% 100.0 FAIL  (few games)
-
-=== 24 players (7 teams: 4/4/4/3/3/3/3), typical spending, 2000 games ===
-Graduation 69.3%   Stuck 6.3%   Sabotages caught 38.5% of 30004
-Later trials (Levels 2-6) won: Level 1 winners 58.9%, Level 1 losers 54.8%
-Type          Win      Graduate   Second path
-  Cooperative 72.9%    64.2%      29.5%
-  Independent 78.4%    67.0%      25.2%
-  Contrarian  80.0%    76.7%      15.5%
-Type gap 7.0 points: FAIL
-By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
-                            1      2     52.4%      84.0%      100.0%  47.6 FAIL  (few games)
-                            2      9     63.3%      75.9%       83.3%  20.0 FAIL  (few games)
-                            3     36     71.3%      83.6%       95.4%  24.1 FAIL  (few games)
-                            4     76     70.2%      79.6%       87.8%  17.6 FAIL
-                            5    142     72.3%      80.5%       88.5%  16.2 FAIL
-                            6    224     72.6%      80.1%       84.4%  11.8 FAIL
-                            7    392     74.0%      78.4%       82.9%   8.9 FAIL
-                            8    341     73.6%      79.7%       80.9%   7.3 FAIL
-                            9    279     73.7%      76.4%       80.6%   6.8 FAIL
-                           10    220     72.6%      77.1%       77.5%   4.8 FAIL
-                           11    142     73.3%      75.1%       74.9%   1.8 PASS
-                           12     75     69.4%      75.6%       75.0%   6.2 FAIL
-                           13     41     71.9%      74.4%       70.2%   4.3 FAIL  (few games)
-                           14     15     80.0%      67.1%       64.8%  15.2 FAIL  (few games)
-                           15      4     85.0%      87.5%       58.3%  29.2 FAIL  (few games)
-                           17      1     80.0%     100.0%       58.8%  41.2 FAIL  (few games)
-                           18      1     80.0%     100.0%       55.6%  44.4 FAIL  (few games)
-
-=== 16 players (4 teams: 4/4/4/4), aware spending, 2000 games ===
-Graduation 53.8%   Stuck 0.8%   Sabotages caught 38.5% of 20438
-Later trials (Levels 2-6) won: Level 1 winners 51.1%, Level 1 losers 48.9%
-Type          Win      Graduate   Second path
-  Cooperative 63.9%    46.9%      31.8%
-  Independent 58.0%    46.1%      24.9%
-  Contrarian  72.6%    68.1%      15.4%
+  Cooperative 77.7%    53.1%      48.6%
+  Independent 63.1%    49.9%      25.5%
+  Contrarian  77.3%    73.1%      15.7%
 Type gap 14.6 points: FAIL
 By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
-                            0      2     47.4%      53.8%         -     6.5 FAIL  (few games)
-                            1     17     57.7%      52.2%       82.4%  30.1 FAIL  (few games)
-                            2     73     58.3%      54.5%       82.9%  28.4 FAIL
-                            3    209     62.0%      56.7%       79.7%  23.1 FAIL
-                            4    352     62.9%      58.2%       79.1%  20.9 FAIL
-                            5    428     64.5%      58.1%       75.9%  17.8 FAIL
-                            6    355     66.1%      57.8%       72.6%  14.8 FAIL
-                            7    280     64.5%      59.8%       69.7%   9.9 FAIL
-                            8    179     66.2%      58.7%       68.6%   9.9 FAIL
-                            9     72     66.8%      59.4%       62.8%   7.4 FAIL
-                           10     21     70.3%      59.7%       61.0%  10.6 FAIL  (few games)
-                           11      9     61.5%      78.9%       60.6%  18.3 FAIL  (few games)
-                           12      3     75.0%      75.0%       52.8%  22.2 FAIL  (few games)
+                            0      3     58.6%      78.9%         -    20.3 FAIL  (few games)
+                            1     31     60.1%      69.4%       96.8%  36.7 FAIL  (few games)
+                            2     75     67.3%      61.2%       84.0%  22.8 FAIL
+                            3    217     69.4%      63.9%       86.9%  23.1 FAIL
+                            4    337     74.1%      63.9%       85.1%  21.2 FAIL
+                            5    405     78.7%      62.2%       81.3%  19.1 FAIL
+                            6    364     82.2%      63.4%       77.4%  18.8 FAIL
+                            7    291     83.5%      61.5%       74.7%  22.0 FAIL
+                            8    176     88.4%      62.5%       70.1%  26.0 FAIL
+                            9     79     88.2%      62.4%       67.4%  25.8 FAIL
+                           10     12    100.0%      73.7%       65.8%  34.2 FAIL  (few games)
+                           11      9     95.2%      70.8%       54.5%  40.7 FAIL  (few games)
+                           12      1    100.0%     100.0%       58.3%  41.7 FAIL  (few games)
+
+=== 20 players (5 teams: 4/4/4/4/4), typical spending, 2000 games ===
+Graduation 71.6%   Stuck 8.7%   Sabotages caught 38.6% of 25094
+Later trials (Levels 2-6) won: Level 1 winners 61.8%, Level 1 losers 57.3%
+Type          Win      Graduate   Second path
+  Cooperative 86.3%    70.5%      47.1%
+  Independent 72.6%    62.9%      25.1%
+  Contrarian  84.2%    81.2%      15.2%
+Type gap 13.7 points: FAIL
+By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
+                            1      8     79.5%      86.5%      100.0%  20.5 FAIL  (few games)
+                            2     28     76.2%      77.0%       96.4%  20.2 FAIL  (few games)
+                            3     82     82.7%      75.6%       94.7%  19.1 FAIL
+                            4    165     83.4%      73.5%       91.1%  17.5 FAIL
+                            5    318     84.1%      72.2%       89.4%  17.2 FAIL
+                            6    346     85.8%      72.9%       86.2%  13.3 FAIL
+                            7    372     87.4%      70.9%       85.9%  16.5 FAIL
+                            8    306     89.1%      72.4%       83.0%  16.7 FAIL
+                            9    196     89.3%      72.3%       79.7%  17.1 FAIL
+                           10    101     91.8%      73.2%       78.4%  18.6 FAIL
+                           11     49     91.5%      67.9%       76.4%  23.6 FAIL  (few games)
+                           12     17     92.6%      73.5%       75.5%  19.1 FAIL  (few games)
+                           13      8     96.3%      75.9%       73.1%  23.2 FAIL  (few games)
+                           14      2     83.3%      66.7%       67.9%  16.7 FAIL  (few games)
+                           15      1     75.0%       0.0%       53.3%  75.0 FAIL  (few games)
+                           16      1    100.0%     100.0%       62.5%  37.5 FAIL  (few games)
+
+=== 24 players (7 teams: 4/4/4/3/3/3/3), typical spending, 2000 games ===
+Graduation 68.0%   Stuck 9.5%   Sabotages caught 38.5% of 30031
+Later trials (Levels 2-6) won: Level 1 winners 59.2%, Level 1 losers 54.5%
+Type          Win      Graduate   Second path
+  Cooperative 82.0%    64.5%      44.9%
+  Independent 70.9%    59.8%      25.3%
+  Contrarian  82.3%    79.6%      15.4%
+Type gap 11.4 points: FAIL
+By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
+                            1      3     76.3%      90.3%      100.0%  23.7 FAIL  (few games)
+                            2      5     75.9%      69.6%      100.0%  30.4 FAIL  (few games)
+                            3     29     72.9%      71.5%       88.5%  17.0 FAIL  (few games)
+                            4     75     74.0%      70.1%       91.0%  20.9 FAIL
+                            5    135     79.7%      71.2%       86.7%  15.5 FAIL
+                            6    240     79.0%      71.6%       88.2%  16.6 FAIL
+                            7    347     81.4%      69.3%       86.3%  17.0 FAIL
+                            8    349     81.8%      70.5%       82.8%  12.2 FAIL
+                            9    328     83.8%      73.6%       81.7%  10.2 FAIL
+                           10    222     85.2%      68.9%       79.2%  16.3 FAIL
+                           11    132     86.3%      71.3%       77.6%  15.0 FAIL
+                           12     83     90.0%      68.6%       76.7%  21.4 FAIL
+                           13     39     91.4%      76.0%       76.1%  15.4 FAIL  (few games)
+                           14      5     84.6%      75.0%       68.6%  16.0 FAIL  (few games)
+                           15      7     93.1%      64.7%       73.3%  28.4 FAIL  (few games)
+                           16      1    100.0%     100.0%       75.0%  25.0 FAIL  (few games)
+
+=== 16 players (4 teams: 4/4/4/4), aware spending, 2000 games ===
+Graduation 62.5%   Stuck 3.9%   Sabotages caught 38.4% of 19994
+Later trials (Levels 2-6) won: Level 1 winners 50.4%, Level 1 losers 49.6%
+Type          Win      Graduate   Second path
+  Cooperative 58.5%    46.8%      13.7%
+  Independent 74.6%    65.2%      24.8%
+  Contrarian  78.6%    75.7%      15.3%
+Type gap 20.1 points: FAIL
+By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
+                            1     35     63.6%      69.3%       94.3%  30.6 FAIL  (few games)
+                            2     87     59.0%      76.8%       80.5%  21.5 FAIL
+                            3    223     59.5%      75.2%       85.7%  26.2 FAIL
+                            4    321     55.9%      76.3%       83.6%  27.8 FAIL
+                            5    450     58.1%      74.7%       80.3%  22.1 FAIL
+                            6    372     59.9%      74.7%       78.4%  18.6 FAIL
+                            7    271     58.4%      71.4%       76.5%  18.1 FAIL
+                            8    141     58.9%      75.8%       74.7%  17.0 FAIL
+                            9     75     56.4%      73.4%       71.1%  17.0 FAIL
+                           10     17     76.2%      61.5%       74.1%  14.7 FAIL  (few games)
+                           11      7     55.0%      66.7%       68.8%  13.8 FAIL  (few games)
+                           13      1     66.7%        -         69.2%   2.6 PASS  (few games)
 
 === 20 players (5 teams: 4/4/4/4/4), aware spending, 2000 games ===
-Graduation 67.4%   Stuck 0.8%   Sabotages caught 38.0% of 25330
-Later trials (Levels 2-6) won: Level 1 winners 61.0%, Level 1 losers 58.4%
+Graduation 74.9%   Stuck 2.4%   Sabotages caught 38.2% of 24913
+Later trials (Levels 2-6) won: Level 1 winners 61.1%, Level 1 losers 58.3%
 Type          Win      Graduate   Second path
-  Cooperative 75.5%    62.4%      33.9%
-  Independent 68.8%    61.1%      23.7%
-  Contrarian  81.5%    78.6%      15.5%
-Type gap 12.7 points: FAIL
+  Cooperative 70.1%    63.3%      9.2%
+  Independent 83.1%    76.7%      24.6%
+  Contrarian  86.8%    84.9%      15.4%
+Type gap 16.6 points: FAIL
 By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
-                            0      2     84.2%      66.7%         -    17.5 FAIL  (few games)
-                            1      9     72.7%      75.9%      100.0%  27.3 FAIL  (few games)
-                            2     40     72.4%      70.2%       88.8%  18.6 FAIL  (few games)
-                            3    110     75.7%      69.6%       91.2%  21.6 FAIL
-                            4    157     75.9%      68.1%       90.3%  22.2 FAIL
-                            5    261     75.2%      67.9%       87.7%  19.9 FAIL
-                            6    360     74.6%      68.8%       84.8%  15.9 FAIL
-                            7    356     75.8%      70.4%       82.5%  12.1 FAIL
-                            8    292     76.0%      68.0%       80.3%  12.3 FAIL
-                            9    204     76.2%      68.2%       76.6%   8.4 FAIL
-                           10    127     76.1%      67.4%       76.5%   9.0 FAIL
-                           11     54     79.4%      69.3%       73.7%  10.1 FAIL
-                           12     21     70.5%      65.6%       69.4%   5.0 FAIL  (few games)
-                           13      6     76.2%      71.4%       70.5%   5.7 FAIL  (few games)
-                           15      1     66.7%       0.0%       60.0%  66.7 FAIL  (few games)
+                            0      1     50.0%      87.5%         -    37.5 FAIL  (few games)
+                            1      8     60.0%      90.9%       87.5%  30.9 FAIL  (few games)
+                            2     26     74.7%      86.0%       92.3%  17.6 FAIL  (few games)
+                            3     90     72.1%      86.1%       94.1%  22.0 FAIL
+                            4    167     73.2%      83.3%       92.7%  19.4 FAIL
+                            5    335     71.9%      83.0%       91.4%  19.5 FAIL
+                            6    382     69.2%      83.8%       89.0%  19.9 FAIL
+                            7    349     69.6%      82.2%       86.4%  16.8 FAIL
+                            8    253     68.8%      83.0%       85.7%  16.9 FAIL
+                            9    191     66.0%      80.9%       84.4%  18.3 FAIL
+                           10    122     70.7%      83.3%       82.4%  12.6 FAIL
+                           11     56     69.2%      79.4%       80.2%  11.0 FAIL
+                           12     14     68.5%      77.6%       73.2%   9.1 FAIL  (few games)
+                           13      5     55.0%      86.7%       76.9%  31.7 FAIL  (few games)
+                           14      1    100.0%       0.0%       92.9% 100.0 FAIL  (few games)
 
 === 24 players (7 teams: 4/4/4/3/3/3/3), aware spending, 2000 games ===
-Graduation 62.9%   Stuck 0.8%   Sabotages caught 38.0% of 30251
-Later trials (Levels 2-6) won: Level 1 winners 57.6%, Level 1 losers 56.6%
+Graduation 71.4%   Stuck 1.9%   Sabotages caught 37.9% of 29681
+Later trials (Levels 2-6) won: Level 1 winners 58.3%, Level 1 losers 55.7%
 Type          Win      Graduate   Second path
-  Cooperative 69.9%    56.9%      30.2%
-  Independent 65.6%    56.8%      24.1%
-  Contrarian  77.5%    74.7%      15.9%
-Type gap 11.8 points: FAIL
+  Cooperative 64.6%    57.9%      8.9%
+  Independent 81.1%    74.1%      24.5%
+  Contrarian  84.3%    82.6%      15.3%
+Type gap 19.8 points: FAIL
 By Contrarian count:  Contras  Games  Coop win  Indep win  Contra win  Gap
-                            1      1     72.7%      66.7%      100.0%  33.3 FAIL  (few games)
-                            2      1    100.0%      33.3%      100.0%  66.7 FAIL  (few games)
-                            3     31     66.4%      67.0%       89.2%  22.9 FAIL  (few games)
-                            4     90     70.2%      64.6%       84.2%  19.6 FAIL
-                            5    161     68.3%      63.6%       85.7%  22.1 FAIL
-                            6    237     71.2%      64.4%       84.3%  19.9 FAIL
-                            7    329     70.3%      67.0%       79.1%  12.1 FAIL
-                            8    318     69.2%      65.2%       78.0%  12.8 FAIL
-                            9    322     69.1%      65.9%       76.1%  10.2 FAIL
-                           10    211     69.6%      65.7%       76.1%  10.4 FAIL
-                           11    157     71.7%      67.5%       74.0%   6.5 FAIL
-                           12     92     69.7%      67.7%       71.5%   3.7 FAIL
-                           13     33     71.9%      68.0%       71.8%   3.9 FAIL  (few games)
-                           14     10     71.2%      60.4%       66.4%  10.7 FAIL  (few games)
-                           15      6     87.5%      59.1%       64.4%  28.4 FAIL  (few games)
-                           16      1     66.7%      60.0%       50.0%  16.7 FAIL  (few games)
+                            2     12     59.0%      89.2%       83.3%  30.3 FAIL  (few games)
+                            3     42     66.6%      78.0%       92.9%  26.3 FAIL  (few games)
+                            4     72     63.8%      81.7%       92.0%  28.2 FAIL
+                            5    175     63.9%      80.7%       89.3%  25.3 FAIL
+                            6    261     65.1%      82.7%       87.4%  22.2 FAIL
+                            7    307     65.5%      80.0%       86.6%  21.1 FAIL
+                            8    364     65.8%      81.1%       85.3%  19.4 FAIL
+                            9    291     63.6%      80.6%       84.0%  20.4 FAIL
+                           10    210     64.1%      80.3%       82.7%  18.5 FAIL
+                           11    157     62.3%      82.9%       81.2%  20.6 FAIL
+                           12     58     63.7%      81.0%       77.4%  17.2 FAIL
+                           13     37     60.2%      78.2%       77.8%  18.0 FAIL  (few games)
+                           14      8     68.6%      86.7%       75.0%  18.1 FAIL  (few games)
+                           15      3     54.5%      93.8%       71.1%  39.2 FAIL  (few games)
+                           16      2     71.4%     100.0%       75.0%  28.6 FAIL  (few games)
+                           17      1     66.7%      50.0%       88.2%  38.2 FAIL  (few games)
 
 === Target check: type gap 1 to 3 points ===
 Spending  Players  Graduation  Gap    Result
-typical   16       60.4%       7.5    FAIL
-typical   20       72.7%       4.0    FAIL
-typical   24       69.3%       7.0    FAIL
-typical   all      68.1%       6.1    FAIL
-aware     16       53.8%       14.6   FAIL
-aware     20       67.4%       12.7   FAIL
-aware     24       62.9%       11.8   FAIL
-aware     all      61.9%       12.9   FAIL
+typical   16       58.8%       14.6   FAIL
+typical   20       71.6%       13.7   FAIL
+typical   24       68.0%       11.4   FAIL
+typical   all      66.7%       12.9   FAIL
+aware     16       62.5%       20.1   FAIL
+aware     20       74.9%       16.6   FAIL
+aware     24       71.4%       19.8   FAIL
+aware     all      70.2%       18.8   FAIL

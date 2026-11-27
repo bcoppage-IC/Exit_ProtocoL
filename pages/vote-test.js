@@ -1,6 +1,6 @@
-/* Test page for Levels 5-6: submissions and vote. Screen code only.
+/* Test page for Level 6: submissions and vote. Screen code only.
    Every rule lives in rules/ (Game, JudgedTrial, Vote). This page draws screens and calls them.
-   Levels 1-4 play instantly with bots (your points are placed the bot way), then you play Levels 5 and 6. */
+   Levels 1-5 play instantly with bots (your points are placed the bot way), then you play Level 6. */
 (function () {
   const JT = EP.Trial.JudgedTrial;
   const $ = s => document.querySelector(s);
@@ -49,8 +49,8 @@
     EP.Bots.statsUpdate(G); placeMine();
     G.finishRound();
   }
-  function playLevelsOneToFour() {
-    for (let n = 1; n <= 4; n++) {
+  function playLevelsOneToFive() {
+    for (let n = 1; n <= 5; n++) {
       G.startNextRound(); G.advance();
       EP.Bots.openFloor(G, RNG); G.advance();
       EP.Bots.trial(G, RNG);
@@ -90,15 +90,15 @@
 
   /* ----- screens ----- */
   const V = {};
-  V.setup = () => `<div><span class="chip r">Test page</span><h2 style="margin-top:8px">Levels 5 and 6: submissions and vote</h2>
-    <p class="hint" style="margin-top:6px">Levels 1 to 4 play instantly with bots. Then you write and vote in Levels 5 and 6. 16 players, 4 teams of 4.</p></div>
+  V.setup = () => `<div><span class="chip r">Test page</span><h2 style="margin-top:8px">Level 6: submissions and vote</h2>
+    <p class="hint" style="margin-top:6px">Levels 1 to 5 play instantly with bots. Then you write and vote in Level 6. 16 players, 4 teams of 4.</p></div>
     <div class="cols"><div class="panel">
       <div class="field"><label for="nm">Your name</label><input type="text" id="nm" value="${esc(S.name)}" maxlength="16"></div>
       <div class="field"><label for="ty">Your type</label><select id="ty">${Object.entries(TYPE_NAMES).map(([k, n]) => `<option value="${k}" ${k === S.type ? "selected" : ""}>${n}</option>`).join("")}</select></div>
       <label class="row" style="gap:8px"><input type="checkbox" id="host" ${S.host ? "checked" : ""}> Host mode (you pick the prompt)</label>
       <span class="hint">Without host mode, the engine picks a prompt at random.</span>
     </div></div>
-    <div class="row"><button class="btn red" id="go">Play Levels 1-4 with bots ▶</button></div>`;
+    <div class="row"><button class="btn red" id="go">Play Levels 1-5 with bots ▶</button></div>`;
 
   V.prompt = () => {
     const list = JT.prompts(G.level);
@@ -148,10 +148,10 @@
       <div class="panel"><table><tr><th>Place</th><th>Team</th><th>Vote points</th><th>Score</th><th>1st places</th><th></th></tr>
       ${S.result.map(r => `<tr><td>${r.place}</td><td>${esc(r.team.name)}${r.team === myTeam() ? " (you)" : ""}</td><td>${r.total.toFixed(1)}</td><td>${r.score.toFixed(3)}</td><td>${r.firsts}</td><td>${r.won ? "Win" : ""}</td></tr>`).join("")}</table>
       <span class="hint">Score = vote points / (active players x players who could rank them). Top half win, rounded up.</span></div>
-      <div class="row"><button class="btn red" id="next">${G.level === 5 ? "Finish Level 5 and start Level 6 ▶" : "Finish Level 6 ▶"}</button></div>`;
+      <div class="row"><button class="btn red" id="next">Finish Level 6 ▶</button></div>`;
   };
 
-  V.done = () => `<div><span class="chip g">Done</span><h2 style="margin-top:8px">Levels 5 and 6 complete</h2></div>
+  V.done = () => `<div><span class="chip g">Done</span><h2 style="margin-top:8px">Level 6 complete</h2></div>
     <div class="panel"><span class="label">Prompts on this game's record</span>${G.prompts.map(p => `<p>Level ${p.level}${p.custom ? " · custom" : " · list #" + (p.index + 1)}: ${esc(p.text)}</p>`).join("")}</div>
     <div class="row"><button class="btn blue" id="again">Play again</button></div>`;
 
@@ -168,7 +168,7 @@
     if (S.screen === "setup") {
       on("#go", () => {
         S.name = $("#nm").value; S.type = $("#ty").value; S.host = $("#host").checked;
-        newGame(); playLevelsOneToFour(); G.start(); startJudgedLevel();   // timers run from Level 5 (the writing timer)
+        newGame(); playLevelsOneToFive(); G.start(); startJudgedLevel();   // timers run from Level 6 (the writing timer)
       });
     }
     if (S.screen === "prompt") {
@@ -212,7 +212,7 @@
     if (S.screen === "result") {
       on("#next", () => {
         finishRoundWithBots();
-        if (G.level === 5) startJudgedLevel(); else { S.screen = "done"; render(); }
+        S.screen = "done"; render();
       });
     }
     if (S.screen === "done") on("#again", () => { G = null; ME = null; S.screen = "setup"; render(); });
