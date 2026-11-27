@@ -37,6 +37,15 @@ function runTicks(g, clock, seconds) {
   for (let s = 0; s < seconds; s += 5) { clock.now += 5000; g.tick(clock.now); }
 }
 
+/* Same as mkGame but with no hooks: bots never act, timers and the twist still run on Game's clock. */
+function mkNoHooks(seed, perTeam = 4, teamCount = 4) {
+  const ps = Array.from({ length: teamCount * perTeam }, (_, i) => Bots.makePlayer(300 + i, "NH" + i, ["coop", "indep", "contra"][i % 3]));
+  const teams = Array.from({ length: teamCount }, (_, i) => new Team({ id: "nhT" + i, name: "NH Team " + i, members: ps.slice(i * perTeam, (i + 1) * perTeam) }));
+  const clock = { now: 1000000 };
+  const g = new Game({ teams, rng: Rng.seeded(seed), clock: () => clock.now });
+  return { g, ps, teams, clock };
+}
+
 const clientOn = (t, team) => team.members.find(p => t.roleOf(p) === "client");
 const buildersOn = (t, team) => team.members.filter(p => t.roleOf(p) === "builder");
 const sectionIds = (t, team) => buildersOn(t, team).map(b => t.sectionOf(b).id).sort();
@@ -190,6 +199,38 @@ console.log("-- 4. The twist fires once at 90 s, survives a long tick gap, and s
   expect("After one 200 s tick the twist still fired exactly once per team",
     g2.teams.every((tm, i) => t2.twistFlag(tm) === true && targetDiffs(before2[i], t2.targetsFor(tm)).length === 1));
   expect("The long tick also closed the trial", g2.g.didRun("runTrial") && !!t2.ranking);
+
+  // No bot hooks: the twist is a rule, so Game fires it on its own clock
+  const nh = mkNoHooks(55);
+  const tnh = openTrial(nh.g);
+  const beforeNh = nh.teams.map(tm => tnh.targetsFor(tm));
+  nh.clock.now += 89000; nh.g.tick(nh.clock.now);
+  expect("No hooks: at 89 s the twist has not fired", nh.teams.every(tm => tnh.twistFlag(tm) === false));
+  nh.clock.now += 2000; nh.g.tick(nh.clock.now);   // 91 s
+  const movesNh = nh.teams.map((tm, i) => targetDiffs(beforeNh[i], tnh.targetsFor(tm)));
+  expect("No hooks: the twist still fires once at 90 s for every team",
+    nh.teams.every(tm => tnh.twistFlag(tm) === true) && movesNh.every(m => m.length === 1), movesNh.map(m => m.length).join(","));
+  expect("No hooks: the move is at least 25 and stays inside 0 to 100",
+    movesNh.every(m => Math.abs(m[0].to - m[0].from) >= BLIND_BUILD.TWIST_MIN_MOVE && m[0].to >= 0 && m[0].to <= 100),
+    movesNh.map(m => m[0].from + ">" + m[0].to).join(","));
+
+  const nh2 = mkNoHooks(56);
+  const tnh2 = openTrial(nh2.g);
+  const beforeNh2 = nh2.teams.map(tm => tnh2.targetsFor(tm));
+  nh2.clock.now += 200000; nh2.g.tick(nh2.clock.now);
+  expect("No hooks: after one 200 s tick the twist fired exactly once per team",
+    nh2.teams.every((tm, i) => tnh2.twistFlag(tm) === true && targetDiffs(beforeNh2[i], tnh2.targetsFor(tm)).length === 1));
+  expect("No hooks: the long tick also closed the trial", nh2.g.didRun("runTrial") && !!tnh2.ranking);
+
+  // With hooks, a game that slept ends exactly like a game ticked through (catch-up order kept)
+  const fa = mkGame(57, []), ta = openTrial(fa.g);
+  runTicks(fa.g, fa.clock, 160);
+  const fb = mkGame(57, []), tb = openTrial(fb.g);
+  fb.clock.now += 200000; fb.g.tick(fb.clock.now);
+  const full = (t, tms) => tms.map(tm => JSON.stringify({ v: t.valuesFor(tm), g: t.targetsFor(tm) })).join("|");
+  const rankOf = t => t.ranking.map(r => r.team.id + ":" + r.place + ":" + r.won + ":" + r.score.toFixed(4)).join("|");
+  expect("Hooks: a slept game matches a ticked game exactly (values and targets)", full(ta, fa.teams) === full(tb, fb.teams));
+  expect("Hooks: a slept game matches a ticked game exactly (ranking)", rankOf(ta) === rankOf(tb));
 }
 
 console.log("-- 5. Scoring curve and live team score");
@@ -282,19 +323,17 @@ console.log("-- 7. Bots play through hooks only, on seeded pacing");
   const scores = teams.slice(1).map(tm => t.teamScore(tm));
   expect("All-bot teams land above 50", scores.every(x => x > 50), scores.map(x => x.toFixed(1)).join(","));
 
-  // No hooks: bots never act, the twist never fires, the timer still closes the trial
-  const ps2 = Array.from({ length: 16 }, (_, i) => Bots.makePlayer(200 + i, "NH" + i, "coop"));
-  const teams2 = [0, 1, 2, 3].map(i => new Team({ id: "nhT" + i, name: "NH " + i, members: ps2.slice(i * 4, i * 4 + 4) }));
-  const clock2 = { now: 0 };
-  const g2 = new Game({ teams: teams2, rng: Rng.seeded(48), clock: () => clock2.now });
-  g2.jumpToLevel(5); if (g2.step === "briefing") g2.advance(); if (g2.step === "openFloor") g2.advance();
-  const t2 = g2.round.trial;
-  clock2.now += 60000; g2.tick(clock2.now);
-  expect("Without hooks, nothing happens (no hints, no moves, no twist)",
-    teams2.every(tm => t2.feedFor(tm).length === 0 && t2.twistFlag(tm) === false &&
+  // No hooks: bots never act, but the twist is a rule and Game fires it on its own clock
+  const nh7 = mkNoHooks(48);
+  const t2 = openTrial(nh7.g);
+  nh7.clock.now += 60000; nh7.g.tick(nh7.clock.now);
+  expect("Without hooks: no hints and no moves at 60 s (bots never act)",
+    nh7.teams.every(tm => t2.feedFor(tm).length === 0 &&
       Object.values(t2.valuesFor(tm)).every(vs => Object.values(vs).every(v => v === 50))));
-  clock2.now += 100000; g2.tick(clock2.now);
-  expect("Without hooks, the timer still closes and ranks the trial", g2.didRun("runTrial") && !!t2.ranking);
+  expect("Without hooks: the twist has not fired yet at 60 s", nh7.teams.every(tm => t2.twistFlag(tm) === false));
+  nh7.clock.now += 100000; nh7.g.tick(nh7.clock.now);
+  expect("Without hooks: the twist fired anyway (rule, not bots)", nh7.teams.every(tm => t2.twistFlag(tm) === true));
+  expect("Without hooks, the timer still closes and ranks the trial", nh7.g.didRun("runTrial") && !!t2.ranking);
 }
 
 console.log("-- 8. Save and load mid-trial");

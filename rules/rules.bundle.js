@@ -2216,9 +2216,10 @@ class BlindBuildTrial extends Trial {
     }
   }
 
-  /* Game clock tick (from Bots.hooks only): at the twist deadline the client changes their mind,
-     once per team even after a long tick gap. One target moves at least TWIST_MIN_MOVE, stays
-     inside 0 to 100. The team only sees a "client changed their mind" flag, never which setting. */
+  /* Game clock tick (from Game's Blind Build clock): at the twist deadline the client changes
+     their mind, once per team even after a long tick gap. One target moves at least
+     TWIST_MIN_MOVE, stays inside 0 to 100. The team only sees a "client changed their mind"
+     flag, never which setting. */
   tick(now) {
     if (!this.#started || this.ranking) return;
     if (this.#twistDeadline == null || now < this.#twistDeadline) return;
@@ -2866,6 +2867,7 @@ class Game {
   secondsLeft(now) { return this._timer.secondsLeft(now); }
   tick(now) {
     const closed = this._timer.tick(now);
+    this._blindBuildClock(this.now());
     if (this.hooks.onTick) this.hooks.onTick(this, this.now());
     this._recheckReady();
     return closed;
@@ -2879,7 +2881,7 @@ class Game {
       case "sop": this.closeSop(); break;
       case "mirror": this.closeMirror(); break;
       case "geekWeek": this.closeGeekWeek(); break;
-      case "blindBuild": this.closeBlindBuild(); break;
+      case "blindBuild": this._blindBuildClock(this.now()); this.closeBlindBuild(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -3147,7 +3149,7 @@ class Game {
             } else if (t instanceof Trial.BlindBuildTrial) {
               if (timerIs("blindBuild")) this.closeTimerAt(this._timer.current.deadline);
               else {
-                if (this.hooks.beforeClose) this.hooks.beforeClose(this, "blindBuild");
+                this._blindBuildClock(this.now());
                 this.closeBlindBuild();
               }
             } else if (t instanceof Trial.JudgedTrial) {
@@ -3395,6 +3397,20 @@ class Game {
     this.mustBe("trial");
     if (!(this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
     return this.round.trial;
+  }
+  /* Level 5 clock: the twist is a rule, so Game fires it on its own clock, with or without bot
+     hooks. Bot actions due before the twist deadline act first (through the onTickTo hook), the
+     twist fires at its deadline, then bot actions due by `now` act against the moved target.
+     With no hooks the bots never act and the twist still fires. */
+  _blindBuildClock(now) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    const twistAt = t.twistPendingAt;
+    if (twistAt != null && twistAt <= now) {
+      if (this.hooks.onTickTo) this.hooks.onTickTo(this, twistAt, false);
+      t.tick(twistAt);
+    }
+    if (this.hooks.onTickTo) this.hooks.onTickTo(this, now, true);
   }
   /* The 150 s timer ran out: rank the teams as the sliders stand. The trial never closes early. */
   closeBlindBuild() {
@@ -3939,7 +3955,6 @@ const Bots = {
       if (name === "openFloor") Bots.openFloor(game, game.rng);
       else if (name === "glitchReport") Bots.accusations(game, game.rng);
       else if (name === "geekWeek") Bots.geekWeek(game, game.now());
-      else if (name === "blindBuild") Bots.blindBuild(game, game.now());
     },
     onStart(game, name) {
       if (name === "geekWeek") Bots.geekWeek(game, game.now());
@@ -3948,11 +3963,18 @@ const Bots = {
       else if (name === "statsUpdate") Bots.statsUpdate(game);
       else if (name === "graduation") Bots.graduation(game);
     },
-    /* Timed-trial bots act through the trial clock: Geek Week solves (Level 4),
-       Blind Build hints and moves (Level 5, also fires the twist). */
+    /* Geek Week bots (Level 4) act through the trial clock. Blind Build (Level 5) runs
+       through Game's own clock via onTickTo, so the twist fires between bot actions
+       even in a game with no hooks. */
     onTick(game, now) {
       Bots.geekWeek(game, now);
-      Bots.blindBuild(game, now);
+    },
+    /* Game's Blind Build clock asks the hooks to run the bots due by `limit` (inclusive:
+       whether an action exactly at the limit counts). Game calls this with the twist
+       deadline (exclusive) before it fires the twist, and with the current time
+       (inclusive) after. */
+    onTickTo(game, limit, inclusive) {
+      Bots.blindBuild(game, limit, inclusive);
     },
     /* Dev jump fast-forward: bots finish the writing and vote phases at once. */
     onFastForward(game, phase) {
@@ -3984,39 +4006,25 @@ const Bots = {
   /* Level 5 Blind Build bots: the bot client hints the team's furthest-from-target slider each
      time the 10 s cooldown ends; a bot builder answers a hint on their own section after a seeded
      2 to 5 s, closing a seeded 40% to 80% of the gap (20% wrong way). All pacing comes from
-     BlindBuildTrial hashes, zero Rng draws. Also fires the 90 s twist (t.tick), so a slept game
-     catches up exactly. */
-  blindBuild(game, now) {
+     BlindBuildTrial hashes, zero Rng draws. Applies every action due by `limit`, oldest first
+     across all players (client hints schedule builder moves, so the interleaving matters).
+     inclusive: actions exactly at the limit count. The twist is Game's job (Game fires it
+     between the before-twist and after-twist calls), so a slept game catches up exactly. */
+  blindBuild(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
     if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
-    /* One pass of bot actions due by limit, oldest first across all players (client hints
-       schedule builder moves, so the interleaving matters). inclusive: actions exactly at
-       the limit count. */
-    const runTo = (limit, inclusive) => {
-      let guard = 0;
-      for (;;) {
-        if (++guard > 500) throw new Error("Blind Build bot loop.");
-        let best = null, bestAt = Infinity;
-        for (const p of game.players) {
-          if (!p.isBot || p.isStuck() || p.idle) continue;
-          const at = t.botDueAt(p);
-          if (at < bestAt) { bestAt = at; best = p; }
-        }
-        if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
-        t.botAct(best, bestAt);
+    let guard = 0;
+    for (;;) {
+      if (++guard > 500) throw new Error("Blind Build bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
       }
-    };
-    /* A game that slept catches up exactly as if it never stopped: everything before the
-       twist deadline plays out first, the twist fires, then the rest moves against the
-       changed target. */
-    const twistAt = t.twistPendingAt;
-    if (twistAt != null && twistAt <= now) {
-      runTo(twistAt, false);
-      t.tick(twistAt);
-    } else {
-      t.tick(now);
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      t.botAct(best, bestAt);
     }
-    runTo(now, true);
   },
 
   /* Bot votes: rank 3 players from other teams at random. */

@@ -178,9 +178,10 @@ class BlindBuildTrial extends Trial {
     }
   }
 
-  /* Game clock tick (from Bots.hooks only): at the twist deadline the client changes their mind,
-     once per team even after a long tick gap. One target moves at least TWIST_MIN_MOVE, stays
-     inside 0 to 100. The team only sees a "client changed their mind" flag, never which setting. */
+  /* Game clock tick (from Game's Blind Build clock): at the twist deadline the client changes
+     their mind, once per team even after a long tick gap. One target moves at least
+     TWIST_MIN_MOVE, stays inside 0 to 100. The team only sees a "client changed their mind"
+     flag, never which setting. */
   tick(now) {
     if (!this.#started || this.ranking) return;
     if (this.#twistDeadline == null || now < this.#twistDeadline) return;

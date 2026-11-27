@@ -146,6 +146,7 @@ class Game {
   secondsLeft(now) { return this._timer.secondsLeft(now); }
   tick(now) {
     const closed = this._timer.tick(now);
+    this._blindBuildClock(this.now());
     if (this.hooks.onTick) this.hooks.onTick(this, this.now());
     this._recheckReady();
     return closed;
@@ -159,7 +160,7 @@ class Game {
       case "sop": this.closeSop(); break;
       case "mirror": this.closeMirror(); break;
       case "geekWeek": this.closeGeekWeek(); break;
-      case "blindBuild": this.closeBlindBuild(); break;
+      case "blindBuild": this._blindBuildClock(this.now()); this.closeBlindBuild(); break;
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -427,7 +428,7 @@ class Game {
             } else if (t instanceof Trial.BlindBuildTrial) {
               if (timerIs("blindBuild")) this.closeTimerAt(this._timer.current.deadline);
               else {
-                if (this.hooks.beforeClose) this.hooks.beforeClose(this, "blindBuild");
+                this._blindBuildClock(this.now());
                 this.closeBlindBuild();
               }
             } else if (t instanceof Trial.JudgedTrial) {
@@ -675,6 +676,20 @@ class Game {
     this.mustBe("trial");
     if (!(this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
     return this.round.trial;
+  }
+  /* Level 5 clock: the twist is a rule, so Game fires it on its own clock, with or without bot
+     hooks. Bot actions due before the twist deadline act first (through the onTickTo hook), the
+     twist fires at its deadline, then bot actions due by `now` act against the moved target.
+     With no hooks the bots never act and the twist still fires. */
+  _blindBuildClock(now) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    const twistAt = t.twistPendingAt;
+    if (twistAt != null && twistAt <= now) {
+      if (this.hooks.onTickTo) this.hooks.onTickTo(this, twistAt, false);
+      t.tick(twistAt);
+    }
+    if (this.hooks.onTickTo) this.hooks.onTickTo(this, now, true);
   }
   /* The 150 s timer ran out: rank the teams as the sliders stand. The trial never closes early. */
   closeBlindBuild() {

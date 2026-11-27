@@ -38,6 +38,13 @@ PASS  The twist fires exactly once (no second move on later ticks)
 PASS  The twist posts nothing to the team feed
 PASS  After one 200 s tick the twist still fired exactly once per team
 PASS  The long tick also closed the trial
+PASS  No hooks: at 89 s the twist has not fired
+PASS  No hooks: the twist still fires once at 90 s for every team  -> 1,1,1,1
+PASS  No hooks: the move is at least 25 and stays inside 0 to 100  -> 99>45,17>81,11>68,21>66
+PASS  No hooks: after one 200 s tick the twist fired exactly once per team
+PASS  No hooks: the long tick also closed the trial
+PASS  Hooks: a slept game matches a ticked game exactly (values and targets)
+PASS  Hooks: a slept game matches a ticked game exactly (ranking)
 -- 5. Scoring curve and live team score
 PASS  Distance 0 scores 100
 PASS  Distance 10 scores 100
@@ -61,7 +68,9 @@ PASS  Bot builders move after a hint
 PASS  Human builder is never auto-played (sliders stay 50)
 PASS  The trial closes on the timer with bots playing
 PASS  All-bot teams land above 50  -> 90.7,95.3,94.4
-PASS  Without hooks, nothing happens (no hints, no moves, no twist)
+PASS  Without hooks: no hints and no moves at 60 s (bots never act)
+PASS  Without hooks: the twist has not fired yet at 60 s
+PASS  Without hooks: the twist fired anyway (rule, not bots)
 PASS  Without hooks, the timer still closes and ranks the trial
 -- 8. Save and load mid-trial
 PASS  Saved at 30 s: reloaded mid-trial state matches
@@ -98,4 +107,4 @@ PASS  Level 6 is unchanged (judged, composure, cost 5)
 PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
 PASS  Level 5 ran to a close on the way (wins recorded)  -> true,false,true,false
 
-88 passed, 0 failed
+97 passed, 0 failed
