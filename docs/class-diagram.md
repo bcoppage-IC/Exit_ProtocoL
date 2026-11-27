@@ -28,7 +28,7 @@ classDiagram
     -ReadyCheck _ready
     +rng  function from Rng.seeded
     +bool host
-    +hooks  onStart, beforeClose, onReadyCheck
+    +hooks  onStart, beforeClose, onTick, onReadyCheck
     +log, prompts, submissions
     +step  current step, read-only
     +over  results ran, read-only
@@ -38,6 +38,7 @@ classDiagram
     +activity(), checkAttendance()
     +sabotage(), gift(), answerGift(), switchTeam()
     +setSopBoard(), closeSop(), startWriting(), submit(), closeWriting(), startVote(), runTrial()
+    +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView(), closeBlindBuild()  Level 5
     +payTrialCosts(), accuse(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
     +board() public view
@@ -209,7 +210,7 @@ classDiagram
   class Bots {
     <<plain object, not a class>>
     +SETTINGS  rates from sim_v2.py
-    +hooks  onStart, beforeClose, onReadyCheck
+    +hooks  onStart, beforeClose, onTick, onReadyCheck
     +soloGame(...), typicalSpend(type), makePlayer(id, name, type)
     +openFloor(), trial(), submit(), accusations(), gifts(), answer(), statsUpdate(), graduation(), vote()
     +allocate(p, n, final)
@@ -288,10 +289,10 @@ classDiagram
   class Trial {
     <<abstract>>
     +rng, ranking  best first
-    +kind  sop, geekWeek, auto, judged
+    +kind  sop, mirror, geekWeek, blindBuild, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
-    +influence(round, teams)$ Levels 1 to 4
+    +influence(round, teams)$ Levels 1 to 5
     +winners(nTeams)$, forRound(round, rng)$
     +toJSON(), fromJSON(data)$
   }
@@ -305,7 +306,7 @@ classDiagram
     +rank(round, teams) board score plus influence
   }
   class AutoTrial {
-    Levels 2 to 4
+    Level 2
     +rank(round, teams) random 0 to 7 plus influence
   }
   class GeekWeekTrial {
@@ -325,8 +326,38 @@ classDiagram
     +PUZZLES  15 SQL fill-in puzzles with task lines, gw01 to gw15
     +CLAUSE_ORDER, fillSql(puzzle, fill)
   }
+  class MirrorTrial {
+    Level 3
+    +scores  per team, 0 to 7
+    +int MAX_SCORE = 7$
+    +score(attention)$, setMirrorScore(team, attention)
+    +closeMirror(round, teams)
+    +rank(round, teams) attention score plus influence
+  }
+  class BlindBuildTrial {
+    Level 5
+    -int #seed
+    -Map #state  per team: clientId, sections, feed, twist flag
+    -Map #moves  bot builder schedules
+    +int TRIAL_SECONDS = 150$, MAX_SCORE = 100$
+    +start(teams, now) picks client, deals sections, sets targets
+    +setSlider(player, setting, value)  builders, own section only
+    +sendHint(player, sectionId, setting, now)  client, distance word, 10 s cooldown
+    +tick(now)  fires the 90 s twist, once per team
+    +teamScore(team)  average slider score
+    +roleOf(player), sectionOf(player), valuesFor(team), targetsFor(team)
+    +feedFor(team), twistFlag(team), cooldownLeft(team, now)
+    +botDueAt(player), botAct(player, at)
+    +rank(round, teams) slider score plus influence
+    +toJSON(), fromJSON(data, opts)$
+  }
+  class BlindBuildData {
+    <<data, blindBuildData.js>>
+    +BLIND_BUILD  all constants: seconds, twist, sliders, hint words,
+    cooldown, scoring, sections, settings, bot pacing
+  }
   class JudgedTrial {
-    Levels 5 and 6
+    Level 6
     +level, prompt, writing, submissions
     +Vote vote
     +int WRITING_SECONDS = 180$
@@ -352,8 +383,11 @@ classDiagram
   Trial <|-- SopTrial
   Trial <|-- AutoTrial
   Trial <|-- GeekWeekTrial
+  Trial <|-- MirrorTrial
+  Trial <|-- BlindBuildTrial
   Trial <|-- JudgedTrial
   GeekWeekTrial ..> Level4Data : reads puzzle data
+  BlindBuildTrial ..> BlindBuildData : reads constants
   JudgedTrial "1" *-- "0..1" Vote : vote
   Vote "1" o-- "*" Team : ranks teams, sets won
   Vote "1" --> "*" Player : ballots, up to 3 ranked each
@@ -364,7 +398,7 @@ classDiagram
   Game ..> Round : delegates round actions
   Bots ..> Sabotage : cost
   Bots ..> Gift : cost, pending
-  Bots ..> Trial : GeekWeekTrial, JudgedTrial, BOT_ANSWER
+  Bots ..> Trial : GeekWeekTrial, BlindBuildTrial, JudgedTrial, BOT_ANSWER
 
   Round ..> Sabotage : apply
   Round ..> Accusation : apply
@@ -379,5 +413,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code at commit `6be32c6` (branch ben-ooad).
+Made from the rules code at commit `859854d` (branch levels-4-6).
 Update this diagram whenever a class in `rules/` changes.

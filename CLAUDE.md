@@ -56,7 +56,7 @@ You are my build partner for Exit_ProtocoL, a team game. We are updating my loca
 - **Teams:** the engine shuffles players into even teams of 3 to 5 when the game starts.
 - **Bots fill empty seats:** bots always fill empty seats up to 16 players.
 - **Hidden bots:** no bot tag, believable names, and random looks.
-- **Bot Level 5 and 6 answers:** pre-written answers, 15 per prompt, written after the final prompts are set.
+- **Bot Level 6 answers:** pre-written answers, 15 per prompt, written after the final prompts are set.
 - **Dropped connections:** follow the idle rule (60 seconds plus the 15-second popup).
 
 ## Code structure (decided): OOAD rule classes and screen split
@@ -81,7 +81,7 @@ Refactor result:
 | Accusation | One per player per round, correct or wrong, point effects. |
 | Gift | Cost by type, Independent refusal and refund, overflow refund, Lifeline credit. |
 | Vote | Ranked top 3, team totals, top half wins (rounded up), tie rule. |
-| Trial | Base class. Takes the round and the teams, returns a ranked list (best first). Top half win, rounded up: 4 teams 2 win, 5 teams 3, 7 teams 4. Subclasses: `SopTrial` (Level 1, owns `setSopBoard` and `closeSop`), `MirrorTrial` (Level 3), `GeekWeekTrial` (Level 4, owns the SQL puzzle queues), `AutoTrial` (Level 2, random order for now), `JudgedTrial` (Levels 5 and 6, owns prompts, writing, and `Vote`). Ties: Geek Week = fewer team mistakes, then random; judged = more first places, then random; others = random. |
+| Trial | Base class. Takes the round and the teams, returns a ranked list (best first). Top half win, rounded up: 4 teams 2 win, 5 teams 3, 7 teams 4. Subclasses: `SopTrial` (Level 1, owns `setSopBoard` and `closeSop`), `MirrorTrial` (Level 3), `GeekWeekTrial` (Level 4, owns the SQL puzzle queues), `AutoTrial` (Level 2, random order for now), `BlindBuildTrial` (Level 5, owns the client/builder slider state), `JudgedTrial` (Level 6, owns prompts, writing, and `Vote`). Ties: Geek Week = fewer team mistakes, then random; judged = more first places, then random; others = random. |
 | Economy | Trial cost payments, Stats Update earnings, draft/lock/auto-place points, Cash Out. |
 | Timer | Step timer deadlines, injected clock, `tick()`, `close()`, and save/restore state. |
 | Attendance | Idle and popup timers, pause/resume, and missed check-in detection. |
@@ -104,7 +104,7 @@ Every import and export in `rules/*.js` must stay on one line, because `tools/bu
 ### Test commands
 
 - `npm run build`: rebuild `rules/rules.bundle.js` from `rules/*.js`.
-- `npm test`: run the baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_teams`, `check_balance`, `check_cheese`, `check_save`).
+- `npm test`: run the baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_teams`, `check_balance`, `check_cheese`, `check_save`, `check_geek_week`, `check_blind_build`).
 - `npm run baseline`: save a new fixed-seed baseline snapshot.
 - `npm run test:screens`: run `Tests/check_screens.js` in jsdom.
 
@@ -138,7 +138,7 @@ These are rules v2 from my OOAD Class Reference v2, plus changes decided after b
 | 2 Sprint 1 | Prioritize against a timer | Collaboration | 3 | AutoTrial (random for now) |
 | 3 The Mirror | Q&A gauntlet | Focus | 3 | AutoTrial (random for now; later set answers) |
 | 4 Geek Week | Testing challenge | Initiative | 4 | GeekWeekTrial: SQL puzzles solved (0-15) |
-| 5 Sprint 2 | Fix the broken team | Composure | 4 | JudgedTrial: player vote |
+| 5 Sprint 2 | Blind Build | Collaboration | 4 | BlindBuildTrial: average slider closeness (0-100) |
 | 6 Sprint 3 | Final build and dream speech | Composure (was Grit, changed after balance testing) | 5 (was 6, changed after balance testing) | JudgedTrial: player vote |
 | 7 Graduation | Crack the simulation | All five | none | Graduation check |
 
@@ -151,6 +151,8 @@ SOP score (Level 1, decided in Part 3): 1 point per step in the right place (0 t
 SOP sharing (Level 1): the team SOP is shared. Any active teammate can edit it. The board state when the 60-second timer ends is scored. No input from anyone: it scores as it stands (placing nothing scores 0 steps and no endless-step point).
 
 Geek Week (Level 4): a timed 180-second SQL fill-in-the-keyword puzzle (`Level4Parts.js`, data in `level4Data.js`). Each player gets their own seeded puzzle queue (pure hash of the saved seed, no extra Rng draws). Tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. Skip moves on with no solve and no mistake. Player score is puzzles solved (0 to 15); team score is the average across the team, plus light stat influence. Ties break to fewer team mistakes, then random. Bots solve on a seeded pace through Game hooks only. The trial runs the full 180 seconds and never closes early.
+
+Blind Build (Level 5): a timed 150-second team trial (`Level5Parts.js`, constants in `blindBuildData.js`). One teammate is the client and sees the target page settings; every other teammate is a builder who owns one page section (header and hero, plus form and footer as team size allows) and never sees the targets. Each section has color, font and size sliders (0 to 100, start 50; targets land at least 25 from 50, seeded). Builders move only their own section's sliders. The client sends distance words (correct within 10, close within 25, off within 45, way off beyond), never the direction or the target, one hint every 10 seconds. With 60 seconds left the client changes their mind: one setting's target moves at least 25 away, once per team. Score is how close every slider lands (full within 10, zero at 60), averaged across the team as a percent out of 100, plus light stat influence. Ties break random. Bots hint and move on seeded schedules through Game hooks only. The trial runs the full 150 seconds and never closes early.
 
 ### Round step order (levels 1 to 6)
 Each level opens with a **Briefing** (no player actions). After Stats Update the game is in **Intermission** until the next level starts; a new game also starts in Intermission. Level 7: Briefing, then Graduation.
@@ -289,7 +291,7 @@ Next up: nothing queued. Parts 1 to 13 are done.
    - Initiative (Vote): each voter's ranking points (3/2/1) are multiplied by 1 + Initiative / 10. The ability line says "applies in Levels 5 and 6".
    - Grit (end of round, after the normal refill): Grit x 5% chance of +1 heart, capped at the max.
    - Composure (Sabotage.drain): Composure x 10% chance the drain is 1 instead of 2. Replaces the old "Composure 6 or more" rule.
-   - Light influence (Trial base class, Levels 1 to 4 only): team score += 0.5 x (team's average in the tested attribute, active players only, minus the average of all teams). Judged levels unchanged. Base score for Levels 2 to 4: a random whole number 0 to 7 (same range as SOP), plus the influence.
+   - Light influence (Trial base class, Levels 1 to 5 only): team score += 0.5 x (team's average in the tested attribute, active players only, minus the average of all teams). Judged levels unchanged. Base score for Levels 2 to 4: a random whole number 0 to 7 (same range as SOP), plus the influence.
    - The tested attribute for a level stays hidden on screen until that level's briefing.
    - Show each ability's chance on the player's own screen (for example "Focus 6: 60% safe accusation"). Never show other players' chances.
 4c. Done. Tests/check_balance.js. For each setting run 2,000 seeded bot games.
@@ -344,7 +346,7 @@ Next up: nothing queued. Parts 1 to 13 are done.
    Idle details (decided):
    - Any miss sets idle, including a miss over the per-round cap. The cap limits glitches only.
    - Any input clears idle, on any screen (paused screens too).
-   - Active players = not Stuck and not idle (Team.active()). Used by the vote math, the light influence and the early close of Level 5-6 writing.
+   - Active players = not Stuck and not idle (Team.active()). Used by the vote math, the light influence and the early close of Level 6 writing.
    - Idle players cannot give, accept or decline gifts, accuse, sabotage or vote. Their Glitch Report counts as Skip.
    - Gifts to an idle player can be sent. They expire at the end of the step (Open Floor or the gift window) and the giver is refunded. A player who comes back before then can still answer.
    - Idle players' points are placed when the timer ends (Stats Update 30 seconds, Graduation 60 seconds), the same way as anyone's unplaced points.
@@ -362,30 +364,18 @@ Next up: nothing queued. Parts 1 to 13 are done.
    Done (Option A, decided): browsers block ES modules on file://, so double-click needs a build step. rules/*.js are ES modules (import / export). rules/index.js lists them all; Node tests and Base44 import from it. rules/package.json marks the folder as modules. tools/build-rules.js ("npm run build") joins them into rules/rules.bundle.js, one plain script that sets the global EP; index.html and pages/vote-test.html load only that file. Never edit the bundle by hand.
 13. Save and load. Game.toJSON() returns the whole state as plain data (players, teams, hearts, glitches, round, step, gifts, sabotages, accusations, votes, attendance, idle flags, rng state), with players and teams referenced by id. Game.fromJSON(data) rebuilds an identical game. Tests/check_save.js plays random bot games, saves and reloads after every step, and confirms final results match games that never reload. Reason: Base44 Actors sleep after about 10 seconds of quiet and lose anything not saved.
    Done. Decisions: steps with no timer in the rules (Briefing, the Level 2 and 3 stand-in Trials, the Level 5-6 vote, Intermission after Level 1) stay untimed; the SOP board and unlocked point picks moved into Game; bots act through Game hooks (Bots.hooks: onStart, beforeClose); a timer that ends starts the next one from its own deadline.
-   How: rules/Rng.js is the seeded, saveable rng. Game owns the step timers as deadlines (start, tick, closeTimer, secondsLeft) on an injected clock. Timed: first Intermission 90 s, Open Floor 90 s, SOP 60 s, Geek Week 180 s, writing 180 s, Glitch Report 30 s, gift window 30 s, Stats Update 30 s, Graduation 60 s. Game.fromJSON closes any passed timer at once. Screens read countdowns from Game.
+   How: rules/Rng.js is the seeded, saveable rng. Game owns the step timers as deadlines (start, tick, closeTimer, secondsLeft) on an injected clock. Timed: first Intermission 90 s, Open Floor 90 s, SOP 60 s, Geek Week 180 s, Blind Build 150 s, writing 180 s, Glitch Report 30 s, gift window 30 s, Stats Update 30 s, Graduation 60 s. Game.fromJSON closes any passed timer at once. Screens read countdowns from Game.
    Screen change to notice: the Stats Update timer now starts when the gift window closes (when Game enters Stats Update), not when you open the Stats Update screen.
 
-## Levels 5-6 submissions and vote
+## Level 6 submissions and vote
 - Each active player writes one named submission to a prompt, max 300 characters.
 - Writing timer: 3 minutes. Closes early when every active player has submitted.
 - Typing counts as activity for the Attendance check. Attendance runs on the submission screen and the Vote screen.
 - No submission: player cannot be ranked, but can still vote.
 - Vote rules stay as they are: rank top 3 players from other teams, Stuck players cannot vote or be ranked, if fewer than 3 can be ranked, rank as many as exist, points divided by active players and by possible voters, Initiative weight applies first.
 - Voters see each submission with the writer's name and team.
-- Prompts: fixed list of 10 per level in the rules code (placeholders below, team may change). Host picks one or types a custom prompt (max 200 characters, not empty; custom prompt saved on that game's record, not added to the list). No host: engine picks one at random.
+- Prompts: fixed list of 10 in the rules code (placeholders below, team may change). Host picks one or types a custom prompt (max 200 characters, not empty; custom prompt saved on that game's record, not added to the list). No host: engine picks one at random.
 - Bots submit the text "Bot answer" so tests still run the vote.
-
-Level 5 prompts (Sprint 2, fixing problems):
-1. Halfway through the sprint, you find a bug that breaks the main feature. Fix it now or finish the planned work first? Why?
-2. A teammate keeps missing standups and their tasks are falling behind. What do you do first?
-3. The client changed a requirement after you built it. How do you respond?
-4. Two teammates disagree on a fix and work has stopped. How do you get it moving?
-5. Your code passed testing, but a teammate says it is hard to read. Rewrite it or move on? Why?
-6. A task will take twice as long as planned. What do you tell the client?
-7. You find a mistake in work a teammate already marked done. How do you raise it?
-8. The backlog has more fixes than time. How do you decide what to drop?
-9. A fix you made broke something else. What is your next step?
-10. Your team hits the same problem every sprint. What one change would you make?
 
 Level 6 prompts (Sprint 3, finishing and delivering):
 1. The deadline is tomorrow and one feature is not done. Cut it or ask for more time? Why?
@@ -403,7 +393,7 @@ Level 6 prompts (Sprint 3, finishing and delivering):
 - Open to all players at any time, including during voting.
 - Shows per player: name, team, status (Active, At risk, Glitching, Stuck, Idle). At risk uses the same rule as elsewhere in the game. If more than one status applies, show the first in this order: Stuck, Glitching, Idle, At risk, Active.
 - Shows per team: trial wins so far.
-- Shows past Level 5 and 6 submissions with name and level.
+- Shows past Level 6 submissions with name and level.
 - Never shows: type, attributes, attribute total, hearts, gifts given or received, Skim, Cash Out, or anything else that could reveal a type.
 - Read-only. Uses data the game already stores, plus submissions.
 
