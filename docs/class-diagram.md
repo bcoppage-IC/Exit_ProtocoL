@@ -38,7 +38,7 @@ classDiagram
     +activity(), checkAttendance()
     +sabotage(), gift(), answerGift(), switchTeam()
     +setSopBoard(), closeSop(), startWriting(), submit(), closeWriting(), startVote(), runTrial()
-    +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView(), closeBlindBuild()  Level 5
+    +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
     +payTrialCosts(), accuse(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
     +board() public view
@@ -413,5 +413,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code at commit `a315741` (branch levels-4-6).
+Made from the rules code at commit `e999cef` (branch levels-4-6).
 Update this diagram whenever a class in `rules/` changes.
