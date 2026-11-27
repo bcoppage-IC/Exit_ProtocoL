@@ -96,11 +96,11 @@ console.log("-- 1. Roles, sections, seeded client pick, and target gaps");
       }
     }
   }
-  expect("Every target is a whole number from 0 to 200", rangeOk);
-  expect("Every target starts at least MIN_TARGET_GAP (30) from the start value", gapsOk);
-  expect("Every slider starts at 100", startOk);
+  expect("Every target is a whole number from 0 to 250", rangeOk);
+  expect("Every target starts at least MIN_TARGET_GAP (35) from the start value", gapsOk);
+  expect("Every slider starts at 125", startOk);
 
-  // Even draw across both allowed ranges (0 to 70 and 130 to 200 with the default constants)
+  // Even draw across both allowed ranges (0 to 90 and 160 to 250 with the default constants)
   const lowEnd = BLIND_BUILD.SLIDER_START - BLIND_BUILD.MIN_TARGET_GAP;
   const highStart = BLIND_BUILD.SLIDER_START + BLIND_BUILD.MIN_TARGET_GAP;
   let lowSeen = 0, highSeen = 0, maxLow = -1, minHigh = BLIND_BUILD.SLIDER_MAX + 1, inRange = true;
@@ -120,10 +120,10 @@ console.log("-- 1. Roles, sections, seeded client pick, and target gaps");
   }
   expect("Targets always land inside the two allowed ranges", inRange);
   expect("Both ranges appear across many seeds", lowSeen > 0 && highSeen > 0, lowSeen + " low, " + highSeen + " high");
-  expect("Targets reach the inner edges (70 and 130) across many seeds",
+  expect("Targets reach the inner edges (90 and 160) across many seeds",
     maxLow === lowEnd && minHigh === highStart, "max low " + maxLow + ", min high " + minHigh);
 
-  // The pick reads the constants: a different gap value is respected (0 to 60 and 140 to 200)
+  // The pick reads the constants: a different gap value is respected (0 to 85 and 165 to 250)
   const savedGap = BLIND_BUILD.MIN_TARGET_GAP;
   try {
     BLIND_BUILD.MIN_TARGET_GAP = 40;
@@ -168,7 +168,7 @@ console.log("-- 2. Builders move only their own section; values clamp");
   expect("Builder sets a slider on their own section", r1.ok && r1.value === 75 && t.valuesFor(team)[sec].color === 75);
   expect("Other sections are untouched", t.valuesFor(team)[otherSec].color === BLIND_BUILD.SLIDER_START);
   const r2 = g.blindBuildSetSlider(b, "font", 500);
-  expect("Values clamp to 200", r2.ok && r2.value === BLIND_BUILD.SLIDER_MAX && t.valuesFor(team)[sec].font === BLIND_BUILD.SLIDER_MAX);
+  expect("Values clamp to 250", r2.ok && r2.value === BLIND_BUILD.SLIDER_MAX && t.valuesFor(team)[sec].font === BLIND_BUILD.SLIDER_MAX);
   const r3 = g.blindBuildSetSlider(b, "size", -20);
   expect("Values clamp to 0", r3.ok && r3.value === 0 && t.valuesFor(team)[sec].size === 0);
   const r4 = g.blindBuildSetSlider(b, "nope", 10);
@@ -183,7 +183,7 @@ console.log("-- 2. Builders move only their own section; values clamp");
   expect("Unknown hint setting is rejected", !r8.ok && /No such setting/.test(r8.reason), r8.reason);
 }
 
-console.log("-- 3. Hint words across the distance tiers, feed, and the 4 s cooldown");
+console.log("-- 3. Hint words across the distance tiers, feed, and the 2 s cooldown");
 {
   const { g, teams, clock } = mkGame(42, [0, 1, 2, 3]);
   const t = openTrial(g);
@@ -216,13 +216,51 @@ console.log("-- 3. Hint words across the distance tiers, feed, and the 4 s coold
   const r1 = g.blindBuildSendHint(c, sec, "color");
   expect("Hint lands when the cooldown has passed", r1.ok, r1.reason || r1.word);
   const r2 = g.blindBuildSendHint(c, sec, "color");
-  expect("A second hint inside 4 s is rejected", !r2.ok && /cooldown/.test(r2.reason), r2.reason);
-  clock.now += 3000; g.tick(clock.now);
+  expect("A second hint inside 2 s is rejected", !r2.ok && /cooldown/.test(r2.reason), r2.reason);
+  clock.now += 1000; g.tick(clock.now);
   const r3 = g.blindBuildSendHint(c, sec, "color");
-  expect("Still rejected at 3 s", !r3.ok && /cooldown/.test(r3.reason), r3.reason);
+  expect("Still rejected at 1 s", !r3.ok && /cooldown/.test(r3.reason), r3.reason);
   clock.now += 1000; g.tick(clock.now);
   const r4 = g.blindBuildSendHint(c, sec, "color");
-  expect("Allowed again at exactly 4 s", r4.ok, r4.reason || r4.word);
+  expect("Allowed again at exactly 2 s", r4.ok, r4.reason || r4.word);
+}
+
+console.log("-- 3b. The optional trend tracks the distance since that slider's last hint");
+{
+  const { g, teams, clock } = mkGame(46, [0, 1, 2, 3]);
+  const t = openTrial(g);
+  const team = teams[0];
+  const c = clientOn(t, team), b = buildersOn(t, team)[0];
+  const sec = t.sectionOf(b).id;
+  const target = t.targetsFor(team)[sec].color;
+  const cd = () => { clock.now += BLIND_BUILD.COOLDOWN_SECONDS * 1000; g.tick(clock.now); };
+  const toDistance = d => g.blindBuildSetSlider(b, "color", target - d >= BLIND_BUILD.SLIDER_MIN ? target - d : target + d);
+
+  toDistance(60);
+  const tr1 = g.blindBuildSendHint(c, sec, "color", true);
+  expect("First hint on a slider has no trend to compare with", tr1.ok && tr1.trend === null, JSON.stringify(tr1));
+  cd();
+  toDistance(40);
+  const tr2 = g.blindBuildSendHint(c, sec, "color", true);
+  expect("Trend says closer after a move toward the target", tr2.ok && tr2.trend === "closer", JSON.stringify(tr2));
+  expect("The trend never changes the distance word", tr2.word === BlindBuildTrial.wordFor(40), tr2.word);
+  cd();
+  toDistance(70);
+  const tr3 = g.blindBuildSendHint(c, sec, "color", true);
+  expect("Trend says further after a move away from the target", tr3.ok && tr3.trend === "further", JSON.stringify(tr3));
+  cd();
+  const tr4 = g.blindBuildSendHint(c, sec, "color", true);
+  expect("Trend says steady when nothing moved", tr4.ok && tr4.trend === "steady", JSON.stringify(tr4));
+  cd();
+  const tr5 = g.blindBuildSendHint(c, sec, "color");
+  expect("No flag, no trend, even after earlier trend hints", tr5.ok && tr5.trend === null, JSON.stringify(tr5));
+  const feed = t.feedFor(team);
+  expect("The feed carries the trend with each hint",
+    feed.length === 5 && feed[1].trend === "closer" && feed[2].trend === "further" && feed[3].trend === "steady" && feed[4].trend === null,
+    JSON.stringify(feed.map(f => f.trend)));
+  cd();
+  const tr6 = g.blindBuildSendHint(c, sec, "font", true);
+  expect("The trend is tracked per slider (a new setting starts fresh)", tr6.ok && tr6.trend === null, JSON.stringify(tr6));
 }
 
 console.log("-- 4. The twist fires once at 90 s, survives a long tick gap, and stays private");
@@ -239,7 +277,7 @@ console.log("-- 4. The twist fires once at 90 s, survives a long tick gap, and s
   expect("At 90 s the twist fires for every team", teams.every(tm => t.twistFlag(tm) === true));
   const moves = teams.map((tm, i) => targetDiffs(before[i], t.targetsFor(tm)));
   expect("The twist moves exactly one target per team", moves.every(m => m.length === 1), moves.map(m => m.length).join(","));
-  expect("The move is at least 50 and stays inside 0 to 200",
+  expect("The move is at least 60 and stays inside 0 to 250",
     moves.every(m => m.length === 1 && Math.abs(m[0].to - m[0].from) >= BLIND_BUILD.TWIST_MIN_MOVE && m[0].to >= BLIND_BUILD.SLIDER_MIN && m[0].to <= BLIND_BUILD.SLIDER_MAX),
     moves.map(m => m.length ? m[0].from + ">" + m[0].to : "-").join(","));
 
@@ -268,7 +306,7 @@ console.log("-- 4. The twist fires once at 90 s, survives a long tick gap, and s
   const movesNh = nh.teams.map((tm, i) => targetDiffs(beforeNh[i], tnh.targetsFor(tm)));
   expect("No hooks: the twist still fires once at 90 s for every team",
     nh.teams.every(tm => tnh.twistFlag(tm) === true) && movesNh.every(m => m.length === 1), movesNh.map(m => m.length).join(","));
-  expect("No hooks: the move is at least 50 and stays inside 0 to 200",
+  expect("No hooks: the move is at least 60 and stays inside 0 to 250",
     movesNh.every(m => Math.abs(m[0].to - m[0].from) >= BLIND_BUILD.TWIST_MIN_MOVE && m[0].to >= BLIND_BUILD.SLIDER_MIN && m[0].to <= BLIND_BUILD.SLIDER_MAX),
     movesNh.map(m => m[0].from + ">" + m[0].to).join(","));
 
@@ -295,16 +333,16 @@ console.log("-- 5. Scoring curve and live team score");
 {
   const s = BlindBuildTrial.scoreSlider;
   expect("Distance 0 scores 100", s(50, 50) === 100);
-  expect("Distance 20 scores 100", s(30, 50) === 100);
-  expect("Distance 21 scores 99", s(29, 50) === 99, s(29, 50));
-  expect("Distance 70 scores 50", s(120, 50) === 50, s(120, 50));
-  expect("Distance 120 scores 0", s(170, 50) === 0);
+  expect("Distance 25 scores 100", s(25, 50) === 100);
+  expect("Distance 26 scores 99", s(24, 50) === 99, s(24, 50));
+  expect("Distance 87 scores 50", s(137, 50) === 50, s(137, 50));
+  expect("Distance 150 scores 0", s(200, 50) === 0);
   expect("Distance 200 scores 0", s(250, 50) === 0);
-  expect("wordFor boundaries", BlindBuildTrial.wordFor(20) === "correct" && BlindBuildTrial.wordFor(21) === "very close" &&
-    BlindBuildTrial.wordFor(40) === "very close" && BlindBuildTrial.wordFor(41) === "close" &&
-    BlindBuildTrial.wordFor(65) === "close" && BlindBuildTrial.wordFor(66) === "off" &&
-    BlindBuildTrial.wordFor(95) === "off" && BlindBuildTrial.wordFor(96) === "far" &&
-    BlindBuildTrial.wordFor(135) === "far" && BlindBuildTrial.wordFor(136) === "way off");
+  expect("wordFor boundaries", BlindBuildTrial.wordFor(25) === "correct" && BlindBuildTrial.wordFor(26) === "very close" &&
+    BlindBuildTrial.wordFor(50) === "very close" && BlindBuildTrial.wordFor(51) === "close" &&
+    BlindBuildTrial.wordFor(81) === "close" && BlindBuildTrial.wordFor(82) === "off" &&
+    BlindBuildTrial.wordFor(119) === "off" && BlindBuildTrial.wordFor(120) === "far" &&
+    BlindBuildTrial.wordFor(169) === "far" && BlindBuildTrial.wordFor(170) === "way off");
 
   const { g, teams } = mkGame(45, [0, 1, 2, 3]);
   const t = openTrial(g);

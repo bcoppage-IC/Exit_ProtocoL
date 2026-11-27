@@ -3,21 +3,22 @@
 
    The trial: one teammate is the client and sees the target page settings; every other teammate
    is a builder and owns one page section (header, hero, form, footer). Each section has a color,
-   font, and size slider (0 to 200, starting at 100). The client sends distance-word hints; the
-   builders never see the targets. At 90 s the client changes their mind: one target jumps. */
+   font, and size slider (0 to 250, starting at 125). The client sends distance-word hints, with an
+   optional closer/further trend; the builders never see the targets. At 90 s the client changes
+   their mind: one target jumps. */
 
 const BLIND_BUILD = {
   TRIAL_SECONDS: 150,          // the trial runs the full time and never closes early
   TWIST_AFTER_SECONDS: 90,     // the client changes their mind 90 s in (60 s left)
-  TWIST_MIN_MOVE: 50,          // the twist moves one target at least this far
+  TWIST_MIN_MOVE: 60,          // the twist moves one target at least this far
   SLIDER_MIN: 0,
-  SLIDER_MAX: 200,
-  SLIDER_START: 100,
-  MIN_TARGET_GAP: 30,          // every target starts at least this far from the start value
-  HINT_WORDS: [[20, "correct"], [40, "very close"], [65, "close"], [95, "off"], [135, "far"], [Infinity, "way off"]],   // distance limit -> word
-  COOLDOWN_SECONDS: 4,         // the client sends at most one hint per this many seconds
-  SCORE_FULL_WITHIN: 20,       // distance up to this scores 100
-  SCORE_ZERO_AT: 120,          // distance from here up scores 0 (even drop between)
+  SLIDER_MAX: 250,
+  SLIDER_START: 125,
+  MIN_TARGET_GAP: 35,          // every target starts at least this far from the start value
+  HINT_WORDS: [[25, "correct"], [50, "very close"], [81, "close"], [119, "off"], [169, "far"], [Infinity, "way off"]],   // distance limit -> word
+  COOLDOWN_SECONDS: 2,         // the client sends at most one hint per this many seconds
+  SCORE_FULL_WITHIN: 25,       // distance up to this scores 100
+  SCORE_ZERO_AT: 150,          // distance from here up scores 0 (even drop between)
   SECTIONS: ["header", "hero", "form", "footer"],
   SETTINGS: ["color", "font", "size"],
   BOT_DELAY_MIN_MS: 2000,      // a bot builder answers a hint after a seeded 2 to 5 s

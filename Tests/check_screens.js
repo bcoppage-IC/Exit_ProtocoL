@@ -331,11 +331,13 @@ async function bbAsClient() {
   check("client screen: hint bank shows, no sliders", !!$("#bbSend") && $$("[data-bb-sec]").length >= 2 && $$("[data-bb-set]").length === 3 && $$("[data-bb-slider]").length === 0);
   $$("[data-bb-sec]")[0].click(); await sleep(30);
   $$("[data-bb-set]")[1].click(); await sleep(30);
+  $("[data-bb-trend]").click(); await sleep(30);
+  check("client screen: trend toggle switches on", $("[data-bb-trend]").getAttribute("aria-pressed") === "true", $("[data-bb-trend]").getAttribute("aria-pressed") || "none");
   const before = w.eval("G.blindBuildView(ME).feed.length");
   $("#bbSend").click(); await sleep(80);
   const after = w.eval("G.blindBuildView(ME)");
   check("a sent hint reaches Game and lands in the feed", after.feed.length === before + 1, before + " -> " + after.feed.length);
-  check("the feed row reads Section · Setting: word", /\w+ · \w+: (correct|very close|close|off|far|way off)/.test($("#bbFeed").textContent), $("#bbFeed").textContent.trim().slice(0, 50));
+  check("the feed row reads Section · Setting: word", /\w+ · \w+: (correct|very close|close|off|far|way off)( · (closer|further|steady))?/.test($("#bbFeed").textContent), $("#bbFeed").textContent.trim().slice(0, 50));
   check("Send is disabled during the cooldown, seconds left shown", $("#bbSend").disabled && /Send again in \d+s/.test($("#bbSend").textContent), $("#bbSend").textContent);
   check("focus stays in the hint bank after sending", d.activeElement && !!d.activeElement.closest(".bb-bank"), d.activeElement ? String(d.activeElement.className) : "none");
 }

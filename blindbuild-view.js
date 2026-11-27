@@ -27,13 +27,15 @@
   };
 
   /* One pure display function: a slider value (SLIDER_MIN to SLIDER_MAX) becomes a visual.
-     color -> shade (light to dark), font -> text size (small to large),
-     size -> section height and padding (compact to roomy). Same value, same visual. */
+     color -> hue (red, around the whole color wheel, back to red), font -> text size
+     (small to large), size -> section height and padding (compact to roomy).
+     Same value, same visual. */
   function displayFor(setting, v) {
     const x = Math.max(0, Math.min(100, Math.round((Number(v) - SLIDER_MIN) * 100 / (SLIDER_MAX - SLIDER_MIN) || 0)));
     if (setting === "color") {
-      const light = 82 - x * 0.54;   // 82% (light) down to 28% (dark)
-      return { background: "hsl(215, 62%, " + light.toFixed(1) + "%)", color: x >= 55 ? "#f4f8ff" : "#101826" };
+      const hue = Math.round(x * 3.6);   // sweep the whole color wheel
+      const ink = hue >= 45 && hue <= 190 ? "#101826" : "#f4f8ff";   // dark ink reads better on bright hues
+      return { background: "hsl(" + hue + ", 68%, 52%)", color: ink };
     }
     if (setting === "font") return { fontSize: (11 + x * 0.17).toFixed(1) + "px" };   // 11 to 28 px
     return { minHeight: (34 + x * 1.06).toFixed(1) + "px", padding: (4 + x * 0.16).toFixed(1) + "px" };   // compact to roomy
@@ -64,14 +66,17 @@
       (body || `<div class="bb-sec" style="${sectionStyle(null)}"><span class="bb-secname">Signal</span><span class="bb-seccopy">The page is on its way.</span></div>`);
   }
 
-  /* Team feed, newest first: "Header · Color: close". Hints about your own section glow. */
+  /* Team feed, newest first: "Header · Color: close · closer" (the trend is optional).
+     Hints about your own section glow. */
   function feedHTML(feed, ownId) {
     const items = (feed || []).slice().reverse();
     if (!items.length) return `<div class="bb-feedrow dim">No hints yet.</div>`;
     return items.map(f =>
       `<div class="bb-feedrow${ownId && f.sectionId === ownId ? " bb-own" : ""}">` +
       `<span class="bb-feedwhat">${SECTION_LABEL[f.sectionId] || f.sectionId} · ${SETTING_LABEL[f.setting] || f.setting}:</span> ` +
-      `<span class="bb-feedword">${esc(f.word)}</span></div>`).join("");
+      `<span class="bb-feedword">${esc(f.word)}</span>` +
+      (f.trend ? ` <span class="bb-feedword bb-feedtrend">· ${esc(f.trend)}</span>` : "") +
+      `</div>`).join("");
   }
 
   /* opts:
@@ -114,7 +119,7 @@
       role === "builder" ? "You are a builder · " + (SECTION_LABEL[own] || "no") + " section" :
       "Watching the build";
     const intro = role === "client"
-      ? "You have seen the client's design. Your builders have not. Pick a section and a setting, then Send: the feed tells them how close they are, never which way to move. One hint every " + COOLDOWN + " seconds. The client may change their mind mid-build."
+      ? "You have seen the client's design. Your builders have not. Pick a section and a setting, then Send: the feed tells them how close they are, never which way to move. One hint every " + COOLDOWN + " seconds. Turn on the trend toggle to add closer or further to a hint, still never which way. The client may change their mind mid-build."
       : role === "builder"
         ? "You own the " + (SECTION_LABEL[own] || "section") + " section of the Signal page. Tune the sliders until the feed says correct: the client sees how close you are, you never see the targets. The trial ends when the timer runs out."
         : "You are not building in this trial. You can watch your team's page.";
@@ -142,7 +147,8 @@
 <div class="panel bb-bank"><span class="label">Hint bank · tell the builders how close one setting is</span>
   <div class="bb-bankrow"><span class="label">Section</span><div class="bb-picks">${secs.map(id => `<button type="button" class="bb-pick${id === state.bbSel ? " on" : ""}" data-bb-sec="${id}" aria-pressed="${id === state.bbSel}">${SECTION_LABEL[id] || id}</button>`).join("")}</div></div>
   <div class="bb-bankrow"><span class="label">Setting</span><div class="bb-picks">${SETTING_IDS.map(s => `<button type="button" class="bb-pick${s === state.bbSet ? " on" : ""}" data-bb-set="${s}" aria-pressed="${s === state.bbSet}">${SETTING_LABEL[s]}</button>`).join("")}</div></div>
-  <div class="row"><button type="button" class="btn green" id="bbSend" ${cd > 0 ? "disabled" : ""}>${cd > 0 ? "Send again in " + cd + "s" : "Send hint"}</button><span class="hint">One hint every ${COOLDOWN} seconds. Words: ${esc(WORD_LADDER)}. The word says how close, never which way.</span></div>
+  <div class="bb-bankrow"><span class="label">Trend</span><div class="bb-picks"><button type="button" class="bb-pick${state.bbTrend ? " on" : ""}" data-bb-trend aria-pressed="${!!state.bbTrend}">Add closer / further</button></div></div>
+  <div class="row"><button type="button" class="btn green" id="bbSend" ${cd > 0 ? "disabled" : ""}>${cd > 0 ? "Send again in " + cd + "s" : "Send hint"}</button><span class="hint">One hint every ${COOLDOWN} seconds. Words: ${esc(WORD_LADDER)}. The word says how close; the optional trend says closer or further, never which way.</span></div>
   ${state.bbMsg ? `<div class="err" id="bbMsg">${esc(state.bbMsg)}</div>` : `<div class="err" id="bbMsg"></div>`}
 </div>
 <div class="panel"><span class="label">Team feed · newest first</span><div class="bb-feed" id="bbFeed">${feedHTML(view.feed)}</div></div>`;
@@ -259,9 +265,11 @@ ${main}`;
       rootEl.querySelectorAll("[data-bb-set]").forEach(btn => {
         btn.onclick = () => { state.bbSet = btn.dataset.bbSet; state.bbMsg = ""; state.bbFocus = "bank"; opts.onRender(); };
       });
+      const trendBtn = rootEl.querySelector("[data-bb-trend]");
+      if (trendBtn) trendBtn.onclick = () => { state.bbTrend = !state.bbTrend; state.bbMsg = ""; state.bbFocus = "bank"; opts.onRender(); };
       const sendBtn = rootEl.querySelector("#bbSend");
       if (sendBtn) sendBtn.onclick = () => {
-        const r = G.blindBuildSendHint(ME, state.bbSel, state.bbSet);
+        const r = G.blindBuildSendHint(ME, state.bbSel, state.bbSet, !!state.bbTrend);
         state.bbMsg = r.ok ? "" : r.reason;
         state.bbFocus = "bank";
         opts.onRender();

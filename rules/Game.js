@@ -703,7 +703,7 @@ class Game {
       (!(this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
-  /* A builder moves one slider of their own section. Values clamp to 0 to 200. */
+  /* A builder moves one slider of their own section. Values clamp to 0 to 250. */
   blindBuildSetSlider(p, setting, value) {
     const why = this._blindBuildWhy();
     if (why) return { ok: false, reason: why };
@@ -714,8 +714,9 @@ class Game {
     this.activity(pl);
     return this.round.trial.setSlider(pl, setting, value);
   }
-  /* The client posts a distance word for one slider to the team feed (4 s cooldown). */
-  blindBuildSendHint(p, sectionId, setting) {
+  /* The client posts a distance word for one slider to the team feed (2 s cooldown), with an
+     optional closer/further/steady trend the trial computes against that slider's last hint. */
+  blindBuildSendHint(p, sectionId, setting, withTrend) {
     const why = this._blindBuildWhy();
     if (why) return { ok: false, reason: why };
     const pl = this._resolvePlayer(p);
@@ -723,7 +724,7 @@ class Game {
     if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
     if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
     this.activity(pl);
-    return this.round.trial.sendHint(pl, sectionId, setting, this.now());
+    return this.round.trial.sendHint(pl, sectionId, setting, this.now(), !!withTrend);
   }
   /* Player-scoped read-only view. The client sees the targets, all team values, the feed, the
      cooldown, a meter rounded to steps of 10, and the twist flag. A builder sees their own

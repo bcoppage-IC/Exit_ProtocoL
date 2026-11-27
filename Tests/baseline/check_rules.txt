@@ -1,11 +1,11 @@
 Games: 1000  (16 players, 4 teams, top half win each trial, 1-in-3 guessing)
 
-Overall graduation:  62.3%   target about 59% (16 players, Part 4b)
-Stuck:               6.8%
+Overall graduation:  61.9%   target about 59% (16 players, Part 4b)
+Stuck:               7.1%
 
 Type          Win      Graduate   Second path
-Cooperative  69.4%    57.1%      29.8%
-Independent  61.7%    54.5%      15.8%
-Contrarian   90.9%    89.3%      15.0%
+Cooperative  69.3%    56.8%      29.9%
+Independent  61.2%    53.4%      16.4%
+Contrarian   91.1%    89.5%      14.9%
 
-Gap between types: 29.3 points  (target: 1 to 3)
+Gap between types: 29.9 points  (target: 1 to 3)

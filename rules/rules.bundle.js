@@ -2011,21 +2011,22 @@ const BLIND_BUILD = (() => {
 
    The trial: one teammate is the client and sees the target page settings; every other teammate
    is a builder and owns one page section (header, hero, form, footer). Each section has a color,
-   font, and size slider (0 to 200, starting at 100). The client sends distance-word hints; the
-   builders never see the targets. At 90 s the client changes their mind: one target jumps. */
+   font, and size slider (0 to 250, starting at 125). The client sends distance-word hints, with an
+   optional closer/further trend; the builders never see the targets. At 90 s the client changes
+   their mind: one target jumps. */
 
 const BLIND_BUILD = {
   TRIAL_SECONDS: 150,          // the trial runs the full time and never closes early
   TWIST_AFTER_SECONDS: 90,     // the client changes their mind 90 s in (60 s left)
-  TWIST_MIN_MOVE: 50,          // the twist moves one target at least this far
+  TWIST_MIN_MOVE: 60,          // the twist moves one target at least this far
   SLIDER_MIN: 0,
-  SLIDER_MAX: 200,
-  SLIDER_START: 100,
-  MIN_TARGET_GAP: 30,          // every target starts at least this far from the start value
-  HINT_WORDS: [[20, "correct"], [40, "very close"], [65, "close"], [95, "off"], [135, "far"], [Infinity, "way off"]],   // distance limit -> word
-  COOLDOWN_SECONDS: 4,         // the client sends at most one hint per this many seconds
-  SCORE_FULL_WITHIN: 20,       // distance up to this scores 100
-  SCORE_ZERO_AT: 120,          // distance from here up scores 0 (even drop between)
+  SLIDER_MAX: 250,
+  SLIDER_START: 125,
+  MIN_TARGET_GAP: 35,          // every target starts at least this far from the start value
+  HINT_WORDS: [[25, "correct"], [50, "very close"], [81, "close"], [119, "off"], [169, "far"], [Infinity, "way off"]],   // distance limit -> word
+  COOLDOWN_SECONDS: 2,         // the client sends at most one hint per this many seconds
+  SCORE_FULL_WITHIN: 25,       // distance up to this scores 100
+  SCORE_ZERO_AT: 150,          // distance from here up scores 0 (even drop between)
   SECTIONS: ["header", "hero", "form", "footer"],
   SETTINGS: ["color", "font", "size"],
   BOT_DELAY_MIN_MS: 2000,      // a bot builder answers a hint after a seeded 2 to 5 s
@@ -2041,11 +2042,13 @@ return BLIND_BUILD;
 const BlindBuildTrial = (() => {
 /* Level 5 Blind Build: one teammate is the client and sees the target page settings; the other
    teammates are builders and each own one page section (header, hero, form, footer). Every section
-   has a color, font, and size slider (0 to 200, starting at 100). The client never touches sliders;
+   has a color, font, and size slider (0 to 250, starting at 125). The client never touches sliders;
    they send distance-word hints ("correct", "very close", "close", "off", "far", "way off"), one
-   per 4 s, that say how far a slider is from its target but never the direction or the target.
-   At 90 s the client changes their mind: one target jumps at least 50, once per team.
-   Team score = average slider score (full within 20, zero at 120, even drop between) across the
+   per 2 s, that say how far a slider is from its target but never the direction or the target.
+   The client may also ask for a trend on a hinted slider ("closer", "further", "steady"), which
+   the trial computes against that slider's distance at its last hint; it still never says which
+   way to move. At 90 s the client changes their mind: one target jumps at least 60, once per team.
+   Team score = average slider score (full within 25, zero at 150, even drop between) across the
    team's sections and settings, plus light influence; ties break random. The trial runs the full
    150 s and never closes early. Bots act through Bots.hooks only; bot pacing and mistakes come
    from a pure hash of the saved seed, so they cost zero Rng draws (the twist draw excepted).
@@ -2072,7 +2075,7 @@ class BlindBuildTrial extends Trial {
   #startNow = 0;
   #twistDeadline = null;
   #teams = new Map();   // Player -> Team
-  #state = new Map();   // Team -> { clientId, sections: Map(id -> section), feed, lastHintAt, twistFired, twistPick }
+  #state = new Map();   // Team -> { clientId, sections: Map(id -> section), feed, lastHintAt, lastDist, twistFired, twistPick }
   #moves = new Map();   // bot builder Player -> { at, setting, count }
 
   constructor(rng, { seed = null } = {}) {
@@ -2151,6 +2154,7 @@ class BlindBuildTrial extends Trial {
         sections,
         feed: [],
         lastHintAt: null,
+        lastDist: new Map(),   // "section|setting" -> distance at that slider's last hint (for the trend)
         twistFired: false,
         twistPick: null,
       });
@@ -2201,9 +2205,12 @@ class BlindBuildTrial extends Trial {
     return { ok: true, sectionId: section.id, setting, value: v };
   }
 
-  /* The client posts a distance word for one slider to the team feed (4 s cooldown on the game
-     clock). Bot builders on that section get a seeded answer time. */
-  sendHint(player, sectionId, setting, now = 0) {
+  /* The client posts a distance word for one slider to the team feed (2 s cooldown on the game
+     clock). Bot builders on that section get a seeded answer time. When the client asks for the
+     trend, the trial compares the slider's distance with the distance at its last hint and adds
+     "closer", "further", or "steady" (nothing on a slider's first hint). The trend never says
+     which way to move. */
+  sendHint(player, sectionId, setting, now = 0, withTrend = false) {
     const { team, st } = this.#mustTeam(player);
     const why = this.#activeWhy(player) ||
       (st.clientId !== player.id ? "Only the client sends hints." : null) ||
@@ -2213,14 +2220,23 @@ class BlindBuildTrial extends Trial {
         ? "Hint cooldown: wait " + BLIND_BUILD.COOLDOWN_SECONDS + " s." : null);
     if (why) return { ok: false, reason: why };
     const section = st.sections.get(sectionId);
-    const word = BlindBuildTrial.wordFor(Math.abs(section.values[setting] - section.targets[setting]));
+    const d = Math.abs(section.values[setting] - section.targets[setting]);
+    const word = BlindBuildTrial.wordFor(d);
+    let trend = null;
+    if (withTrend) {
+      const prev = st.lastDist.get(sectionId + "|" + setting);
+      trend = prev == null ? null : d < prev ? "closer" : d > prev ? "further" : "steady";
+    }
+    st.lastDist.set(sectionId + "|" + setting, d);
     st.lastHintAt = now;
-    st.feed.push({ at: now, sectionId, setting, word });
+    st.feed.push({ at: now, sectionId, setting, word, trend });
     this.#scheduleBuilders(team, st, sectionId, setting, now);
-    return { ok: true, sectionId, setting, word };
+    return { ok: true, sectionId, setting, word, trend };
   }
 
-  /* Every bot builder who owns this section answers the hint after a seeded 2 to 5 s. */
+  /* Every bot builder who owns this section answers the hint after a seeded 2 to 5 s. A repeated
+     hint on the same slider does not postpone a move that is already scheduled (the 2 s cooldown
+     would otherwise starve the builders: every new hint would push their answer back). */
   #scheduleBuilders(team, st, sectionId, setting, now) {
     const span = BLIND_BUILD.BOT_DELAY_MAX_MS - BLIND_BUILD.BOT_DELAY_MIN_MS;
     for (const p of team.members) {
@@ -2228,7 +2244,9 @@ class BlindBuildTrial extends Trial {
       if (!mv) continue;   // humans and the client have no move entry
       const section = this.#sectionOf(st, p.id);
       if (!section || section.id !== sectionId) continue;
-      mv.at = now + BLIND_BUILD.BOT_DELAY_MIN_MS + bbHash(this.#seed + "|delay|" + p.id + "|" + st.feed.length) % (span + 1);
+      const when = now + BLIND_BUILD.BOT_DELAY_MIN_MS + bbHash(this.#seed + "|delay|" + p.id + "|" + st.feed.length) % (span + 1);
+      if (mv.setting === setting && mv.at !== Infinity && mv.at <= when) continue;   // already answering this hint's slider
+      mv.at = when;
       mv.setting = setting;
     }
   }
@@ -2396,6 +2414,7 @@ class BlindBuildTrial extends Trial {
         sections: [...st.sections.values()].map(s => ({ id: s.id, builderId: s.builderId, values: { ...s.values }, targets: { ...s.targets } })),
         feed: st.feed.map(f => ({ ...f })),
         lastHintAt: st.lastHintAt,
+        lastDist: [...st.lastDist],
         twistFired: st.twistFired,
         twistPick: st.twistPick ? { ...st.twistPick } : null,
       }]),
@@ -2421,6 +2440,7 @@ class BlindBuildTrial extends Trial {
         sections,
         feed: (st.feed || []).map(f => ({ ...f })),
         lastHintAt: st.lastHintAt == null ? null : st.lastHintAt,
+        lastDist: new Map(st.lastDist || []),
         twistFired: !!st.twistFired,
         twistPick: st.twistPick ? { ...st.twistPick } : null,
       });
@@ -3441,7 +3461,7 @@ class Game {
       (!(this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
-  /* A builder moves one slider of their own section. Values clamp to 0 to 200. */
+  /* A builder moves one slider of their own section. Values clamp to 0 to 250. */
   blindBuildSetSlider(p, setting, value) {
     const why = this._blindBuildWhy();
     if (why) return { ok: false, reason: why };
@@ -3452,8 +3472,9 @@ class Game {
     this.activity(pl);
     return this.round.trial.setSlider(pl, setting, value);
   }
-  /* The client posts a distance word for one slider to the team feed (4 s cooldown). */
-  blindBuildSendHint(p, sectionId, setting) {
+  /* The client posts a distance word for one slider to the team feed (2 s cooldown), with an
+     optional closer/further/steady trend the trial computes against that slider's last hint. */
+  blindBuildSendHint(p, sectionId, setting, withTrend) {
     const why = this._blindBuildWhy();
     if (why) return { ok: false, reason: why };
     const pl = this._resolvePlayer(p);
@@ -3461,7 +3482,7 @@ class Game {
     if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
     if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
     this.activity(pl);
-    return this.round.trial.sendHint(pl, sectionId, setting, this.now());
+    return this.round.trial.sendHint(pl, sectionId, setting, this.now(), !!withTrend);
   }
   /* Player-scoped read-only view. The client sees the targets, all team values, the feed, the
      cooldown, a meter rounded to steps of 10, and the twist flag. A builder sees their own
@@ -4024,7 +4045,7 @@ const Bots = {
   },
 
   /* Level 5 Blind Build bots: the bot client hints the team's furthest-from-target slider each
-     time the 4 s cooldown ends; a bot builder answers a hint on their own section after a seeded
+     time the 2 s cooldown ends; a bot builder answers a hint on their own section after a seeded
      2 to 5 s, closing a seeded 40% to 80% of the gap (20% wrong way). All pacing comes from
      BlindBuildTrial hashes, zero Rng draws. Applies every action due by `limit`, oldest first
      across all players (client hints schedule builder moves, so the interleaving matters).

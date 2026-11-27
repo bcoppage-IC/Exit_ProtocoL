@@ -522,6 +522,7 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .bb-feedrow.dim{color:var(--muted)}
 .bb-feedwhat{color:var(--sky)}
 .bb-feedword{font-weight:700;color:var(--gold)}
+.bb-feedword.bb-feedtrend{font-weight:400;color:#e8edf5}
 .bb-slrow{display:grid;grid-template-columns:72px minmax(0,1fr) 40px;gap:10px;align-items:center}
 .bb-slrow label{font-family:var(--mono);font-weight:700}
 .bb-slider{width:100%;accent-color:var(--red2);cursor:pointer}
