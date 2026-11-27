@@ -2,15 +2,22 @@
 PASS  Level 5 trial is BlindBuildTrial
 PASS  Every team has exactly one client
 PASS  The client owns no section
-PASS  Team of 4: header and hero always, plus form or footer  -> footer,header,hero | form,header,hero | footer,header,hero | footer,header,hero
+PASS  Team of 4: header and hero always, plus form or footer  -> footer,header,hero | form,header,hero | form,header,hero | form,header,hero
 PASS  Section ids are unique within a team
 PASS  Team of 3: one client, two builders with header and hero
 PASS  Team of 5: one client, four builders with all four sections
 PASS  Same seed picks the same clients
 PASS  Every builder owns exactly one section
 PASS  Every target is a whole number from 0 to 100
-PASS  Every target starts at least 25 from the start value
+PASS  Every target starts at least MIN_TARGET_GAP (15) from the start value
 PASS  Every slider starts at 50
+PASS  Targets always land inside the two allowed ranges
+PASS  Both ranges appear across many seeds  -> 1497 low, 1383 high
+PASS  Targets reach the inner edges (35 and 65) across many seeds  -> max low 35, min high 65
+PASS  A different MIN_TARGET_GAP is respected too
+PASS  Both sides appear with the different gap  -> high,low
+PASS  A team of 6 throws a clear error  -> Blind Build: a team can have at most 5 members (Big has 6).
+PASS  After the throw the trial still starts with a legal team
 -- 2. Builders move only their own section; values clamp
 PASS  Builder sets a slider on their own section
 PASS  Other sections are untouched
@@ -33,14 +40,14 @@ PASS  At 89 s the twist has not fired
 PASS  Targets are unchanged before 90 s
 PASS  At 90 s the twist fires for every team
 PASS  The twist moves exactly one target per team  -> 1,1,1,1
-PASS  The move is at least 25 and stays inside 0 to 100  -> 2>81,15>50,94>15,9>87
+PASS  The move is at least 25 and stays inside 0 to 100  -> 88>41,7>89,71>97,26>95
 PASS  The twist fires exactly once (no second move on later ticks)
 PASS  The twist posts nothing to the team feed
 PASS  After one 200 s tick the twist still fired exactly once per team
 PASS  The long tick also closed the trial
 PASS  No hooks: at 89 s the twist has not fired
 PASS  No hooks: the twist still fires once at 90 s for every team  -> 1,1,1,1
-PASS  No hooks: the move is at least 25 and stays inside 0 to 100  -> 99>45,17>81,11>68,21>66
+PASS  No hooks: the move is at least 25 and stays inside 0 to 100  -> 71>34,17>95,28>2,29>2
 PASS  No hooks: after one 200 s tick the twist fired exactly once per team
 PASS  No hooks: the long tick also closed the trial
 PASS  Hooks: a slept game matches a ticked game exactly (values and targets)
@@ -52,7 +59,7 @@ PASS  Distance 35 scores 50  -> 50
 PASS  Distance 60 scores 0
 PASS  Distance 100 scores 0
 PASS  wordFor boundaries
-PASS  Team score is the average slider score as a percent  -> 45.78
+PASS  Team score is the average slider score as a percent  -> 57.11
 -- 6. Idle and Stuck players cannot act
 PASS  Idle client cannot hint  -> Idle players cannot act.
 PASS  An idle client posts nothing
@@ -67,7 +74,7 @@ PASS  Bot play costs zero Rng draws
 PASS  Bot builders move after a hint
 PASS  Human builder is never auto-played (sliders stay 50)
 PASS  The trial closes on the timer with bots playing
-PASS  All-bot teams land above 50  -> 90.7,95.3,94.4
+PASS  All-bot teams land above 50  -> 94.7,92.7,96.4
 PASS  Without hooks: no hints and no moves at 60 s (bots never act)
 PASS  Without hooks: the twist has not fired yet at 60 s
 PASS  Without hooks: the twist fired anyway (rule, not bots)
@@ -87,7 +94,7 @@ PASS  tick() reports the blindBuild close  -> blindBuild
 PASS  Top 2 of 4 teams win
 -- 10. blindBuildView privacy and shape
 PASS  Client view has targets, values, feed, cooldown, meter, twist
-PASS  The meter is rounded to steps of 10  -> 30
+PASS  The meter is rounded to steps of 10  -> 70
 PASS  Client view never exposes bot flags
 PASS  Client view has no hint math (words only in the feed)
 PASS  Builder view has own section and setting ids, values, feed, twist
@@ -105,6 +112,6 @@ PASS  Trial.forRound returns BlindBuildTrial for Level 5
 PASS  Round.LEVELS[4] is Blind Build with collab cost 4, not judged
 PASS  Level 6 is unchanged (judged, composure, cost 5)
 PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
-PASS  Level 5 ran to a close on the way (wins recorded)  -> true,false,true,false
+PASS  Level 5 ran to a close on the way (wins recorded)  -> true,true,false,false
 
-97 passed, 0 failed
+104 passed, 0 failed

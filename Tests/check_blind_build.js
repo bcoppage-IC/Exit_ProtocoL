@@ -97,8 +97,62 @@ console.log("-- 1. Roles, sections, seeded client pick, and target gaps");
     }
   }
   expect("Every target is a whole number from 0 to 100", rangeOk);
-  expect("Every target starts at least 25 from the start value", gapsOk);
+  expect("Every target starts at least MIN_TARGET_GAP (15) from the start value", gapsOk);
   expect("Every slider starts at 50", startOk);
+
+  // Even draw across both allowed ranges (0 to 35 and 65 to 100 with the default constants)
+  const lowEnd = BLIND_BUILD.SLIDER_START - BLIND_BUILD.MIN_TARGET_GAP;
+  const highStart = BLIND_BUILD.SLIDER_START + BLIND_BUILD.MIN_TARGET_GAP;
+  let lowSeen = 0, highSeen = 0, maxLow = -1, minHigh = 101, inRange = true;
+  for (let seed = 100; seed < 180; seed++) {
+    const x = mkGame(seed), xt = openTrial(x.g);
+    for (const tm of x.teams) {
+      const targets = xt.targetsFor(tm);
+      for (const sec of Object.keys(targets)) {
+        for (const s of Object.keys(targets[sec])) {
+          const tv = targets[sec][s];
+          if (tv >= BLIND_BUILD.SLIDER_MIN && tv <= lowEnd) { lowSeen++; if (tv > maxLow) maxLow = tv; }
+          else if (tv >= highStart && tv <= BLIND_BUILD.SLIDER_MAX) { highSeen++; if (tv < minHigh) minHigh = tv; }
+          else inRange = false;
+        }
+      }
+    }
+  }
+  expect("Targets always land inside the two allowed ranges", inRange);
+  expect("Both ranges appear across many seeds", lowSeen > 0 && highSeen > 0, lowSeen + " low, " + highSeen + " high");
+  expect("Targets reach the inner edges (35 and 65) across many seeds",
+    maxLow === lowEnd && minHigh === highStart, "max low " + maxLow + ", min high " + minHigh);
+
+  // The pick reads the constants: a different gap value is respected (0 to 10 and 90 to 100)
+  const savedGap = BLIND_BUILD.MIN_TARGET_GAP;
+  try {
+    BLIND_BUILD.MIN_TARGET_GAP = 40;
+    const xg = mkGame(181), xgt = openTrial(xg.g);
+    let gap40 = true; const sides = new Set();
+    for (const tm of xg.teams) {
+      const targets = xgt.targetsFor(tm);
+      for (const sec of Object.keys(targets)) {
+        for (const s of Object.keys(targets[sec])) {
+          const tv = targets[sec][s];
+          if (Math.abs(tv - BLIND_BUILD.SLIDER_START) < 40 || tv < BLIND_BUILD.SLIDER_MIN || tv > BLIND_BUILD.SLIDER_MAX) gap40 = false;
+          sides.add(tv < BLIND_BUILD.SLIDER_START ? "low" : "high");
+        }
+      }
+    }
+    expect("A different MIN_TARGET_GAP is respected too", gap40);
+    expect("Both sides appear with the different gap", sides.size === 2, [...sides].sort().join(","));
+  } finally {
+    BLIND_BUILD.MIN_TARGET_GAP = savedGap;
+  }
+
+  // Team size guard: more than one builder per section would overwrite a section
+  const bigTeam = new Team({ id: "big", name: "Big", members: Array.from({ length: 6 }, (_, i) => Bots.makePlayer(400 + i, "BIG" + i, "coop")) });
+  const direct = new BlindBuildTrial(Rng.seeded(61));
+  let threw = null;
+  try { direct.start([bigTeam], 0); } catch (e) { threw = e; }
+  expect("A team of 6 throws a clear error", !!threw && /at most 5 members/.test(threw.message), threw ? threw.message : "no throw");
+  expect("After the throw the trial still starts with a legal team",
+    (() => { direct.start([mkGame(62).teams[0]], 0); return direct.started; })());
 }
 
 console.log("-- 2. Builders move only their own section; values clamp");

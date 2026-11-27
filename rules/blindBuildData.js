@@ -13,7 +13,7 @@ const BLIND_BUILD = {
   SLIDER_MIN: 0,
   SLIDER_MAX: 100,
   SLIDER_START: 50,
-  MIN_TARGET_GAP: 25,          // every target starts at least this far from the start value
+  MIN_TARGET_GAP: 15,          // every target starts at least this far from the start value
   HINT_WORDS: [[10, "correct"], [25, "close"], [45, "off"]],   // distance limit -> word (else "way off")
   COOLDOWN_SECONDS: 10,        // the client sends at most one hint per this many seconds
   SCORE_FULL_WITHIN: 10,       // distance up to this scores 100

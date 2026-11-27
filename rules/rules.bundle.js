@@ -2021,7 +2021,7 @@ const BLIND_BUILD = {
   SLIDER_MIN: 0,
   SLIDER_MAX: 100,
   SLIDER_START: 50,
-  MIN_TARGET_GAP: 25,          // every target starts at least this far from the start value
+  MIN_TARGET_GAP: 15,          // every target starts at least this far from the start value
   HINT_WORDS: [[10, "correct"], [25, "close"], [45, "off"]],   // distance limit -> word (else "way off")
   COOLDOWN_SECONDS: 10,        // the client sends at most one hint per this many seconds
   SCORE_FULL_WITHIN: 10,       // distance up to this scores 100
@@ -2109,9 +2109,17 @@ class BlindBuildTrial extends Trial {
 
   /* Called by Game when the trial step opens. Picks one client per team by seeded Rng, deals the
      sections to the builders (header and hero always; a team of 4 adds form or footer by seeded
-     Rng; a team of 5 gets all four), and sets every target at least MIN_TARGET_GAP from the start. */
+     Rng; a team of 5 gets all four), and draws every target evenly across the allowed ranges
+     (at least MIN_TARGET_GAP from the start value). */
   start(teams, now = 0) {
     if (this.#started) throw new Error("Blind Build already started.");
+    /* One client plus one builder per section: a bigger team would overwrite a builder's section. */
+    const maxMembers = BLIND_BUILD.SECTIONS.length + 1;
+    for (const team of teams) {
+      if (team.members.length > maxMembers) {
+        throw new Error("Blind Build: a team can have at most " + maxMembers + " members (" + team.name + " has " + team.members.length + ").");
+      }
+    }
     this.#started = true;
     this.#startNow = now;
     this.#twistDeadline = now + BLIND_BUILD.TWIST_AFTER_SECONDS * 1000;
@@ -2131,9 +2139,7 @@ class BlindBuildTrial extends Trial {
         const values = {}, targets = {};
         for (const s of BLIND_BUILD.SETTINGS) {
           values[s] = BLIND_BUILD.SLIDER_START;
-          targets[s] = this.rng() < 0.5
-            ? Math.floor(this.rng() * (BLIND_BUILD.MIN_TARGET_GAP + 1))
-            : BLIND_BUILD.SLIDER_MAX - Math.floor(this.rng() * (BLIND_BUILD.MIN_TARGET_GAP + 1));
+          targets[s] = this.#pickTarget();
         }
         sections.set(id, { id, builderId: p.id, values, targets });
         this.#teams.set(p, team);
@@ -2149,6 +2155,17 @@ class BlindBuildTrial extends Trial {
         twistPick: null,
       });
     }
+  }
+
+  /* One target, one Rng draw, even across both allowed ranges: SLIDER_MIN to
+     SLIDER_START - MIN_TARGET_GAP, and SLIDER_START + MIN_TARGET_GAP to SLIDER_MAX. */
+  #pickTarget() {
+    const lowEnd = BLIND_BUILD.SLIDER_START - BLIND_BUILD.MIN_TARGET_GAP;
+    const highStart = BLIND_BUILD.SLIDER_START + BLIND_BUILD.MIN_TARGET_GAP;
+    const lowCount = lowEnd - BLIND_BUILD.SLIDER_MIN + 1;
+    const highCount = BLIND_BUILD.SLIDER_MAX - highStart + 1;
+    const k = Math.floor(this.rng() * (lowCount + highCount));
+    return k < lowCount ? BLIND_BUILD.SLIDER_MIN + k : highStart + (k - lowCount);
   }
 
   #mustTeam(player) {
