@@ -471,7 +471,12 @@ console.log("-- 10. blindBuildView privacy and shape");
   const cv2 = g.blindBuildView(c);
   expect("After close: ranking with rounded shownScore only (0 to 100)",
     cv2.done && cv2.ranking.every(r => Number.isInteger(r.shownScore) && r.shownScore >= 0 && r.shownScore <= 100) && !JSON.stringify(cv2.ranking).includes('"score"'));
-  expect("After close: builder view still hides targets", !JSON.stringify(g.blindBuildView(b)).includes("targets"));
+  const bv2 = g.blindBuildView(b);
+  expect("After close: builder view shows the design (targets)",
+    JSON.stringify(bv2.targets) === JSON.stringify(t.targetsFor(teams[0])));
+  bv2.targets.header.color = -1;
+  expect("After close: view targets are a copy (mutating them changes nothing)",
+    g.blindBuildView(b).targets.header.color !== -1);
 }
 
 console.log("-- 11. Registration, round data, and fast-forward");

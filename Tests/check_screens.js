@@ -1,8 +1,10 @@
-/* Screen check: plays Level 1 in a fake browser (jsdom), then Level 2 (stand-in trial) and
+/* Screen check: plays Level 1 in a fake browser (jsdom), then Level 2 (stand-in trial),
    Level 3 (Presentation Day: signal-grab lobby, the deal, then your crew's game),
+   Level 4 (Geek Week SQL puzzles) and Level 5 (Blind Build: the client's hint bank or the
+   builder's sliders, the change-of-mind popup, the result pages; the other role on a second seed),
    and confirms the gift window still closes on time with no console errors.
    The second run waits in the trial so the gift window overlaps the moment the
-   first run's Stats Update timer (30 s) would have fired. Takes about 75 seconds.
+   first run's Stats Update timer (30 s) would have fired. Takes about 2 to 3 minutes.
    Needs "npm install" once first (installs jsdom).
    Run from the repo folder:  node Tests/check_screens.js */
 const path = require("path");
@@ -229,7 +231,7 @@ async function level3() {
 }
 
 /* Level 4 (Geek Week): fill each SQL query with the right keywords. A wrong Check costs a mistake,
-   the trial closes when the timer runs out. Level 5 stays locked. */
+   the trial closes when the timer runs out. Level 5 unlocks. */
 async function level4() {
   next(); ready(); await sleep(50);   // start Level 4 (ready check) > briefing
   check("Level 4 briefing shows", /Geek Week/.test($("#stage").innerHTML));
@@ -315,7 +317,138 @@ async function level4() {
   next(); await sleep(50);   // > stats update
   for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(5); }
   next(); await sleep(50);   // lock in
-  check("points locked, Level 5 stays locked", /Level 5 locked/.test($("#navNext").textContent), $("#navNext").textContent);
+  check("points locked, Level 5 unlocked", /Start Level 5/.test($("#navNext").textContent), $("#navNext").textContent);
+}
+
+
+/* Level 5 (Blind Build): the client watches the team page and sends distance-word hints;
+   builders tune their own section's sliders blind. At 90 s the client changes their mind
+   (fast-forwarded here through the game clock). The human's role depends on the seed;
+   bbOtherRole covers the other one on a fresh seed. Level 6 stays locked. */
+async function bbAsClient() {
+  check("client screen: both page previews show", !!$("#bbPageTarget") && !!$("#bbPageLive"));
+  check("client screen: match meter shows", !!$("#bbMatchFill") && /^\d+%$/.test($("#bbMatchPct").textContent), $("#bbMatchPct") ? $("#bbMatchPct").textContent : "none");
+  check("client screen: hint bank shows, no sliders", !!$("#bbSend") && $$("[data-bb-sec]").length >= 2 && $$("[data-bb-set]").length === 3 && $$("[data-bb-slider]").length === 0);
+  $$("[data-bb-sec]")[0].click(); await sleep(30);
+  $$("[data-bb-set]")[1].click(); await sleep(30);
+  const before = w.eval("G.blindBuildView(ME).feed.length");
+  $("#bbSend").click(); await sleep(80);
+  const after = w.eval("G.blindBuildView(ME)");
+  check("a sent hint reaches Game and lands in the feed", after.feed.length === before + 1, before + " -> " + after.feed.length);
+  check("the feed row reads Section · Setting: word", /\w+ · \w+: (correct|close|off|way off)/.test($("#bbFeed").textContent), $("#bbFeed").textContent.trim().slice(0, 50));
+  check("Send is disabled during the cooldown, seconds left shown", $("#bbSend").disabled && /Send again in \d+s/.test($("#bbSend").textContent), $("#bbSend").textContent);
+  check("focus stays in the hint bank after sending", d.activeElement && !!d.activeElement.closest(".bb-bank"), d.activeElement ? String(d.activeElement.className) : "none");
+}
+async function bbAsBuilder() {
+  const own = w.eval("G.blindBuildView(ME).section.id");
+  check("builder screen: one live preview, own section marked", !!$("#bbPageLive") && !!$(".bb-sec.bb-own") && $(".bb-sec.bb-own").dataset.bbSecview === own, own);
+  check("builder screen: never targets or a meter", !$("#bbPageTarget") && !$("#bbMatchFill") && !/Client's design/.test($("#stage").innerHTML));
+  const ownLabel = own[0].toUpperCase() + own.slice(1);
+  check("builder screen: exactly three labeled sliders, own section only",
+    $$("[data-bb-slider]").length === 3 && $$("[data-bb-slider]").every(sl => (sl.getAttribute("aria-label") || "").indexOf(ownLabel + " ") === 0 && !!sl.getAttribute("aria-valuetext")),
+    $$("[data-bb-slider]").map(sl => sl.getAttribute("aria-label")).join(" | "));
+  const sl = $$("[data-bb-slider]")[0], setting = sl.dataset.bbSlider;
+  const from = w.eval("G.blindBuildView(ME).values." + own + "." + setting);
+  const to = from > 60 ? from - 25 : from + 25;
+  sl.value = to;
+  sl.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30);
+  sl.dispatchEvent(new w.Event("change", { bubbles: true })); await sleep(60);
+  const now = w.eval("G.blindBuildView(ME).values." + own + "." + setting);
+  check("a slider release reaches Game", now === to, from + " -> " + now + " (wanted " + to + ")");
+  check("builder screen: team feed shows", !!$("#bbFeed"));
+}
+async function level5() {
+  next(); ready(); await sleep(50);   // start Level 5 (ready check) > briefing
+  check("Level 5 briefing shows", /Blind Build/.test($("#stage").innerHTML) && /Signal needs its landing page today/.test($("#stage").innerHTML));
+  next(); ready(); await sleep(50);   // > open floor (ready check)
+  next(); await sleep(50);   // > trial (the Blind Build timer starts)
+  const role = w.eval("G.blindBuildView(ME).role");
+  check("Blind Build deals you a role", role === "client" || role === "builder", role);
+  check("the timer shows in the trial", !!$("#bbTmr") && /^\d+:\d\d$/.test($("#bbTmr").textContent), $("#bbTmr") ? $("#bbTmr").textContent : "none");
+  if (role === "client") await bbAsClient(); else await bbAsBuilder();
+  w.eval("(() => { const dn = Date.now; Date.now = () => dn() + 95000; try { G.tick(); } finally { Date.now = dn; } })()");   // jump the game clock past the 90 s change of mind, then restore it
+  let popup = false;
+  for (let i = 0; i < 20 && !popup; i++) { await sleep(150); popup = !!$(".bb-twist"); }
+  check("the twist popup shows after the change of mind", popup);
+  if (popup) {
+    const txt = $(".bb-twist").textContent;
+    check("the twist popup says the client changed their mind", /Client changed their mind/.test(txt), txt.trim().slice(0, 60));
+    check("the twist popup names no section or setting", !/header|hero|form|footer|color|font|size/i.test(txt), txt.trim().slice(0, 60));
+    await sleep(600);
+    check("the twist popup shows once", $$(".bb-twist").length === 1, $$(".bb-twist").length);
+    $("#bbTwistOk").click(); await sleep(100);
+    check("the twist popup closes on the button", $$(".bb-twist").length === 0);
+  }
+  w.eval("G.closeTimer(); render()"); await sleep(80);   // the Blind Build timer runs out: trial closes
+  const res = $("#stage").innerHTML;
+  check("Blind Build result shows a rounded score and the ranking", /Team (WIN|LOSS)\. Score \d+ of 100/.test(res) && $$("#stage table.levels tbody tr").length === 4, $$("#stage table.levels tbody tr").length + " rows");
+  check("Blind Build result says tied teams share a place", /Tied teams share a place/.test(res));
+  check("Blind Build result shows the final page next to the design", /Client's design/.test(res) && /Your team's page/.test(res) && $$("#stage .bb-resultpages .bb-page").length === 2);
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
+  $("#skipAcc").click(); await sleep(50);
+  w.eval("G.closeTimer(); render()"); await sleep(50);   // gift window closes now, then redraw
+  next(); await sleep(50);   // > stats update
+  for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(5); }
+  next(); await sleep(50);   // lock in
+  check("points locked, Level 6 stays locked", /Level 6 locked/.test($("#navNext").textContent), $("#navNext").textContent);
+  return role;
+}
+
+/* Close the Blind Build trial and walk the round to its end (glitch report, gift window,
+   stats update, lock in), so the screen is back at Stats Update with the replay button. */
+async function bbFinishRound() {
+  w.eval("G.closeTimer(); render()"); await sleep(60);   // close the Blind Build trial
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
+  $("#skipAcc").click(); await sleep(50);
+  w.eval("G.closeTimer(); render()"); await sleep(50);   // gift window closes now, then redraw
+  next(); await sleep(50);   // > stats update
+  for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(5); }
+  next(); await sleep(50);   // lock in
+}
+/* The human's Blind Build role depends on the seed. Replay on fresh seeds and dev jump back to
+   Level 5 until the other role shows, then check its screen shape. If the rolls never flip,
+   mount the screen against a stub view of the other role. */
+async function bbOtherRole(firstRole) {
+  const want = firstRole === "client" ? "builder" : "client";
+  for (let attempt = 0; attempt < 8; attempt++) {
+    $("#replay").click(); await sleep(50);
+    await creation();
+    w.eval("devJump(5)"); await sleep(300);
+    next(); ready(); await sleep(60);   // briefing > open floor (ready check)
+    next(); await sleep(60);   // > trial
+    const role = w.eval("G.blindBuildView(ME) && G.blindBuildView(ME).role");
+    if (role !== want) { await bbFinishRound(); continue; }
+    check("second seed: the other role shows (" + want + ")", true, "attempt " + (attempt + 1));
+    if (want === "client") {
+      check("other role screen: hint bank and meter, no sliders",
+        !!$("#bbSend") && !!$("#bbMatchFill") && $$("[data-bb-slider]").length === 0 && $$("[data-bb-sec]").length >= 2);
+    } else {
+      const own = w.eval("G.blindBuildView(ME).section.id");
+      check("other role screen: three sliders, no meter or targets",
+        $$("[data-bb-slider]").length === 3 && !$("#bbMatchFill") && !$("#bbPageTarget") && !!own, own);
+    }
+    await bbFinishRound();
+    return;
+  }
+  const stubOk = w.eval(`(() => {
+    const values = { header: { color: 50, font: 50, size: 50 } };
+    const base = { done: false, kind: "blindBuild", level: 5, secondsLeft: 120, timeSeconds: 150, maxScore: 100,
+      teamWon: false, winnersCount: 0, ranking: null, mine: null, values, feed: [], twist: false };
+    const want = ${JSON.stringify(want)};
+    const view = want === "client"
+      ? Object.assign({}, base, { role: "client", targets: { header: { color: 20, font: 80, size: 35 } }, cooldownLeft: 0, meter: 50 })
+      : Object.assign({}, base, { role: "builder", section: { id: "header", settings: ["color", "font", "size"] } });
+    const G2 = { level: 5, blindBuildView: () => view, blindBuildSetSlider: () => ({ ok: true }), blindBuildSendHint: () => ({ ok: true }) };
+    const scr = BlindBuildView.screen({ game: G2, me: {}, state: {}, onRender: () => {}, header: () => "", costHint: () => "" });
+    const div = document.createElement("div"); div.innerHTML = scr.html; document.body.appendChild(div);
+    const found = want === "client"
+      ? !!(div.querySelector("#bbSend") && div.querySelector("#bbMatchFill") && !div.querySelector("[data-bb-slider]"))
+      : div.querySelectorAll("[data-bb-slider]").length === 3 && !div.querySelector("#bbMatchFill") && !div.querySelector("#bbPageTarget");
+    div.remove();
+    return found;
+  })()`);
+  check("other role screen verified on a stub view (" + want + ", seeds never flipped)", stubOk);
+  await bbFinishRound();
 }
 
 /* Run 4: Level 3 again, this time with you dealt onto the dance crew.
@@ -419,6 +552,8 @@ w.addEventListener("load", async () => {
     await level2();
     await level3();
     await level4();
+    const bbRole = await level5();
+    await bbOtherRole(bbRole);
     await fullscreen();
     $("#replay").click(); await sleep(50);
     log("replay pressed");

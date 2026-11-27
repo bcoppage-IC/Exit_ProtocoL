@@ -352,7 +352,7 @@ const BOOST = 2;           // type boost per bonus attribute
 const ABILITY = {
   focus:      { name: "Focus",         per: 0.10, what: "safe accusation" },
   collab:     { name: "Collaboration", per: 0.10, what: "gift costs 1 heart less (min 1)" },
-  initiative: { name: "Initiative",    per: 0,    what: "vote points (applies in Levels 5 and 6)" },
+  initiative: { name: "Initiative",    per: 0,    what: "vote points (applies in Level 6)" },
   grit:       { name: "Grit",          per: 0.05, what: "extra heart at round end" },
   composure:  { name: "Composure",     per: 0.10, what: "sabotage drains only 1" },
 };
@@ -3466,7 +3466,8 @@ class Game {
   /* Player-scoped read-only view. The client sees the targets, all team values, the feed, the
      cooldown, a meter rounded to steps of 10, and the twist flag. A builder sees their own
      section and setting ids, all team values, the feed, and the twist flag, never the targets,
-     the meter, or any hint math. Never bot flags, exact scores, or other teams. */
+     the meter, or any hint math while the trial runs. Once it closes, everyone sees the
+     targets (the design they built against). Never bot flags, exact scores, or other teams. */
   blindBuildView(p) {
     const t = this.round && this.round.trial;
     if (!(t instanceof Trial.BlindBuildTrial)) return null;
@@ -3518,6 +3519,8 @@ class Game {
       values: t.valuesFor(team),
       feed: t.feedFor(team),
       twist: t.twistFlag(team),
+      /* After close the design is revealed to everyone (a copy, like the client's). */
+      ...(done ? { targets: t.targetsFor(team) } : {}),
     };
   }
   _resolvePlayer(playerOrId) {

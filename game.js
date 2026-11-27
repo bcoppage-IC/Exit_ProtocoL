@@ -95,7 +95,7 @@ const freshMirror=()=>({phase:0,pen:0,links:{},rack:[],rackBag:null,rackNext:0,f
   sound:45,soundOk:false,hold:0,spikeAt:0,micRound:0,micIdx:0,micOk:false,micSeq:null,micHideAt:0});
 
 /* Trials past this level are still being built; their Next card stays locked. */
-const BUILT_LEVELS=4;
+const BUILT_LEVELS=5;
 /* Anomalies: the 3 CLUES above are the only ones that count. Ghosts give hints only. */
 const anomaliesFound=()=>CLUES.filter(c=>S.found[c.id]).length;
 const STEPS=["Sign in","Menu","Wardrobe","Work style","Arrival","Briefing","Open Floor","Trial","Glitch Report","Stats Update"];
@@ -139,6 +139,9 @@ const BRIEFINGS={
   4:{title:"Geek Week: Testing Challenge",
      memo:"Medline's review board meets at the end of the week, and the incident reports are still sitting in the database. Pull them up: complete each query by filling the blanks with the right keywords in the right clause order, then Check your work. A wrong check costs one mistake. The trial ends when the timer runs out, not a second before. Step up and close the gap.",
      phase:"Week 6 (Oct 5 \u2013 Oct 9): Geek Week, incident report pull for the Medline review",shops:"LW6A Adaptability · LW6B Team Inclusion Audit · BW6B Organize for Outcomes · W6A Reframing for Growth"},
+  5:{title:"Sprint 2: Blind Build",
+     memo:"Signal needs its landing page today. One of you has seen the client's design. Everyone else has not. Client: watch the page and send hints. Builders: tune your section until it matches. The client may change their mind. Stay in sync.",
+     phase:"Weeks 7\u20138: Sprint 2, the Signal landing page build, client check-ins",shops:"LW7A Values Map · LW7B Working Blind · W7A Design Handoff"},
 };
 
 /* ---------- state ---------- */
@@ -169,7 +172,7 @@ const sopDone=()=>!!G&&G.didRun("runTrial");
 const accDone=()=>!!G&&G.didRun("endGlitchReport");
 const gwClosed=()=>!!G&&G.didRun("lockIn");
 const roundDone=()=>!!G&&G.didRun("finishRound");
-function endSession(){if(gwView&&gwView.cleanup)gwView.cleanup();gwView=null;G=null;ME=null;MYTEAM=null}
+function endSession(){if(gwView&&gwView.cleanup)gwView.cleanup();gwView=null;if(bbv&&bbv.cleanup)bbv.cleanup();bbv=null;G=null;ME=null;MYTEAM=null}
 /* Sign out keeps only the display name, saved under the email. Look, tool and progress reset.
    The name comes back on the next sign-in with the same email. */
 const NAMES={};
@@ -237,7 +240,7 @@ function afterClose(closed){
     else if(n==="statsUpdate")S.prog.done=Math.max(S.prog.done,G.level);
   }
   render()}
-setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop();mirrorTick();gwTick()},250);
+setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop();mirrorTick();gwTick();bbTick()},250);
 
 /* ---------- navigation ---------- */
 function canBack(){if(S.step===0)return false;if(S.maxStep>=5&&S.step<=4)return false;return true}
@@ -448,17 +451,17 @@ function geekWeekView(){
 }
 function gwTick(){if(S.step!==7||!G||!G.round||R().trialKind!=="geekWeek"||!gwView||!gwView.tick)return;const s=G.secondsLeft();gwView.tick(fmt(s==null?0:s),s!=null&&s<=10)}
 
-/* Level 5 Blind Build: the rules are built; the real screen comes next. This placeholder keeps
-   the level openable through the dev jump and shows the ranking once the timer closes. */
-function bbView(){const hit=G.round.drainOn(ME);
-  return `<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>
-${hit?`<div class="toast"><b>&gt; ALERT:</b> someone on your team sabotaged you. ${AN[R().attr]} −${hit}. Remember this at the all-hands.</div>`:""}
-<p class="hint">Blind Build screen coming next. The System runs the trial on a countdown and closes it when the time runs out.</p>
-${sopDone()?bbResult():""}`}
-function bbResult(){const v=G.blindBuildView(ME);if(!v||!v.ranking)return "";
-  return `<div class="result"><b style="color:${MYTEAM.won?"var(--ok)":"var(--bad)"}">Team ${MYTEAM.won?"WIN":"LOSS"}. Score ${v.mine.shownScore} of ${EP.BlindBuildTrial.MAX_SCORE}.</b>
-  <span class="hint">Ranking: ${v.ranking.map(x=>`${x.place}. ${esc(x.teamName)} (${x.shownScore})`).join(" · ")}. Top ${EP.Trial.winners(v.ranking.length)} of ${v.ranking.length} teams win.</span>
-  <span class="hint">Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.</span></div>`}
+/* Level 5 Blind Build: the page screen lives in blindbuild-view.js. bbv keeps the mounted view
+   so bind, tick, and cleanup reach it between renders. */
+let bbv=null;
+function bbView(){
+  bbv=BlindBuildView.screen({game:G,me:ME,state:S.trialUI,
+    header:()=>{const hit=G.round.drainOn(ME);return `<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>${hit?`<div class="toast"><b>&gt; ALERT:</b> someone on your team sabotaged you. ${AN[R().attr]} −${hit}. Remember this at the all-hands.</div>`:""}`},
+    costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
+    onRender:render});
+  return bbv.html;
+}
+function bbTick(){if(S.step!==7||!G||!G.round||R().trialKind!=="blindBuild"||!bbv||!bbv.tick)return;const s=G.secondsLeft();bbv.tick(fmt(s==null?0:s),s!=null&&s<=10)}
 
 /* Audience attention: the trial timer counts down from 100%; mistakes drain it faster.
    baseBoost resets the meter to full when showtime starts; danceBoost is the dance crew holding the room. */
@@ -824,7 +827,7 @@ addEventListener("keydown",e=>{if(e.key!=="Escape"&&e.key!=="Esc")return;const w
 
 /* ---------- render + bind ---------- */
 function render(){
-  if(gwView&&gwView.cleanup)gwView.cleanup();gwView=null;
+  if(gwView&&gwView.cleanup)gwView.cleanup();gwView=null;if(bbv&&bbv.cleanup)bbv.cleanup();bbv=null;
   if(S.step===7&&!S.sop.pile.length)S.sop.pile=shuffle([...SOP,DECOY]);
   stopWorld();chrome();$("#stage").innerHTML=V[S.step]();bind();BOARD.refresh();
   document.body.classList.toggle("mapscreen",!!$("#world"));
@@ -881,6 +884,7 @@ function bind(){
     on("#runTrial",()=>readyUp("trialRun"));
   }
   if(S.step===7&&R().trialKind==="geekWeek"&&gwView&&gwView.bind)gwView.bind(document);
+  if(S.step===7&&R().trialKind==="blindBuild"&&bbv&&bbv.bind)bbv.bind(document);
   if(S.step===7&&R().trialKind==="mirror"){
     $$("[data-login]").forEach(b=>b.onclick=()=>grabSignal(+b.dataset.login));
     $$("[data-mteam]").forEach(b=>b.onclick=()=>plugCable(b.dataset.mteam));

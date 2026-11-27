@@ -106,7 +106,8 @@ PASS  Client twist flag is a plain boolean
 PASS  Ranking is hidden before the trial closes
 PASS  View is null for players not in the game
 PASS  After close: ranking with rounded shownScore only (0 to 100)
-PASS  After close: builder view still hides targets
+PASS  After close: builder view shows the design (targets)
+PASS  After close: view targets are a copy (mutating them changes nothing)
 -- 11. Registration, round data, and fast-forward
 PASS  Trial.forRound returns BlindBuildTrial for Level 5
 PASS  Round.LEVELS[4] is Blind Build with collab cost 4, not judged
@@ -114,4 +115,4 @@ PASS  Level 6 is unchanged (judged, composure, cost 5)
 PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
 PASS  Level 5 ran to a close on the way (wins recorded)  -> true,true,false,false
 
-104 passed, 0 failed
+105 passed, 0 failed
