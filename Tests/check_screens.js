@@ -5014,6 +5014,9 @@ async function level7PreviewCases() {
   check("Ctrl+Shift+0 plays the lose cutscene", !!$(".xcs") && $(".xcs").dataset.outcome === "lose");
   $("#xcsSkip").click(); await sleep(30);
   check("Skip ends the lose cutscene", !$(".xcs"));
+  w.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'L', code: 'KeyL', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))"); await sleep(60);
+  check("Ctrl+Shift+L also plays the lose cutscene (Windows often takes Ctrl+Shift+0)", !!$(".xcs") && $(".xcs").dataset.outcome === "lose");
+  $("#xcsSkip").click(); await sleep(30);
   /* Real outcome (no dev override): the cutscene picks what Game.exitOutcome(ME) says. */
   const real = w.eval("G.exitOutcome(ME)");
   w.eval("window._xcs = ExitCutscenes.play({ game: G, me: ME, avatar: () => avatarSVG(S.av, {}), elevator: elevatorPreviewHTML })"); await sleep(40);

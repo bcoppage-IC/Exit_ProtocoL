@@ -1021,7 +1021,7 @@ addEventListener("keydown",e=>{if(!DEV_JUMP)return;const lv=devJumpLevel(e);if(!
 /* ================= LEVEL 7 PREVIEWS (in progress: not wired into the Level 7 round yet) =================
    The Host stands in Reception on the floor map and gives one riddle that points to All Skate.
    Dev only, like the dev jump: Ctrl+Shift+8 = the Host's riddle, Ctrl+Shift+9 = the win cutscene,
-   Ctrl+Shift+0 = the lose cutscene (also devHostRiddle(), devExitCutscene("win" | "lose")).
+   Ctrl+Shift+L (or Ctrl+Shift+0) = the lose cutscene (also devHostRiddle(), devExitCutscene("win" | "lose")).
    Previews only read the game; they never change it. */
 const HOST_LINES=[
   "Welcome, intern! I'm the Host. Ready to crack the simulation?",
@@ -1048,6 +1048,7 @@ let exitPreview=null;
 function devExitCutscene(kind){if(!DEV_JUMP)return;if(!G||!ME)devJump(7);if(exitPreview)exitPreview.skip();
   exitPreview=ExitCutscenes.play({game:G,me:ME,outcome:kind==="win"?"win":"lose",avatar:()=>avatarSVG(S.av,{label:S.name}),elevator:elevatorPreviewHTML,onDone:()=>{exitPreview=null}})}
 addEventListener("keydown",e=>{if(!DEV_JUMP||!e.ctrlKey||!e.shiftKey||e.altKey||e.metaKey)return;
-  const k=e.code==="Digit8"||e.key==="8"?"host":e.code==="Digit9"||e.key==="9"?"win":e.code==="Digit0"||e.key==="0"?"lose":null;
+  /* Ctrl+Shift+0 is often taken by Windows (keyboard layout switch), so the lose cutscene also opens on Ctrl+Shift+L. */
+  const k=e.code==="Digit8"||e.key==="8"?"host":e.code==="Digit9"||e.key==="9"?"win":e.code==="Digit0"||e.key==="0"||e.code==="KeyL"||e.key==="L"||e.key==="l"?"lose":null;
   if(!k)return;e.preventDefault();if(k==="host")devHostRiddle();else devExitCutscene(k)});
 render();
