@@ -143,5 +143,9 @@ PASS  Level 5 ran to a close on the way (wins recorded)  -> false,true,false,tru
 -- 12. Stuck players are not picked as client when an active teammate exists
 PASS  Stuck players are never picked as client when an active teammate exists (20 seeds)
 PASS  When no active teammate exists, client pick falls back to team.members
+-- 13. Large lobby (8 teams of 3) sleeps through full 160 s without throwing
+PASS  8 teams of 3 sleep 160 s through Blind Build without throwing  -> ok
+PASS  Trial closed and ranked all 8 teams
+PASS  Every team fired the twist and got hints
 
-131 passed, 0 failed
+134 passed, 0 failed

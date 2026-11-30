@@ -615,5 +615,21 @@ console.log("-- 12. Stuck players are not picked as client when an active teamma
     !!fallbackClient && allStuck.includes(fallbackClient));
 }
 
+console.log("-- 13. Large lobby (8 teams of 3) sleeps through full 160 s without throwing");
+{
+  const { g, teams, clock } = mkGame(63, [], 3, 8);
+  const t = openTrial(g);
+  let threw = null;
+  try {
+    clock.now += 160000;
+    g.tick(clock.now);
+  } catch (e) {
+    threw = e;
+  }
+  expect("8 teams of 3 sleep 160 s through Blind Build without throwing", !threw, threw ? threw.message : "ok");
+  expect("Trial closed and ranked all 8 teams", g.didRun("runTrial") && !!t.ranking && t.ranking.length === 8);
+  expect("Every team fired the twist and got hints", teams.every(tm => t.twistFlag(tm) && t.feedFor(tm).length > 0));
+}
+
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

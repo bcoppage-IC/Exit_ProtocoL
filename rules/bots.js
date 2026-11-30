@@ -444,9 +444,10 @@ const Bots = {
   blindBuild(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
     if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    const maxIter = Math.max(500, game.players.length * 100);
     let guard = 0;
     for (;;) {
-      if (++guard > 500) throw new Error("Blind Build bot loop.");
+      if (++guard > maxIter) throw new Error("Blind Build bot loop.");
       let best = null, bestAt = Infinity;
       for (const p of game.players) {
         if (!p.isBot || p.isStuck() || p.idle) continue;
