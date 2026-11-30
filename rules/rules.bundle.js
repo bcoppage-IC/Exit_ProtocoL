@@ -1161,10 +1161,11 @@ class Gift {
     return { ok: true, gift: rec, ...rec };
   }
 
-  /* Decline (or "expired" when no one answered): the giver gets the hearts back. */
-  static decline(round, rec, status = "declined") {
+  /* Decline (or "expired" when no one answered): the giver gets the hearts back.
+     force: used when auto-declining pending gifts on a team switch, including for idle players. */
+  static decline(round, rec, status = "declined", { force = false } = {}) {
     if (rec.status !== "pending") return { ok: false, reason: "This gift was already answered." };
-    if (status === "declined" && rec.receiver.idle) return { ok: false, reason: "You are idle." };
+    if (!force && status === "declined" && rec.receiver.idle) return { ok: false, reason: "You are idle." };
     rec.giver.hearts.refund(rec.cost);
     rec.status = status;
     return { ok: true, gift: rec, ...rec };
@@ -1240,6 +1241,11 @@ class Round {
     // Only a gift accepted in the gift window saves a player from a missed check-in.
     return accept ? Gift.accept(this, gift, { savesAttendance: this.step === "giftWindow" })
                   : Gift.decline(this, gift);
+  }
+  declinePendingFor(player) {
+    return Gift.pending(this)
+      .filter(g => g.giver === player || g.receiver === player)
+      .map(g => Gift.decline(this, g, "declined", { force: true }));
   }
   accuse(accuser, target, team, rng) { return Accusation.apply(this, accuser, target, team, rng); }
   endGlitchReport() {
@@ -8066,19 +8072,24 @@ class Game {
      A player who sabotaged this round cannot switch that round.
      Stuck players are spectators and cannot switch. */
   switchTeam(p, to) {
-    const from = this.teamOf(p);
+    const pl = this._resolvePlayer(p);
+    const target = (to && typeof to === "object") ? to : this.teams.find(t => t.id === to);
+    const from = pl ? this.teamOf(pl) : null;
     const why = this.wrongStep("openFloor") ||
-      (!this.teams.includes(to) ? "No such team." : null) ||
-      (from === to ? "You are already on that team." : null) ||
-      (p.isStuck() ? "You are Stuck." : null) ||
-      (p.sabotagesThisRound > 0 ? "You sabotaged this round. You cannot switch teams this round." : null) ||
+      (!pl ? "Unknown player." : null) ||
+      (!from ? "No team for player." : null) ||
+      (!this.teams.includes(target) ? "No such team." : null) ||
+      (from === target ? "You are already on that team." : null) ||
+      (pl.isStuck() ? "You are Stuck." : null) ||
+      (pl.sabotagesThisRound > 0 ? "You sabotaged this round. You cannot switch teams this round." : null) ||
       (from.size() - 1 < Team.MIN ? from.name + " would drop below " + Team.MIN + " members." : null) ||
-      (to.size() + 1 > Team.MAX ? to.name + " is full (" + Team.MAX + " members)." : null);
+      (target.size() + 1 > Team.MAX ? target.name + " is full (" + Team.MAX + " members)." : null);
     if (why) return { ok: false, reason: why };
-    from.remove(p);
-    to.add(p);
-    this.log.push({ level: this.level, event: "switchTeam", player: p.id, from: from.id, to: to.id });
-    return { ok: true, from, to };
+    if (this.round) this.round.declinePendingFor(pl);
+    from.remove(pl);
+    target.add(pl);
+    this.log.push({ level: this.level, event: "switchTeam", player: pl.id, from: from.id, to: target.id });
+    return { ok: true, from, to: target };
   }
 
   /* 2. Trial. The round's Trial ranks the teams; the top half win.
@@ -9272,6 +9283,23 @@ class Game {
         look: { ...m.look },
         status: m.boardStatus(),
         isMe: m === pl,
+      })),
+    };
+  }
+  switchOptions(p) {
+    const pl = this._resolvePlayer(p);
+    const from = pl ? this.teamOf(pl) : null;
+    if (!pl || !from) return null;
+    return {
+      open: this.step === "openFloor",
+      minSize: Team.MIN,
+      maxSize: Team.MAX,
+      currentTeamId: from.id,
+      teams: this.teams.map(t => ({
+        id: t.id,
+        name: t.name,
+        size: t.size(),
+        isMine: t === from,
       })),
     };
   }

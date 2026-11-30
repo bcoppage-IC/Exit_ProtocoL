@@ -11,6 +11,7 @@ const REQUIRED_SCREEN_FILES = [
   "world-map.js",
   "pixel-art.js",
   "board.js",
+  "switch-view.js",
   "attendance-view.js",
   "fullscreen-view.js",
   "splitbrief-view.js",

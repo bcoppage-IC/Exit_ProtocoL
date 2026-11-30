@@ -71,10 +71,11 @@ class Gift {
     return { ok: true, gift: rec, ...rec };
   }
 
-  /* Decline (or "expired" when no one answered): the giver gets the hearts back. */
-  static decline(round, rec, status = "declined") {
+  /* Decline (or "expired" when no one answered): the giver gets the hearts back.
+     force: used when auto-declining pending gifts on a team switch, including for idle players. */
+  static decline(round, rec, status = "declined", { force = false } = {}) {
     if (rec.status !== "pending") return { ok: false, reason: "This gift was already answered." };
-    if (status === "declined" && rec.receiver.idle) return { ok: false, reason: "You are idle." };
+    if (!force && status === "declined" && rec.receiver.idle) return { ok: false, reason: "You are idle." };
     rec.giver.hearts.refund(rec.cost);
     rec.status = status;
     return { ok: true, gift: rec, ...rec };

@@ -48,7 +48,7 @@ classDiagram
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
-    +playerById(id), playerLook(p), teamRoster(p), playerState(p, draft), roundSummary(p), sabotageOptions(p), giftOptions(p), answerGiftByIndex(p, index, accept)
+    +playerById(id), playerLook(p), teamRoster(p), switchOptions(p), playerState(p, draft), roundSummary(p), sabotageOptions(p), giftOptions(p), answerGiftByIndex(p, index, accept)
     +recordAnomaly(p, id), anomaliesFor(p)
     +board() public view
     +results() endings
@@ -206,7 +206,7 @@ classDiagram
     +sopBoards, sopResults, mirrorResults, trialPayments, bool sopTimedOut, earnings, quietHearts, gritBonus
     +steps, step, LEVELS$, STEPS$
     +nextStep(), saboteurs(), drainOn(p), caughtOn(team, except)
-    +sabotage(), gift(), answerGift(), accuse(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
+    +sabotage(), gift(), answerGift(), declinePendingFor(player), accuse(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +toJSON(), fromJSON(data)$
   }
 
@@ -274,7 +274,7 @@ classDiagram
     +sabotages[]  actor, target, drain, cost
     +accusations[]  accuser, target, correct, safe
     +gifts[]  giver, receiver, pts, cost, status
-    +sabotage(), gift(), answerGift(), accuse()
+    +sabotage(), gift(), answerGift(), declinePendingFor(player), accuse()
     +endGlitchReport(), closeGlitchReport(), closeGiftWindow()
   }
 
