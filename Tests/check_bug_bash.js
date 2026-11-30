@@ -75,7 +75,7 @@ console.log("-- 2. Each player gets 2 easy, 2 medium, 1 hard, the same for the s
   expect("same seed, same deal and fix orders", dealOf(ta, a.ps) === dealOf(tb, b.ps));
   expect("a different seed deals differently", dealOf(ta, a.ps) !== dealOf(tc, c.ps));
   const used = new Set(a.ps.flatMap(p => seriesOf(ta, p).series.map(x => x.id)));
-  expect("the deal uses the whole bank across 16 players", used.size === BUG_BASH.PUZZLES.length, used.size + " of 12");
+  expect("the deal uses the whole bank across 16 players", used.size === BUG_BASH.PUZZLES.length, used.size + " of " + BUG_BASH.PUZZLES.length);
 }
 
 console.log("-- 3. Find and fix: wrong clicks and wrong picks each count");

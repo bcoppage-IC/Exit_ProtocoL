@@ -1,12 +1,12 @@
 /* Puzzle proof for the Level 6 Bug Bash bank (rules/bugBashData.js).
-   1. Shape: 12 puzzles, 3 per language, 4 per difficulty, 1 of each difficulty per language;
+   1. Shape: 14 puzzles (5 easy, 5 medium, 4 hard), 3 or 4 per language, every difficulty in every language;
       a valid, clickable bug token; exactly 1 correct choice out of 3; one-line why note.
    2. Beginner concepts only: no class, async, await, =>, import, this, or [... for ...].
    3. JavaScript: the broken code throws the stated error in node; the correct fix runs clean;
       each wrong fix still throws.
    4. Python: the same with python (if python is not on PATH, says so and runs nothing).
    5. HTML and CSS: simple rules. HTML: every tag well formed, known tag names, open and close
-      tags balance. CSS: braces balance, every declaration is "known-property: value;", the
+      tags balance, attributes are allowed on their tag. CSS: braces balance, every declaration is "known-property: value;", the
       selector matches the puzzle's markup. Broken and wrong versions must fail; the fix must pass.
    Run from the repo folder:  node Tests/check_bug_bash_bank.js */
 const { spawnSync } = require("child_process");
@@ -27,11 +27,13 @@ const errorType = p => errorLine(p).split(":")[0].trim();
 
 /* ----- 1. Shape ----- */
 console.log("-- 1. Bank shape");
-expect("12 puzzles", PUZZLES.length === 12, PUZZLES.length);
+expect("14 puzzles", PUZZLES.length === 14, PUZZLES.length);
 const langs = ["html", "css", "python", "javascript"], diffs = ["easy", "medium", "hard"];
-expect("3 puzzles per language", langs.every(l => PUZZLES.filter(p => p.language === l).length === 3));
-expect("4 puzzles per difficulty", diffs.every(d => PUZZLES.filter(p => p.difficulty === d).length === 4));
-expect("each language has one easy, one medium and one hard", langs.every(l => diffs.every(d => PUZZLES.filter(p => p.language === l && p.difficulty === d).length === 1)));
+const countOf = (key, val) => PUZZLES.filter(p => p[key] === val).length;
+expect("3 or 4 puzzles per language", langs.every(l => countOf("language", l) >= 3 && countOf("language", l) <= 4), langs.map(l => l + " " + countOf("language", l)).join(", "));
+expect("5 easy, 5 medium and 4 hard", countOf("difficulty", "easy") === 5 && countOf("difficulty", "medium") === 5 && countOf("difficulty", "hard") === 4, diffs.map(d => d + " " + countOf("difficulty", d)).join(", "));
+expect("each language has at least one easy, one medium and one hard", langs.every(l => diffs.every(d => PUZZLES.some(p => p.language === l && p.difficulty === d))));
+expect("enough puzzles for every series slot (2 easy, 2 medium, 1 hard)", BUG_BASH.SERIES.every(d => countOf("difficulty", d) >= BUG_BASH.SERIES.filter(x => x === d).length));
 expect("ids are unique", new Set(PUZZLES.map(p => p.id)).size === PUZZLES.length);
 expect("every bug index points at a clickable (not blank) token",
   PUZZLES.every(p => Number.isInteger(p.bug) && p.bug >= 0 && p.bug < p.tokens.length && !isSpace(p.tokens[p.bug])),
@@ -95,6 +97,17 @@ if (!pyCmd) {
 console.log("-- 5. HTML and CSS rule checks");
 const HTML_TAGS = new Set(["p", "h1", "h2", "h3", "div", "span", "b", "a", "img", "ul", "li", "button"]);
 const VOID = new Set(["img"]);
+/* Attributes each tag may carry (plus class and id on any tag). */
+const ATTRS = { img: new Set(["src", "alt"]), a: new Set(["href"]) };
+const attrProblem = (name, attrText) => {
+  for (const m of attrText.matchAll(/([a-z-]+)="/g)) {
+    const a = m[1];
+    if (a === "class" || a === "id") continue;
+    if (!(ATTRS[name] && ATTRS[name].has(a))) return "attribute " + a + " not allowed on " + name;
+  }
+  if (name === "img" && !/\bsrc="/.test(attrText)) return "img has no src";
+  return null;
+};
 function htmlProblem(src) {
   const stack = [];
   let i = 0;
@@ -106,8 +119,10 @@ function htmlProblem(src) {
     if (gt < 0 || (nextLt >= 0 && nextLt < gt)) return "tag not closed with >";
     const m = src.slice(lt + 1, gt).match(/^(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"]*")*)\s*$/);
     if (!m) return "badly formed tag <" + src.slice(lt + 1, gt) + ">";
-    const [, close, name] = m;
+    const [, close, name, attrs] = m;
     if (!HTML_TAGS.has(name)) return "unknown tag " + name;
+    const bad = attrProblem(name, attrs || "");
+    if (bad) return bad;
     if (close) { if (stack.pop() !== name) return "end tag " + name + " does not match"; }
     else if (!VOID.has(name)) stack.push(name);
     i = gt + 1;

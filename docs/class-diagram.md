@@ -381,7 +381,7 @@ classDiagram
   class BugBashData {
     <<data, bugBashData.js>>
     +BUG_BASH  seconds, series, scoring, bot pacing
-    +BUG_BASH.PUZZLES  12 puzzles: HTML, CSS, Python, JavaScript x easy, medium, hard
+    +BUG_BASH.PUZZLES  14 puzzles (5 easy, 5 medium, 4 hard) in HTML, CSS, Python, JavaScript
   }
   class Level4Data {
     <<data, level4Data.js>>

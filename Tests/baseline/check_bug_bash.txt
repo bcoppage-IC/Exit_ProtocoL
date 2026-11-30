@@ -10,7 +10,7 @@ PASS  no player gets the same puzzle twice
 PASS  every fix order is a shuffle of the 3 choices
 PASS  same seed, same deal and fix orders
 PASS  a different seed deals differently
-PASS  the deal uses the whole bank across 16 players  -> 12 of 12
+PASS  the deal uses the whole bank across 16 players  -> 14 of 14
 -- 3. Find and fix: wrong clicks and wrong picks each count
 PASS  the view starts on puzzle 1, step find, no fix choices yet
 PASS  clicking a blank (whitespace) token is refused and costs nothing  -> Click a piece of the code.

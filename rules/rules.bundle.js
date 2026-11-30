@@ -6557,6 +6557,15 @@ const PUZZLES = [
     why: "The word print was missing a letter, so Python did not know what prnt meant.",
   },
   {
+    id: "py-easy-2", language: "python", difficulty: "easy",
+    tokens: ["print", "(", "\"Ready to test", ")"],
+    bug: 2,
+    error: "File \"main.py\", line 1\nSyntaxError: unterminated string literal (detected at line 1)",
+    choices: [{ label: "\"Ready to test\"", code: "\"Ready to test\"" }, { label: "\"Ready to test'", code: "\"Ready to test'" }, { label: "'Ready to test\"", code: "'Ready to test\"" }],
+    correct: 0,
+    why: "Text needs a quote mark at both ends, and this text had an opening quote but no closing one.",
+  },
+  {
     id: "py-medium", language: "python", difficulty: "medium",
     tokens: ["team_name", " ", "=", " ", "\"Signal\"", "\n", "print", "(", "team_name", ".", "Upper", "(", ")", ")"],
     bug: 10,
@@ -6593,6 +6602,15 @@ const PUZZLES = [
     choices: [{ label: "</h1>", code: "</h1>" }, { label: "</h3>", code: "</h3>" }, { label: "<h1>", code: "<h1>" }],
     correct: 0,
     why: "A tag has to close with the same name it opened with, and this heading opened as h1 but closed as h2.",
+  },
+  {
+    id: "html-medium-2", language: "html", difficulty: "medium",
+    tokens: ["<img", " ", "scr", "=", "\"badge.png\"", " ", "alt", "=", "\"Gold badge\"", ">"],
+    bug: 2,
+    error: "Error: Attribute \"scr\" not allowed on element \"img\" at this point. Line 1.",
+    choices: [{ label: "src", code: "src" }, { label: "source", code: "source" }, { label: "href", code: "href" }],
+    correct: 0,
+    why: "An image finds its picture through a setting named src, short for source, and here the letters were swapped.",
   },
   {
     id: "html-hard", language: "html", difficulty: "hard",
