@@ -4965,6 +4965,7 @@ async function level6BugBashCases() {
   check("a wrong piece counts one wrong try and says so", /One wrong try/.test(($("#bugMark") || {}).textContent || "") && w.eval("G.bugBashView(ME).puzzle.wrong") === 1);
   $('[data-bug-tok="' + pz.bug + '"]').click(); await sleep(30);
   check("the right piece opens step 2 with 3 fixes and highlights the piece", !!$("#bugFixes") && $$("[data-bug-fix]").length === 3 && !!$(".bug-tok.picked") && /Found it/.test($("#bugMark").textContent));
+  check("fix choice buttons have descriptive aria-labels", $$("[data-bug-fix]").every((b, i) => b.getAttribute("aria-label") === "Fix option " + (i + 1) + ": " + b.textContent.trim()));
   const wrongFix = $$("[data-bug-fix]").find(b => b.textContent.trim() !== pz.label);
   wrongFix.click(); await sleep(30);
   check("a wrong fix counts a wrong try and keeps step 2", /does not work/.test($("#bugMark").textContent) && w.eval("G.bugBashView(ME).puzzle.wrong") === 2 && $$("[data-bug-fix]").length === 3);

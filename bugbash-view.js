@@ -71,7 +71,7 @@
         : state.bugMark === "skipped" ? `<span class="bug-mark" id="bugMark">Skipped. It comes back after the others.</span>`
         : "";
       const fixes = !finding && pz.choices
-        ? `<div class="bug-fixes" id="bugFixes">${pz.choices.map((c, i) => `<button type="button" class="bug-fix" data-bug-fix="${i}"><code>${esc(c)}</code></button>`).join("")}</div>`
+        ? `<div class="bug-fixes" id="bugFixes">${pz.choices.map((c, i) => `<button type="button" class="bug-fix" data-bug-fix="${i}" aria-label="${esc("Fix option " + (i + 1) + ": " + c)}"><code>${esc(c)}</code></button>`).join("")}</div>`
         : "";
       body = `
 <div class="panel bug-panel"><div class="row" style="justify-content:space-between"><span class="label" id="bugHead" tabindex="-1">${esc(LANG[pz.language] || pz.language)} · ${esc(pz.difficulty)}</span><span class="hint">Wrong tries on this puzzle: ${pz.wrong}</span></div>
