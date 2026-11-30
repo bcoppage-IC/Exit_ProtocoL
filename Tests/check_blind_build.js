@@ -589,5 +589,31 @@ console.log("-- 11. Registration, round data, and fast-forward");
     teams6.map(tm => String(tm.trialResults && tm.trialResults[5])).join(","));
 }
 
+console.log("-- 12. Stuck players are not picked as client when an active teammate exists");
+{
+  let alwaysActive = true;
+  for (let seed = 200; seed < 220; seed++) {
+    const ps = Array.from({ length: 4 }, (_, i) => Bots.makePlayer(500 + i, "SC" + i, ["coop", "indep", "contra"][i % 3]));
+    ps[0].glitches = 2; ps[1].glitches = 2; ps[2].glitches = 2;   // 3 Stuck, only ps[3] active
+    const team = new Team({ id: "scT", name: "SC Team", members: ps });
+    const tr = new BlindBuildTrial(Rng.seeded(seed));
+    tr.start([team], 0);
+    if (clientOn(tr, team) !== ps[3]) alwaysActive = false;
+  }
+  expect("Stuck players are never picked as client when an active teammate exists (20 seeds)", alwaysActive);
+
+  const allStuck = Array.from({ length: 3 }, (_, i) => {
+    const p = Bots.makePlayer(520 + i, "AS" + i, "coop");
+    p.glitches = 2;
+    return p;
+  });
+  const stuckTeam = new Team({ id: "asT", name: "All Stuck", members: allStuck });
+  const trStuck = new BlindBuildTrial(Rng.seeded(221));
+  trStuck.start([stuckTeam], 0);
+  const fallbackClient = clientOn(trStuck, stuckTeam);
+  expect("When no active teammate exists, client pick falls back to team.members",
+    !!fallbackClient && allStuck.includes(fallbackClient));
+}
+
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

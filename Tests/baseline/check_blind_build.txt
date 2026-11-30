@@ -140,5 +140,8 @@ PASS  Round.LEVELS[4] is Blind Build with composure cost 4, not judged
 PASS  Level 6 is unchanged (judged, composure, cost 5)
 PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
 PASS  Level 5 ran to a close on the way (wins recorded)  -> false,true,false,true
+-- 12. Stuck players are not picked as client when an active teammate exists
+PASS  Stuck players are never picked as client when an active teammate exists (20 seeds)
+PASS  When no active teammate exists, client pick falls back to team.members
 
-129 passed, 0 failed
+131 passed, 0 failed

@@ -6103,10 +6103,10 @@ class BlindBuildTrial extends Trial {
     return Math.round(100 * (BLIND_BUILD.SCORE_ZERO_AT - d) / (BLIND_BUILD.SCORE_ZERO_AT - BLIND_BUILD.SCORE_FULL_WITHIN));
   }
 
-  /* Called by Game when the trial step opens. Picks one client per team by seeded Rng, deals the
-     sections to the builders (header and hero always; a team of 4 adds form or footer by seeded
-     Rng; a team of 5 gets all four), and draws every target evenly across the allowed ranges
-     (at least MIN_TARGET_GAP from the start value). */
+  /* Called by Game when the trial step opens. Picks one client per team from active teammates when
+     any exist (else all members) by seeded Rng, deals the sections to the builders (header and hero
+     always; a team of 4 adds form or footer by seeded Rng; a team of 5 gets all four), and draws
+     every target evenly across the allowed ranges (at least MIN_TARGET_GAP from the start value). */
   start(teams, now = 0) {
     if (this.#started) throw new Error("Blind Build already started.");
     /* One client plus one builder per section: a bigger team would overwrite a builder's section. */
@@ -6122,7 +6122,9 @@ class BlindBuildTrial extends Trial {
     const picks = BLIND_BUILD.SECTIONS;
     for (const team of teams) {
       const members = team.members;
-      const client = members[Math.floor(this.rng() * members.length)];
+      const active = team.active();
+      const pool = active.length ? active : members;
+      const client = pool[Math.floor(this.rng() * pool.length)];
       const builders = members.filter(p => p !== client);
       const sections = new Map();
       let third = null;
