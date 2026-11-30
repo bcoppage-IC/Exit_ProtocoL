@@ -197,7 +197,7 @@ Hannah's file boundaries:
 
 ### Progress board
 - Read-only, open anytime (including voting), driven by `Game.board()`.
-- Shows: per-player name, team, status (priority: `Stuck > Glitching > Idle > At risk > Active`), per-team trial wins, past L6 submissions (name and level). Never shows type, stats/total, hearts, gifts, Skim, Cash Out, or anything revealing type.
+- Shows: per-player name, team, status (priority: `Stuck > Glitching > Idle > At risk > Active`), per-team trial wins. (`Game.board()` still returns `submissions` for old saves and tests, though `board.js` no longer renders a submissions panel.) Never shows type, stats/total, hearts, gifts, Skim, Cash Out, or anything revealing type.
 
 ## Bot behavior
 
