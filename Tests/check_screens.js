@@ -4953,7 +4953,7 @@ async function level5BlindBuildCases() {
   const res = $("#stage").innerHTML;
   check("Blind Build result shows a rounded score, the ranking, and the design next to the team page",
     /Team (WIN|LOSS)\. Score \d+ of 100/.test(res) && /Client's design/.test(res) && /Your team's page/.test(res) && $$("#stage .bb-resultpages .bb-page").length === 2);
-  check("Level 5 trial cost is Collaboration 4", w.eval('R().attr === "collab" && R().cost === 4'));
+  check("Level 5 trial cost is Composure 4", w.eval('R().attr === "composure" && R().cost === 4'));
 }
 
 /* Step 7: Level 6 writing/vote owned by Game, Bots.hooks, castVote close rules, judgedView privacy, and clean screens. */

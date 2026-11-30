@@ -1,4 +1,4 @@
--- 1. Save and load after every action (20 games, 5753 saves)
+-- 1. Save and load after every action (20 games, 5761 saves)
 PASS  both copies hold the same state after every action  -> all equal
 PASS  final endings match the game that never reloaded
 PASS  saved and loaded at every round step  -> intermission, briefing, openFloor, trial, glitchReport, giftWindow, lockIn, statsUpdate, graduation
@@ -32,4 +32,4 @@ PASS  the step still waits after loading
 PASS  the last Ready after loading starts Level 1
 PASS  an old save loads with an empty ready set (bots re-ready)  -> {"step":"intermission","readyCount":14,"total":16,"iAmReady":false}
 
-25 passed, 0 failed  (7.1 s)
+25 passed, 0 failed  (8.7 s)

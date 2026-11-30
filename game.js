@@ -190,8 +190,8 @@ const FAC_BY_LEVEL={
     7:["Teams play Geek Week (Initiative, cost 4). Each player gets their own queue of SQL puzzles: tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. The trial runs the full 3 minutes and never ends early.","Score is puzzles solved, averaged across the team, out of 15, plus light stat influence. Ties break to fewer team mistakes, then random. Top 2 of 4 teams win."],
   },
   5:{
-    5:["Reveal: Sprint 2 tests Collaboration. Every player pays 4 Collaboration after the trial."],
-    7:["Teams play Blind Build (Collaboration, cost 4). One teammate is the client and sees the target page settings. Every other teammate is a builder and owns one page section (color, alignment and size sliders), but never sees the targets: the client sends distance words (correct, very close, close, off, far, way off) with an optional closer or further trend, one hint every 2 seconds. With 60 seconds left the client changes their mind on one setting.","Score is how close every slider lands, averaged across the team as a percent out of 100, plus light stat influence. Ties break random. The trial runs the full 150 seconds. Top half win."],
+    5:["Reveal: Sprint 2 tests Composure. Every player pays 4 Composure after the trial."],
+    7:["Teams play Blind Build (Composure, cost 4). One teammate is the client and sees the target page settings. Every other teammate is a builder and owns one page section (color, alignment and size sliders), but never sees the targets: the client sends distance words (correct, very close, close, off, far, way off) with an optional closer or further trend, one hint every 2 seconds. With 60 seconds left the client changes their mind on one setting.","Score is how close every slider lands, averaged across the team as a percent out of 100, plus light stat influence. Ties break random. The trial runs the full 150 seconds. Top half win."],
   },
   6:{
     5:["Reveal: Sprint 3 tests Composure. Every player pays 5 Composure after the trial."],

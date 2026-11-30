@@ -576,8 +576,8 @@ console.log("-- 11. Registration, round data, and fast-forward");
   const { g } = mkGame(52, [0]);
   openTrial(g);
   expect("Trial.forRound returns BlindBuildTrial for Level 5", g.round.trial instanceof BlindBuildTrial);
-  expect("Round.LEVELS[4] is Blind Build with collab cost 4, not judged",
-    g.round.trialKind === "blindBuild" && g.round.trialName === "Blind Build" && g.round.attr === "collab" && g.round.cost === 4 && g.round.judged === false);
+  expect("Round.LEVELS[4] is Blind Build with composure cost 4, not judged",
+    g.round.trialKind === "blindBuild" && g.round.trialName === "Blind Build" && g.round.attr === "composure" && g.round.cost === 4 && g.round.judged === false);
   expect("Level 6 is unchanged (judged, composure, cost 5)",
     EP.Round.LEVELS[5].trialKind === "judged" && EP.Round.LEVELS[5].attr === "composure" && EP.Round.LEVELS[5].cost === 5);
 

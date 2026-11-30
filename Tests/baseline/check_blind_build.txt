@@ -136,9 +136,9 @@ PASS  After close: builder view shows the design (targets)
 PASS  After close: view targets are a copy (mutating them changes nothing)
 -- 11. Registration, round data, and fast-forward
 PASS  Trial.forRound returns BlindBuildTrial for Level 5
-PASS  Round.LEVELS[4] is Blind Build with collab cost 4, not judged
+PASS  Round.LEVELS[4] is Blind Build with composure cost 4, not judged
 PASS  Level 6 is unchanged (judged, composure, cost 5)
 PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
-PASS  Level 5 ran to a close on the way (wins recorded)  -> false,false,true,true
+PASS  Level 5 ran to a close on the way (wins recorded)  -> false,true,false,true
 
 129 passed, 0 failed
