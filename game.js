@@ -35,8 +35,6 @@ const TYPES=Object.fromEntries(EP.CharacterType.all().map(ct=>[ct.key,{ct,n:ct.n
 /* "1 heart per point", or "1 point costs 2 hearts, 2 points cost 3" */
 const giftCostText=ct=>ct.giftCost(1)===1&&ct.giftCost(2)===2?"1 heart per point":`1 point costs ${ct.giftCost(1)} hearts, 2 points cost ${ct.giftCost(2)}`;
 const ROUNDS=EP.Round.LEVELS.map(l=>({n:l.n,name:l.name,a:l.attr,c:l.cost}));
-const TEAM=[{n:"Juno",av:{body:1,skin:2,hair:7,hairC:3,top:1,topS:3,bot:0,botS:0,hat:4,extra:2,acc:0,tool:0}},{n:"Dex",av:{body:0,skin:8,hair:0,hairC:0,top:6,topS:2,bot:1,botS:0,hat:3,extra:0,acc:0,tool:3}},{n:"Mara",av:{body:0,skin:5,hair:9,hairC:1,top:2,topS:4,bot:0,botS:0,hat:0,extra:4,acc:1,tool:2}}];
-const OTHERS=[{t:"Team Wren",p:["Rook","Ivy","Sol","Kai"]},{t:"Team Finch",p:["Tess","Omar","Bea","Lin"]},{t:"Team Heron",p:["Nia","Theo","Ruth","Ash"]}];
 const SOP=EP.Trial.SopTrial.STEPS;   // the coffee SOP lives in the rules (Trial.SopTrial)
 const DECOY=EP.Trial.SopTrial.ENDLESS;
 const CLUES=[
@@ -222,10 +220,9 @@ let S=fresh();
    G is the Game object from rules/Game.js. It owns every rule number.
    ME is your Player. S above only holds screen state. */
 let G=null,ME=null,MYTEAM=null;
-const MATE=n=>G&&G.players.find(p=>p.name===n);
+const MATE=n=>(G&&ME&&G.teamOf(ME)&&G.teamOf(ME).mates(ME).find(p=>p.name===n))||(G&&G.players.find(p=>p.name===n))||null;
 function newSession(){
-  ({game:G,me:ME,team:MYTEAM}=EP.Bots.soloGame({me:{name:S.name,type:S.type,spend:S.spend},
-    myTeam:{name:"Team Kestrel",mates:TEAM.map(p=>p.n)},others:OTHERS.map(o=>({name:o.t,players:o.p})),
+  ({game:G,me:ME,team:MYTEAM}=EP.Bots.soloGame({me:{name:S.name,type:S.type,spend:S.spend,look:S.av},
     rng:EP.Rng.seeded(EP.Rng.randomSeed()),hooks:EP.Bots.hooks}));   /* seeded so the game can be saved; bots act through Game hooks */
   if(S.pendingL){G.recordAnomaly(ME,"L");S.pendingL=false}
 }
@@ -462,11 +459,11 @@ function screenContent(){
   if(S.menu==="badge")return `<span class="title">My Badge</span><div class="rule"></div>${badgeCard()}`;
   return `<span class="rec">LIVE · FLOOR 60</span><span class="title">The Office</span><div class="rule"></div><div class="mapwrap fog">${minimapSVG(false)}</div><p class="hint">Floor 60 of 7 floors. You won't see the whole floor until you walk it. Rooms marked LVL stay locked until later levels. Press <b>Play</b> to design your character and take the elevator up.</p>`;
 }
-function badgeCard(){const idn=String(((S.name.length*37)+S.email.length*11)%900+100),ps=G&&ME?G.playerState(ME):null,lv=ps?ps.level:0,dn=ps?ps.levelsDone:0,hasId=G&&ME&&G.anomaliesFor(ME).includes("id");
+function badgeCard(){const idn=String(((S.name.length*37)+S.email.length*11)%900+100),ps=G&&ME?G.playerState(ME):null,lv=ps?ps.level:0,dn=ps?ps.levelsDone:0,teamName=ps&&ps.teamName?ps.teamName:"Unassigned",hasId=G&&ME&&G.anomaliesFor(ME).includes("id");
   return `<div class="badgecard"><div class="bc-pic">${avatarSVG(S.av,{label:"Badge photo"})}</div><div class="bc-data">
    <span class="wide"><span class="k">Employee ID</span><br><button class="idline ${hasId?"found":""}" id="idline" style="color:#13294b">060-${idn} · <span class="flick">ATTEMPT 02</span></button></span>
    <span class="wide"><span class="k">Display name</span><br><span class="v">${esc(shownName())}</span></span>
-   <span><span class="k">Team</span><br><span class="v">Kestrel</span></span><span><span class="k">Cohort</span><br><span class="v">Cycle 60</span></span>
+   <span><span class="k">Team</span><br><span class="v">${esc(teamName)}</span></span><span><span class="k">Cohort</span><br><span class="v">Cycle 60</span></span>
    <span><span class="k">Level</span><br><span class="v">${lv}</span></span><span><span class="k">XP · ${dn} of 7 levels</span><div class="xp"><i style="width:${Math.round(dn/7*100)}%"></i></div></span>
   </div></div><div class="row" style="justify-content:center"><button class="btn outline" id="toWardrobe">Change look</button><button class="btn outline" id="toName">Change name</button></div>`}
 function packet(){return `<div style="display:grid;gap:12px">
@@ -527,10 +524,10 @@ ${S.type?`<div class="row" style="justify-content:space-between"><h3>Spend your 
   <span class="fin">final ${P.startValue(S.type,S.spend,a.k)}</span></div>`}).join("")}</div>`:""}`};
 
 function personRow(p,me){return `<div class="person"><span class="who">${avatarSVG(p.av,{head:true,label:p.n})}${esc(p.n)}${me?' <span class="tag m">you</span>':""}</span>${flag(p.st||"Active")}</div>`}
-V[4]=()=>{const t=T();if(!S.arrived)return elevatorScene();return `<div class="row" style="justify-content:space-between"><div><span class="chip b">Lobby · Code ${esc(S.code)}</span><h2 style="margin-top:8px">Floor 60 · Find your team</h2></div><span class="hint">Your team is waiting in All Skate. Explore while the intermission runs.</span></div>
+V[4]=()=>{const t=T();if(!S.arrived)return elevatorScene();const roster=G&&ME?G.teamRoster(ME):null,ordered=roster?[...roster.members.filter(m=>m.isMe),...roster.members.filter(m=>!m.isMe)]:[];return `<div class="row" style="justify-content:space-between"><div><span class="chip b">Lobby · Code ${esc(S.code)}</span><h2 style="margin-top:8px">Floor 60 · Find your team</h2></div><span class="hint">Your team is waiting in All Skate. Explore while the intermission runs.</span></div>
 ${worldHTML("lobby")}
 <div class="cols">
-  <div class="panel"><span class="label">Team Kestrel</span><div class="roster">${personRow({n:S.name,av:S.av,st:status()},true)}${TEAM.map(p=>personRow({...p,st:MATE(p.n).boardStatus()})).join("")}</div></div>
+  <div class="panel"><span class="label">${esc(roster?roster.teamName:"")}</span><div class="roster">${ordered.map(m=>personRow({n:m.name,av:m.look,st:m.status},m.isMe)).join("")}</div></div>
   <div class="panel"><span class="label">Secret path · ${t.path} <span class="tag s">${t.n}</span></span><p>${t.pathDesc}</p><span class="hint">Progress ${ME.pathProgress} / ${t.goal}. Only you can see this.</span></div>
   ${G&&G.level===7?`<div class="panel"><span class="label">Graduation check</span>${gradChecks()}</div>`:""}
 </div>`};
@@ -623,7 +620,7 @@ function trialMirrorScreen(){
     attrName:AN[R().attr],
     sabotageAlert:sabotageAlertHTML(),
     costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
-    avatarFor:p=>p===ME?S.av:(TEAM.find(x=>x.n===p.name)||{}).av||null,
+    avatarFor:p=>G?G.playerLook(p):null,
     onRender:render,
   });
   return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};
@@ -668,7 +665,7 @@ ${accDone()&&ME.sabotagesThisRound?`<div class="toast">${ME.caughtThisRound?`<b>
 <div class="panel"><span class="label">Accusation · one per player · teammates only</span>
 ${accDone()||a.done?`<p>${a.result===true?`<b style="color:var(--ok)">Correct.</b> ${esc(a.target)} sabotaged this round. You get +1 point at Stats Update.${T().ct.pathCounts(EP.CharacterType.PATH_EVENTS.correctAccusation)?` ${T().path} complete.`:""}`:a.result===false?`<b style="color:var(--bad)">Wrong.</b> ${esc(a.target)} didn't sabotage this round. ${a.safe?`Your Focus kept it from costing you anything.`:`You lost 1 point from your highest attribute.`}`:"You skipped your accusation."}</p>${!accDone()?`<p class="hint" id="accWait">Choice saved. Waiting for the Glitch Report timer to finish.</p>`:""}`
 :ME.isStuck()?`<p>You are Stuck and cannot accuse.</p><div class="row"><button class="btn soft sm" id="skipAcc">Skip</button></div>`
-:`<p><b>Suspect a teammate? Accuse or Skip.</b></p><div class="row"><select id="accSel" style="max-width:240px" aria-label="Accuse a teammate"><option value="">Choose a teammate…</option>${MYTEAM.mates(ME).map(q=>`<option>${esc(q.name)}</option>`).join("")}</select><button class="btn red sm" id="accuse">Accuse</button><button class="btn soft sm" id="skipAcc">Skip</button></div><span class="hint">Correct: +1 point. Wrong: you lose 1 point from your highest attribute. Tie order for highest stat: ${esc(G.statTieOrderLabel())}.</span><span class="hint">The Glitch Report ends on its own in ${EP.Game.AUTO_ADVANCE_SECONDS.glitchReport} seconds. No answer counts as Skip.</span>`}</div>
+:`<p><b>Suspect a teammate? Accuse or Skip.</b></p><div class="row"><select id="accSel" style="max-width:240px" aria-label="Accuse a teammate"><option value="">Choose a teammate…</option>${MYTEAM.mates(ME).map(q=>`<option data-id="${q.id}">${esc(q.name)}</option>`).join("")}</select><button class="btn red sm" id="accuse">Accuse</button><button class="btn soft sm" id="skipAcc">Skip</button></div><span class="hint">Correct: +1 point. Wrong: you lose 1 point from your highest attribute. Tie order for highest stat: ${esc(G.statTieOrderLabel())}.</span><span class="hint">The Glitch Report ends on its own in ${EP.Game.AUTO_ADVANCE_SECONDS.glitchReport} seconds. No answer counts as Skip.</span>`}</div>
 ${accDone()?`<div class="panel"><div class="row" style="justify-content:space-between"><span class="label">Gift window</span>${gwClosed()?flag(status()):`<span class="row" style="gap:8px"><span class="counter" id="gwTmr">${fmt(G?G.secondsLeft()||0:0)}</span><span class="hearts">${Array.from({length:EP.Hearts.CAP},(_,i)=>HEART(i<ME.hearts.count)).join("")}</span></span>`}</div>
   ${incomingGifts()}
   ${!gwClosed()?giftRoster():""}
@@ -689,7 +686,7 @@ function gwClosedText(){
   return "Window closed. No glitch for you this round."}
 /* Gift buttons for every teammate (Open Floor and gift window). Stuck players are spectators. */
 const GIFT_RULE="They choose Accept or Decline. Accepted points go to their glitching attribute if they are Glitching, otherwise to their lowest attribute with room. You don't pick the attribute. If they decline, or don't answer before this step ends, your hearts come back. Tie order for lowest stat: "+EP.Game.statTieOrderLabel()+".";
-function giftRoster(){const go=G.giftOptions(ME);return `<p class="hint">${GIFT_RULE}</p><div class="roster">${(go?go.targets:[]).map(q=>`<div class="person"><span class="who">${avatarSVG(TEAM.find(x=>x.n===q.name).av,{head:true,label:q.name})}${esc(q.name)}</span><span class="row" style="gap:6px">${flag(q.status)}${!q.isStuck?q.amounts.map(a=>`<button class="btn green sm" data-gift="${esc(q.name)}" data-pts="${a.pts}" ${a.reason?`disabled title="${esc(a.reason)}"`:""}>Gift ${a.pts} (${a.cost} heart${a.cost>1?"s":""})</button>`).join(""):""}</span></div>`).join("")}</div>`}
+function giftRoster(){const go=G.giftOptions(ME);return `<p class="hint">${GIFT_RULE}</p><div class="roster">${(go?go.targets:[]).map(q=>`<div class="person"><span class="who">${avatarSVG(q.look,{head:true,label:esc(q.name)})}${esc(q.name)}</span><span class="row" style="gap:6px">${flag(q.status)}${!q.isStuck?q.amounts.map(a=>`<button class="btn green sm" data-gift="${esc(q.name)}" data-gift-id="${q.id}" data-pts="${a.pts}" ${a.reason?`disabled title="${esc(a.reason)}"`:""}>Gift ${a.pts} (${a.cost} heart${a.cost>1?"s":""})</button>`).join(""):""}</span></div>`).join("")}</div>`}
 const plural=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
 function giftMsg(g){
   /* An automatic refusal (Independent) reads exactly like a normal decline. Never mention the type. */
@@ -697,7 +694,7 @@ function giftMsg(g){
   if(g.status==="expired")return `${g.toName} didn't answer in time. Your hearts came back.`;
   if(g.status==="pending")return `Waiting for ${g.toName} to answer. If they don't answer before this step ends, your hearts come back.`;
   return `${g.toName} accepted your ${plural(g.pts,"point")} (−${plural(g.cost,"heart")}${g.discount?", 1 less thanks to your Collaboration":""}).${g.cancelled?` ${g.toName} is safe.`:""}${g.cancelled&&T().ct.pathCounts(EP.CharacterType.PATH_EVENTS.rescue)?` ${T().path} complete.`:""}${g.overflow?` ${plural(g.overflow,"point")} had nowhere to go. Your hearts for them came back.`:""}`}
-function bindGifts(onMsg){$$("[data-gift]").forEach(b=>b.onclick=()=>{const q=MATE(b.dataset.gift),pts=+b.dataset.pts,r=G.gift(ME,q,pts);if(!r.ok)return;if(onMsg){const sent=G.giftOptions(ME).sent;const last=sent[sent.length-1];if(last)onMsg(giftMsg(last))}render()})}
+function bindGifts(onMsg){$$("[data-gift]").forEach(b=>b.onclick=()=>{const q=b.dataset.giftId!==undefined?G.playerById(+b.dataset.giftId):MATE(b.dataset.gift),pts=+b.dataset.pts,r=G.gift(ME,q,pts);if(!r.ok)return;if(onMsg){const sent=G.giftOptions(ME).sent;const last=sent[sent.length-1];if(last)onMsg(giftMsg(last))}render()})}
 /* Gifts sent to you: "Gift from [name]: Accept or Decline." */
 function incomingGifts(){const go=G.giftOptions(ME);return (go?go.incoming:[]).map(x=>{const who=esc(x.fromName),n=plural(x.pts,"point");
   if(x.status==="pending")return `<div class="person"><span><b>Gift from ${who}</b>: ${n}. Accept or Decline.</span><span class="row" style="gap:6px"><button class="btn green sm" data-ans="${x.index}" data-yes="1">Accept</button><button class="btn soft sm" data-ans="${x.index}" data-yes="0">Decline</button></span></div>`;
@@ -921,11 +918,11 @@ function bind(){
   if(S.step===4||S.step===6)on("#closeP",()=>{S.panel=false;render()});
   if(S.step===6){
     bindGifts(m=>{S.of.msg=m});bindIncoming();
-    $$("[data-sab]").forEach(b=>b.onclick=()=>{const r=G.sabotage(ME,MATE(b.dataset.sab));S.of.msg=r.ok?`You drained ${r.target.name} by ${r.drain}. They won't know it was you.`:r.reason;render()});
+    $$("[data-sab]").forEach(b=>b.onclick=()=>{const q=b.dataset.sabId!==undefined?G.playerById(+b.dataset.sabId):MATE(b.dataset.sab),r=G.sabotage(ME,q);S.of.msg=r.ok?`You drained ${r.target.name} by ${r.drain}. They won't know it was you.`:r.reason;render()});
   }
   if(S.step===7&&currentTrialView&&currentTrialView.bind)currentTrialView.bind();
   if(S.step===8){
-    on("#accuse",()=>{const v=$("#accSel").value;if(!v)return;if(!G.accuse(ME,MATE(v)).ok)return;render()});
+    on("#accuse",()=>{const sel=$("#accSel"),v=sel.value;if(!v)return;const opt=sel.options[sel.selectedIndex],q=opt&&opt.dataset&&opt.dataset.id!==undefined?G.playerById(+opt.dataset.id):MATE(v);if(!G.accuse(ME,q).ok)return;render()});
     on("#skipAcc",()=>{if(!G.skipAccusation(ME).ok)return;render()});
     bindGifts();bindIncoming();
   }

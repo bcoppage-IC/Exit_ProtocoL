@@ -101,7 +101,7 @@ Hannah's file boundaries:
 ## Test commands
 
 - `npm run build`: rebuild `rules/rules.bundle.js`; run after any change in `rules/`.
-- `npm test`: run all 22 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_screen_rules`, `check_rules_guard`); run after every step.
+- `npm test`: run all 23 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_team_count`, `check_screen_rules`, `check_rules_guard`); run after every step.
 - `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, after `levels-4-6` merges into `screen-state-cleanup`, and when the team asks. Results are information only; a FAIL never blocks a step.
 - `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code.
 - `npm run baseline`: save fixed-seed baseline snapshot; never run unless the step says so, and explain any diff first.
@@ -111,6 +111,8 @@ Hannah's file boundaries:
 
 ### Character creation and types
 - 5 attributes: Focus, Collaboration, Initiative, Grit, Composure. Each starts at 1 (5 free), player spends 15 more, +2 in each of type's 2 bonus stats (starting total 24). Max 10 per stat; penalty stat max 4 (boost counts toward max). Free type choice, no limits per type.
+- **Team count at game start (`Team.deal` / `Game.dealTeams`):** Under 16 humans, hidden bots fill empty seats to 16 first. Team count = `round(total / 4)` with halves rounding up (e.g., 18 -> 5 teams of 4/4/4/3/3; 22 -> 6 teams); all players shuffle with the seeded `Rng` and deal one per team in turn using `Team.DEFAULT_NAMES` (Kestrel, Wren, Finch, Heron, Osprey, Raven, Sparrow, Plover).
+- **Bot fill (`Team.deal`):** Each bot gets a random work style and random `Player.look` from the seeded `Rng`, and a unique name from the 24-name pool (`Team.BOT_NAMES`), skipping any name a human already uses (case-insensitive). Bots stay hidden (no bot tag or hint on any player screen), and `Player.look` saves in `Player.toJSON`/`fromJSON` (old saves default to `Player.DEFAULT_LOOK`).
 
 | Type | Bonus (+2) | Penalty (max 4) | Gift cost | Incentive | Disincentive | Second path |
 |---|---|---|---|---|---|---|

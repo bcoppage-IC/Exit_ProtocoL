@@ -1888,6 +1888,29 @@ class Game {
   }
 
   /* Player-scoped read/action pass-throughs (Step 8): screens read only p's own data plus public board fields. */
+  playerById(id) {
+    return this.players.find(p => p.id === id) || null;
+  }
+  playerLook(p) {
+    const pl = this._resolvePlayer(p);
+    return pl ? { ...pl.look } : null;
+  }
+  teamRoster(p) {
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    return {
+      teamId: team.id,
+      teamName: team.name,
+      members: team.members.map(m => ({
+        id: m.id,
+        name: m.name,
+        look: { ...m.look },
+        status: m.boardStatus(),
+        isMe: m === pl,
+      })),
+    };
+  }
   playerState(p, draft = undefined) {
     const pl = this._resolvePlayer(p);
     if (!pl) return null;
@@ -1897,6 +1920,7 @@ class Game {
     return {
       id: pl.id,
       name: pl.name,
+      look: { ...pl.look },
       teamId: team ? team.id : null,
       teamName: team ? team.name : null,
       level: this.level,
@@ -1969,6 +1993,7 @@ class Game {
       return {
         id: q.id,
         name: q.name,
+        look: { ...q.look },
         status: q.boardStatus(),
         isStuck: q.isStuck(),
         canSabotage: !why,
@@ -1995,6 +2020,7 @@ class Game {
     const targets = team.mates(pl).map(q => ({
       id: q.id,
       name: q.name,
+      look: { ...q.look },
       status: q.boardStatus(),
       isStuck: q.isStuck(),
       amounts: q.isStuck()
@@ -2091,6 +2117,7 @@ class Game {
   }
 
   static get POINTS() { return Economy.POINTS; }
+  static dealTeams(humans, rng, opts) { return Team.deal(humans, rng, opts); }
   static statTieOrderLabel() {
     return Attributes.TIE_ORDER.map(k => Attributes.ABILITY[k].name).join(", ");
   }

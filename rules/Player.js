@@ -22,9 +22,30 @@ const SKIM_MAX = Wallet.SKIM_MAX, CASHOUT_COST = Wallet.CASHOUT_COST;
 const STATUS_KEYS = ["glitches", "idle", "attendancePending"];
 const PATH_KEYS = ["pathProgress", "pathDone", "locked"];
 const WALLET_KEYS = ["earned", "draft", "placedThisRound", "skimUsed", "cashOutUsed", "cashedOutThisRound"];
-const PART_KEYS = ["attrs", ...STATUS_KEYS, ...PATH_KEYS, ...WALLET_KEYS, "anomalies"];
+const PART_KEYS = ["attrs", ...STATUS_KEYS, ...PATH_KEYS, ...WALLET_KEYS, "anomalies", "look"];
 const ANOMALIES = Object.freeze(["L", "id", "loop"]);
+const LOOK_LIMITS = Object.freeze({
+  body: 2, skin: 10, hair: 12, hairC: 10,
+  top: 10, topS: 5, bot: 6, botS: 3,
+  hat: 7, extra: 6, acc: 10, tool: 6,
+});
+const LOOK_KEYS = Object.freeze(Object.keys(LOOK_LIMITS));
+const DEFAULT_LOOK = Object.freeze({
+  body: 0, skin: 4, hair: 0, hairC: 0,
+  top: 1, topS: 0, bot: 0, botS: 0,
+  hat: 0, extra: 0, acc: 0, tool: 0,
+});
 const FROM_JSON = Symbol();
+
+function normalizeLook(look) {
+  const src = look && typeof look === "object" ? look : null;
+  const out = {};
+  for (const k of LOOK_KEYS) {
+    const raw = src ? src[k] : undefined;
+    out[k] = Number.isInteger(raw) && raw >= 0 && raw < LOOK_LIMITS[k] ? raw : DEFAULT_LOOK[k];
+  }
+  return out;
+}
 
 class Player {
   #attributes;
@@ -37,11 +58,12 @@ class Player {
      spend: { focus: n, ... } adding up to 15. Boost is added here. */
   constructor(opts) {
     if (opts === FROM_JSON) return;
-    const { id, name, type, spend, isBot = false } = opts;
+    const { id, name, type, spend, isBot = false, look = null } = opts;
     this.id = id;
     this.name = name;
     this.type = CharacterType.get(type);
     this.isBot = isBot;
+    this.look = normalizeLook(look);
     this.teamId = null;
 
     this.#attributes = new Attributes(this, spend);
@@ -78,6 +100,13 @@ class Player {
     return Player.spendLeft(spend) > 0 && Player.startValue(type, spend, k) < CharacterType.get(type).max(k);
   }
   static canLower(spend, k) { return (spend[k] || 0) > 0; }
+  static normalizeLook(look) { return normalizeLook(look); }
+  static randomLook(rng) {
+    if (typeof rng !== "function") throw new Error("randomLook needs a seeded rng.");
+    const out = {};
+    for (const k of LOOK_KEYS) out[k] = Math.floor(rng() * LOOK_LIMITS[k]);
+    return out;
+  }
 
   isBonus(k) { return this.type.isBonus(k); }
   max(k) { return this.type.max(k); }
@@ -148,6 +177,7 @@ class Player {
     const out = {};
     for (const [k, v] of Object.entries(this)) {
       if (k === "type") out.type = v.key;
+      else if (k === "look") continue;
       else if (k === "hearts") { out.hearts = v.count; out.glitches = this.#status.glitches; out.idle = this.#status.idle; }
       else {
         out[k] = v === undefined ? null : JSON.parse(JSON.stringify(v));
@@ -158,6 +188,7 @@ class Player {
       }
     }
     out.anomalies = this.#anomalies.slice();
+    out.look = normalizeLook(this.look);
     return out;
   }
   /* Load: rebuild a Player from toJSON() data, without re-running character creation. */
@@ -168,6 +199,7 @@ class Player {
       p[k] = v === null || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
     }
     p.type = CharacterType.get(data.type);
+    p.look = normalizeLook(data.look);
     p.hearts = new Hearts(data.hearts);
     p.#attributes = Attributes.fromJSON(p, data);
     p.#status = PlayerStatus.fromJSON(p, data);
@@ -255,6 +287,8 @@ class Player {
 }
 
 Player.ANOMALIES = ANOMALIES;
+Player.LOOK_LIMITS = LOOK_LIMITS;
+Player.DEFAULT_LOOK = DEFAULT_LOOK;
 Player.ABILITY = ABILITY;
 Player.TIE_ORDER = TIE_ORDER;
 Player.AT_RISK_COST = AT_RISK_COST;

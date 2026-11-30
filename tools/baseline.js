@@ -30,10 +30,11 @@ const TESTS = [
   "check_blind_build",
   "check_bug_bash",
   "check_bug_bash_bank",
+  "check_team_count",
   "check_screen_rules",
   "check_rules_guard",
 ];
-const NO_SNAPSHOT = new Set(["check_bundle", "check_screen_rules", "check_rules_guard"]);
+const NO_SNAPSHOT = new Set(["check_bundle", "check_team_count", "check_screen_rules", "check_rules_guard"]);
 
 function runTest(name) {
   const file = path.join("Tests", name + ".js");

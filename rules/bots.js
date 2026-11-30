@@ -65,25 +65,20 @@ const Bots = {
     const s = spend && typeof spend === "object" && Player.spendLeft(spend) === 0 ? spend : Bots.typicalSpend(t);
     return { type: t, spend: s };
   },
-  makePlayer(id, name, type) {
-    return new Player({ id, name, type, spend: Bots.typicalSpend(type), isBot: true });
+  makePlayer(id, name, type, look = null) {
+    return new Player({ id, name, type, spend: Bots.typicalSpend(type), isBot: true, look });
   },
 
-  /* Solo prototype lobby: 16 players, 8 Cooperative, 5 Independent, 3 Contrarian. You take one slot of your type.
-     me = { name, type, spend }. myTeam = { name, mates: [bot names] }. others = [{ name, players: [bot names] }].
+  /* Solo prototype lobby: 1 human + 15 hidden bots via Team.deal (random work styles, looks, pool names).
+     me = { name, type, spend, look }. Optional myTeam/others keep custom team names for tests.
      Returns { game, me, team }. */
   SOLO_MIX: { coop: 8, indep: 5, contra: 3 },
   soloGame({ me, myTeam, others, rng = Math.random, hooks = {} }) {
-    const you = new Player({ id: 0, name: me.name, type: me.type, spend: me.spend });
-    const pool = [];
-    for (const [k, n] of Object.entries(Bots.SOLO_MIX)) for (let i = 0; i < n; i++) pool.push(k);
-    pool.splice(pool.indexOf(you.type.key), 1);
-    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-    let id = 1;
-    const mk = n => Bots.makePlayer(id++, n, pool.pop());
-    const team = new Team({ id: 0, name: myTeam.name, members: [you, ...myTeam.mates.map(mk)] });
-    const rest = others.map((o, i) => new Team({ id: i + 1, name: o.name, members: o.players.map(mk) }));
-    return { game: new Game({ teams: [team, ...rest], rng, hooks }), me: you, team };
+    const you = new Player({ id: 0, name: me.name, type: me.type, spend: me.spend, look: me.look });
+    const teamNames = myTeam && others ? [myTeam.name, ...others.map(o => o.name)] : undefined;
+    const teams = Team.deal([you], rng, teamNames ? { teamNames } : {});
+    const team = teams.find(t => t.has(you));
+    return { game: new Game({ teams, rng, hooks }), me: you, team };
   },
 
   /* Open Floor: Contrarian bots sabotage 50% of rounds, once, At risk teammates first. */
