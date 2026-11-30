@@ -235,7 +235,7 @@ const trialDone=()=>!!G&&G.didRun("runTrial");
 const accDone=()=>!!G&&G.didRun("endGlitchReport");
 const gwClosed=()=>!!G&&G.didRun("lockIn");
 const roundDone=()=>!!G&&G.didRun("finishRound");
-function endSession(){if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();currentTrialView=null;G=null;ME=null;MYTEAM=null}
+function endSession(){closeReadyPop();if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();currentTrialView=null;G=null;ME=null;MYTEAM=null}
 /* Sign out keeps only the display name, saved under the email. Look, tool and progress reset.
    The name comes back on the next sign-in with the same email. */
 const NAMES={};
@@ -252,12 +252,30 @@ function resetRoundUI(){
   S.panel=false;S.of={msg:""};S.sop={pile:[],submitted:false};
   S.trialUI={draft:"",msg:"",picks:["","",""],noteDraft:"",confirmLock:false,twistDismissed:false};
 }
-function startLevel(){if(!G.level){if(G.timer)G.closeTimer();else{G.startNextRound();if(!G.running)G.start()}}go(5)}
-function startNextLevel(){
-  if(!G||!roundDone()||G.level>=7)return;
-  resetRoundUI();
-  G.startNextRound();
-  go(5);
+/* Ready Check popup: untimed one-click steps wait until every active player clicks Ready
+   (rules/ReadyCheck.js). The screen reads counts only from G.readyView(ME) and sends clicks
+   to G.markReady(ME); it keeps no ready copy of its own. readyFor is which button opened
+   the popup (the step key it waits on), nothing else. */
+let readyFor=null;
+function closeReadyPop(){readyFor=null;const ov=$("#readyPop");if(ov)ov.hidden=true}
+function readyPop(){let ov=$("#readyPop");if(ov)return ov;
+  ov=document.createElement("div");ov.id="readyPop";ov.className="board-ov";ov.hidden=true;
+  ov.innerHTML=`<div class="board-box ready-box"><span class="label">Ready check</span><p id="readyCt">Waiting for players: 0/0</p><div class="row"><button class="btn red" id="readyGo">Ready</button></div></div>`;
+  document.body.appendChild(ov);
+  $("#readyGo").onclick=()=>{if(G&&ME)G.markReady(ME);drawReadyPop()};
+  return ov}
+function readyUp(key){if(!G||!ME)return;readyFor=key;readyPop().hidden=false;drawReadyPop()}
+function drawReadyPop(){const ov=$("#readyPop");if(!ov||ov.hidden)return;
+  const v=G&&ME?G.readyView(ME):null;
+  if(!v||v.step!==readyFor){ov.hidden=true;const key=readyFor;readyFor=null;readyNav(key);return}
+  $("#readyCt").textContent=`Waiting for players: ${v.readyCount}/${v.total}`;
+  const b=$("#readyGo");b.disabled=v.iAmReady;b.textContent=v.iAmReady?"You're ready":"Ready"}
+/* The check completed (or the step moved on its own): run the navigation the button stood for. */
+function readyNav(key){
+  if(key==="intermission"){if(S.step===9)resetRoundUI();go(5)}
+  else if(key==="briefing")go(R().isFinal?9:6);
+  else if(key==="trialRun")render();
+  else if(key==="trialPay")go(8);
 }
 const LEVEL1={...EP.Round.LEVELS[0],isFinal:false};
 const R=()=>(G&&ME&&G.roundSummary(ME))||LEVEL1;
@@ -301,6 +319,7 @@ function stepForGame(){
   }
 }
 function afterClose(closed){
+  if(readyFor){const rv=G&&ME?G.readyView(ME):null;if(!rv||rv.step!==readyFor)closeReadyPop();}
   let target=null;
   for(const n of closed){
     if(n==="intermission"){if(S.step===4)target=5}
@@ -314,7 +333,7 @@ function afterClose(closed){
   else render();
   if(G&&ATT)ATT.sync(G.pollAttendance());
 }
-setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer()},250);
+setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop()},250);
 
 /* ---------- navigation ---------- */
 function canBack(){if(S.step===0||S.step>=5)return false;if(S.maxStep>=5)return false;if(G&&G.over)return false;return true}
@@ -350,11 +369,11 @@ function goForward(){
     case 1:go(2);return;
     case 2:S.name=S.draft.trim();if(S.wardFrom==="badge"){S.menu="badge";go(1)}else go(3);return;
     case 3:if(S.maxStep<5)newSession();go(4);return;
-    case 4:if(!S.arrived){if(S.arr==="elev")skipArrival();else arrivalAdvance();return}startLevel();return;
-    case 5:if(G.step==="briefing")G.advance();go(R().isFinal?9:6);return;   /* Briefing > Open Floor or Graduation */
+    case 4:if(!S.arrived){if(S.arr==="elev")skipArrival();else arrivalAdvance();return}readyUp("intermission");return;
+    case 5:if(G.step==="briefing")readyUp("briefing");else go(R().isFinal?9:6);return;   /* Briefing > Open Floor or Graduation, once every active player is ready */
     case 6:if(!floorOpen())go(7);return;
-    case 7:payCost();go(8);return;
-    case 9:if(G&&G.over)return;if(!R().isFinal&&roundDone())startNextLevel();else lockPoints();return;
+    case 7:if(G.didRun("payTrialCosts"))go(8);else readyUp("trialPay");return;
+    case 9:if(G&&G.over)return;if(!R().isFinal&&roundDone())readyUp("intermission");else lockPoints();return;
     default:go(S.step+1);
   }
 }
@@ -545,7 +564,7 @@ function trialAutoScreen(){
 ${sabotageAlertHTML()}
 ${trialDone()?trialResultHTML(tv,"AutoTrial placeholder: random 0 to 7 score.")
 :`<div class="panel"><span class="label">Placeholder trial</span><p>For now, ${esc(R().trialName)} ranks teams in random order (0 to 7). Top half win.</p><div class="row"><button class="btn green" id="runAuto">Run trial</button></div></div>`}`;
-  const bind=()=>{on("#runAuto",()=>{if(!trialDone()){G.runTrial();render()}})};
+  const bind=()=>{on("#runAuto",()=>{if(!trialDone())readyUp("trialRun")})};
   return {html,bind,waitHint:"Run the trial first"};
 }
 function trialGeekWeekScreen(){
@@ -867,7 +886,7 @@ function bind(){
     $$("[data-pinc]").forEach(b=>b.onclick=()=>{if(G.draftPoint(ME,b.dataset.pinc,1).ok)render()});
     $$("[data-pdec]").forEach(b=>b.onclick=()=>{if(G.draftPoint(ME,b.dataset.pdec,-1).ok)render()});
     on("#cashOut",()=>{if(G.cashOut(ME).ok)render()});
-    on("#nextLevel",startNextLevel);
+    on("#nextLevel",()=>{if(G&&!G.over&&!R().isFinal&&roundDone())readyUp("intermission")});
     on("#replay",()=>{const keep={email:S.email,code:S.code,av:S.av,name:S.name,visited:{...S.visited}};/* rooms stay revealed on the Office Map *//* anomalies and the Glitch Report start over at 0 of 3 */endSession();S=fresh();Object.assign(S,keep);S.step=3;S.maxStep=3;render()});
     on("#restart",signOut);
   }
@@ -889,10 +908,7 @@ function lockPoints(){
 function checkSop(){if(trialDone()||S.sop.submitted)return;if(!G.submitSop(ME).ok)return;S.sop.submitted=true;render()}
 /* Available steps: the display order, minus the steps already on the board. */
 function sopPile(){const b=G.sopBoard(MYTEAM);return S.sop.pile.filter(t=>!b.includes(t))}
-function payCost(){
-  if(G.didRun("payTrialCosts"))return;
-  G.endTrial();   // pay the cost, then Trial > Glitch Report
-}
+/* All-hands pays the trial cost through a ready check (readyUp("trialPay")); Game.endTrial runs there. */
 
 /* red glitch cursor (menus only) */
 const curRed=`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="M4 2 L4 26 L10 20 L14 30 L19 28 L15 18 L24 18Z" fill="#e0394d" stroke="#0b0e13" stroke-width="2.5" stroke-linejoin="round"/></svg>`;
@@ -926,7 +942,7 @@ function devJump(n){
   if(!DEV_JUMP)return;
   if(!Number.isInteger(n)||n<1||n>EP.Round.LEVELS.length)return;
   elevTimers.forEach(clearTimeout);elevTimers=[];
-  BOARD.close();ATT.close();
+  BOARD.close();ATT.close();closeReadyPop();
   const w=$("#whisper");if(w){clearTimeout(w._t);w.hidden=true}
   if(!S.code)S.code="CYCLE60";
   if(!S.name)S.name=S.draft&&S.draft.trim().length>=2?S.draft.trim():"Dev";
