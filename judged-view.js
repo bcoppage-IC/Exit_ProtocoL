@@ -1,4 +1,4 @@
-/* Shared Level 5-6 judged trial screen (writing, voting, and results).
+/* Shared Level 6 judged trial screen (writing, voting, and results).
    Screen code only, shared by index.html (game.js) and pages/vote-test.html (pages/vote-test.js).
    Rules live in rules/Trial.js (JudgedTrial, Vote) and rules/Game.js. */
 (function (root) {

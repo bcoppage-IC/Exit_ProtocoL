@@ -91,8 +91,8 @@ const BRIEFINGS={
   },
   5:{
     header:"System Briefing · Level 5",
-    title:"Sprint 2: Fix the Broken Team",
-    memo:"Communication gaps and file-version chaos are slowing the build. Write your response to the sprint crisis, then vote on the strongest answers from other teams.",
+    title:"Sprint 2: Blind Build",
+    memo:"Signal needs its landing page today. One of you has seen the client's design. Everyone else has not. Client: watch the page and send hints. Builders: tune your section until it matches. The client may change their mind. Stay in sync.",
     phase:"Weeks 6–9 (Oct 5 – Oct 30): Resolution Plan and Signal build",
     workshops:"BW7B Verbal Presence · LW7B Self-Initiated Contribution · BW8A Workflows That Work",
   },
@@ -146,11 +146,11 @@ const LEVEL_HINTS={
   },
   5:{
     ghosts:{
-      "USER_???":"Other teams are reading what you write. Say what you would actually do.",
-      "ATTEMPT_01":"Composure drops fast when two sprints collide.",
-      "NULL":"You cannot vote for your own team. Earn theirs.",
+      "USER_???":"The client sees the design. You do not. Listen to the words, not the noise.",
+      "ATTEMPT_01":"We all moved at once. Nobody knew which change helped.",
+      "NULL":"The design can change. Check again before the end.",
     },
-    tea:"When a sprint stalls over version chaos, the person who stays calm and owns the next step moves the whole room.",
+    tea:"When you cannot see the target, small steps and clear feedback beat big guesses.",
   },
   6:{
     ghosts:{
@@ -191,7 +191,7 @@ const FAC_BY_LEVEL={
   },
   5:{
     5:["Reveal: Sprint 2 tests Composure. Every player pays 4 Composure after the trial."],
-    7:["Judged trial (Composure, cost 4). Players write an answer (3-minute timer, 300 characters max), then rank top 3 submissions from other teams. Top half win."],
+    7:["Teams play Blind Build (Composure, cost 4). One teammate is the client and sees the target page settings. Every other teammate is a builder and owns one page section (color, alignment and size sliders), but never sees the targets: the client sends distance words (correct, very close, close, off, far, way off) with an optional closer or further trend, one hint every 2 seconds. With 60 seconds left the client changes their mind on one setting.","Score is how close every slider lands, averaged across the team as a percent out of 100, plus light stat influence. Ties break random. The trial runs the full 150 seconds. Top half win."],
   },
   6:{
     5:["Reveal: Sprint 3 tests Composure. Every player pays 5 Composure after the trial."],
@@ -414,7 +414,7 @@ function updateNav(){
 /* ---------- chrome ---------- */
 const TIMER_LABELS={
   intermission:"Intermission",openFloor:"Open Floor",
-  sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",writing:"The Trial",
+  sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",blindBuild:"The Trial",writing:"The Trial",
   glitchReport:"Glitch Report",giftWindow:"Gift Window",statsUpdate:"Stats Update",graduation:"Graduation"
 };
 function chrome(){
@@ -597,6 +597,16 @@ function trialGeekWeekScreen(){
   });
   return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};
 }
+/* Level 5 Blind Build: the page screen lives in blindbuild-view.js (tick and cleanup run through currentTrialView). */
+function trialBlindBuildScreen(){
+  const view=BlindBuildView.screen({
+    game:G,me:ME,state:S.trialUI,
+    header:()=>`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>${sabotageAlertHTML()}`,
+    costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
+    onRender:render,
+  });
+  return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};
+}
 function trialMirrorScreen(){
   const view=MirrorView.screen({
     game:G,me:ME,team:MYTEAM,state:S.trialUI,
@@ -625,6 +635,7 @@ const TRIAL_SCREENS={
   splitBrief:trialSplitBriefScreen,
   mirror:trialMirrorScreen,
   geekWeek:trialGeekWeekScreen,
+  blindBuild:trialBlindBuildScreen,
   auto:trialAutoScreen,
   judged:trialJudgedScreen,
 };

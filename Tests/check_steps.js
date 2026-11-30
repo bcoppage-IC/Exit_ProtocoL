@@ -338,29 +338,29 @@ throws("Finish the round before points are placed", () => game.finishRound());
   ss.forEach(p => { p.glitches = 0; });
 }
 
-// Levels 5-6: submissions and vote.
+// Level 6: submissions and vote.
 {
   const JT = EP.Trial.JudgedTrial;
-  // 3 teams of 3, all bots. Play Levels 1-4 with the usual bot rules, then stop at Level 5's Trial.
+  // 3 teams of 3, all bots. Skip ahead, then stop at Level 6's Trial.
   function judgedGame({ host = false, seed = 7 } = {}) {
     const rng = EP.Rng.seeded(seed);
     const ps = Array.from({ length: 9 }, (_, i) => EP.Bots.makePlayer(300 + i, "J" + i, ["coop", "indep", "contra"][i % 3]));
     const ts = [0, 1, 2].map(i => new EP.Team({ id: "J" + i, name: "Team J" + i, members: ps.slice(i * 3, i * 3 + 3) }));
     const g = new EP.Game({ teams: ts, rng, host });
-    g.startNextRound(); g.advance(); g.level = 4; g.round = null;   // jump straight to Level 5
+    g.startNextRound(); g.advance(); g.level = 5; g.round = null;   // jump straight to Level 6
     g.startNextRound(); g.advance(); g.advance();                   // Open Floor > Trial
     return { g, ps, ts };
   }
 
   // Prompts: 10 per level, from the rules code.
-  expect("10 prompts each for Levels 5 and 6", JT.prompts(5).length === 10 && JT.prompts(6).length === 10);
+  expect("10 prompts for Level 6", JT.prompts(6).length === 10);
 
   // No host: the engine picks one at random from the list.
   {
     const { g } = judgedGame();
     refusedResult("No host: setPrompt is refused", g.setPrompt(0));
     const pr = g.startWriting();
-    expect("No host: random prompt from the Level 5 list", !pr.custom && JT.prompts(5)[pr.index] === pr.text, pr.text);
+    expect("No host: random prompt from the Level 6 list", !pr.custom && JT.prompts(6)[pr.index] === pr.text, pr.text);
     const picks = new Set([1, 2, 3, 4, 5, 6, 7, 8].map(s => judgedGame({ seed: s }).g.startWriting().index));
     expect("No host: different seeds pick different prompts", picks.size > 1, [...picks].join(","));
   }
@@ -372,15 +372,15 @@ throws("Finish the round before points are placed", () => game.finishRound());
     refusedResult("Host: empty custom prompt is refused", g.setPrompt("   "));
     refusedResult("Host: custom prompt of 201 characters is refused", g.setPrompt("p".repeat(201)));
     expect("Host: custom prompt of exactly 200 characters is accepted", g.setPrompt("p".repeat(200)).ok);
-    expect("Host: list pick works", g.setPrompt(3).ok && g.round.trial.prompt.text === JT.prompts(5)[3]);
+    expect("Host: list pick works", g.setPrompt(3).ok && g.round.trial.prompt.text === JT.prompts(6)[3]);
     expect("Host: custom prompt replaces the pick", g.setPrompt("What did you learn this week?").ok);
     g.startWriting();
     const rec = g.prompts[0];
     expect("Custom prompt saved on the game record",
-           g.prompts.length === 1 && rec.custom === true && rec.text === "What did you learn this week?" && rec.level === 5,
+           g.prompts.length === 1 && rec.custom === true && rec.text === "What did you learn this week?" && rec.level === 6,
            JSON.stringify(rec));
     expect("Custom prompt not added to the list",
-           JT.prompts(5).length === 10 && !JT.prompts(5).includes("What did you learn this week?"));
+           JT.prompts(6).length === 10 && !JT.prompts(6).includes("What did you learn this week?"));
     refusedResult("Prompt cannot change after writing starts", g.setPrompt(1));
   }
 
@@ -488,7 +488,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
   pG.setAttrsForTest({ focus: 4 }); pS.glitches = 0; pI.idle = false;
 
   // Play all 6 levels with bots; check team wins after each trial.
-  let ok = true, detail = "";
+  let ok = true, detail = "", subsAt6 = null;
   for (let n = 1; n <= 6; n++) {
     g.startNextRound(); g.advance();
     EP.Bots.openFloor(g, rng); g.advance();
@@ -498,11 +498,12 @@ throws("Finish the round before points are placed", () => game.finishRound());
     const winners = ts.map(t => t.won);
     const right = after.every((w, i) => w === before[i] + (winners[i] ? 1 : 0)) && winners.filter(Boolean).length === 2;
     if (!right) { ok = false; detail = "Level " + n + ": " + before + " > " + after; }
-    if (n === 5) {
-      const s5 = g.board().submissions;
-      expect("Level 5 submissions appear on the board with name and level",
-             s5.length === 12 && s5.every(x => x.level === 5 && x.text === "Bot answer" && same(x, ["level", "name", "text"])),
-             s5.length + " entries");
+    if (n === 6) {
+      const s6 = g.board().submissions;
+      subsAt6 = ps.filter(p => !p.isStuck()).length;   // before the rest of Level 6 plays out
+      expect("Level 6 submissions appear on the board with name and level",
+             s6.length === subsAt6 && s6.every(x => x.level === 6 && x.text === "Bot answer" && same(x, ["level", "name", "text"])),
+             s6.length + " entries");
     }
     g.payTrialCosts(); g.advance();
     EP.Bots.accusations(g, rng); g.endGlitchReport(); g.advance();
@@ -513,11 +514,10 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("Team wins add up to 12 after 6 levels", g.board().teams.reduce((s, x) => s + x.wins, 0) === 12,
          g.board().teams.map(x => x.name + ":" + x.wins).join(" "));
   const subs = g.board().submissions;
-  expect("Level 6 submissions added after Level 5's",
-         subs.filter(x => x.level === 5).length === 12 && subs.filter(x => x.level === 6).length > 0 &&
-         subs.findIndex(x => x.level === 6) > subs.map(x => x.level).lastIndexOf(5),
-         subs.filter(x => x.level === 6).length + " at Level 6");
-  expect("No submissions on the board before Level 5", b0.submissions.length === 0);
+  expect("Only Level 6 leaves submissions on the board (Level 5 is Blind Build)",
+         subs.length === subsAt6 && subs.every(x => x.level === 6),
+         subs.length + " entries");
+  expect("No submissions on the board at the start", b0.submissions.length === 0);
 }
 
 // Attendance (Part 7). Time is passed in, so these tests fake the clock in seconds.
@@ -635,7 +635,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
     g.activity(me, s(120));                       // answer the popup
     expect("Input during the popup closes it", g.checkAttendance(s(121)).length === 0);
     expect("Input during the popup prevents the glitch", g.checkAttendance(s(179)).length === 0 && me.glitches === 0);
-    // Typing a Level 5-6 submission counts as input (uses the same activity call).
+    // Typing a Level 6 submission counts as input (uses the same activity call).
     const before = me.lastActivity;
     g.typeSubmission(me, "x", s(178));
     expect("Typing a submission counts as input", me.lastActivity === s(178), before + " > " + me.lastActivity);
@@ -1039,12 +1039,12 @@ throws("Finish the round before points are placed", () => game.finishRound());
            inf.get(ts[0]) + " / " + inf.get(ts[1]));
   }
 
-  // Levels 5-6: writing and the vote.
+  // Level 6: writing and the vote.
   {
     const { g, ps, ts, me } = mk();
-    g.startNextRound(); g.level = 4; g.round = null;   // jump to Level 5
+    g.startNextRound(); g.level = 5; g.round = null;   // jump to Level 6
     g.startNextRound(); g.advance(); g.advance();
-    expect("Level 5 trial", g.level === 5 && g.step === "trial");
+    expect("Level 6 trial", g.level === 6 && g.step === "trial");
     g.startWriting();
     ps[6].idle = true;                            // never writes
     let last;

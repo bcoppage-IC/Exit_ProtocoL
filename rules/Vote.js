@@ -7,7 +7,7 @@
 const POINTS = [3, 2, 1];
 
 class Vote {
-  /* canBeRanked: optional check. Levels 5-6 pass "has a submission"; without it, anyone not Stuck. */
+  /* canBeRanked: optional check. Level 6 pass "has a submission"; without it, anyone not Stuck. */
   constructor(teams, rng = Math.random, canBeRanked = null) {
     this.teams = teams;
     this.rng = rng;
@@ -17,7 +17,7 @@ class Vote {
 
   teamOf(p) { return this.teams.find(t => t.has(p)); }
 
-  /* Players this voter may rank: not themselves, not their own team, not Stuck, not idle, and (Levels 5-6) submitted. */
+  /* Players this voter may rank: not themselves, not their own team, not Stuck, not idle, and (Level 6) submitted. */
   choicesFor(voter) {
     return this.teams.filter(t => !t.has(voter)).flatMap(t => t.members).filter(p => p.isActive() && this.canBeRanked(p));
   }
