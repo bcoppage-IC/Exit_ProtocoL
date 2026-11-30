@@ -48,7 +48,7 @@
     }
 
     const status = `<div class="panel"><div class="row" style="justify-content:space-between"><span class="label">${pz ? `Puzzle ${view.puzzleNumber} of ${view.totalPuzzles}` : "All puzzles"}</span><span class="label">Time left <span class="counter" id="bugTmr">${fmt(view.secondsLeft || 0)}</span></span></div>
-<div class="row" style="justify-content:space-between"><span class="hint" id="bugMine">Fixed ${view.fixedCount} of ${view.totalPuzzles} · Your score ${view.score}</span><span class="hint" id="bugTeam">Team fixed ${view.teamFixed} of ${view.teamTotal}</span></div></div>`;
+<div class="row" style="justify-content:space-between"><span class="hint" id="bugMine">Fixed ${view.fixedCount} of ${view.totalPuzzles} · Your score: ${view.score} of ${view.maxScore} (average of your ${view.totalPuzzles} puzzles)</span><span class="hint" id="bugTeam">Team fixed ${view.teamFixed} of ${view.teamTotal}</span></div></div>`;
 
     let body;
     if (view.finished) {

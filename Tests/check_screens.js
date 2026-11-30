@@ -4969,7 +4969,7 @@ async function level6BugBashCases() {
   wrongFix.click(); await sleep(30);
   check("a wrong fix counts a wrong try and keeps step 2", /does not work/.test($("#bugMark").textContent) && w.eval("G.bugBashView(ME).puzzle.wrong") === 2 && $$("[data-bug-fix]").length === 3);
   $$("[data-bug-fix]").find(b => b.textContent.trim() === pz.label).click(); await sleep(30);
-  check("the right fix moves to puzzle 2 and shows the why note", /Puzzle 2 of 5/.test($("#stage").textContent) && !!$("#bugNotes") && $("#bugNotes").textContent.includes(pz.why) && /Fixed 1 of 5 · Your score 14/.test($("#bugMine").textContent), $("#bugMine").textContent);
+  check("the right fix moves to puzzle 2 and shows the why note", /Puzzle 2 of 5/.test($("#stage").textContent) && !!$("#bugNotes") && $("#bugNotes").textContent.includes(pz.why) && /Fixed 1 of 5 · Your score: 14 of 100 \(average of your 5 puzzles\)/.test($("#bugMine").textContent), $("#bugMine").textContent);
   pz = puzzleNow();
   $("#bugSkip").click(); await sleep(30);
   check("Skip moves on and says the puzzle comes back", /Puzzle 3 of 5/.test($("#stage").textContent) && /comes back after the others/.test($("#bugMark").textContent));
