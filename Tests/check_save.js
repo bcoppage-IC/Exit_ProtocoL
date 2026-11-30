@@ -68,7 +68,9 @@ function act(g, T, d) {
     if (t instanceof Trial.SopTrial && !g.didRun("runTrial")) {
       if (r < 0.5) {
         const all = [...Trial.SopTrial.STEPS, Trial.SopTrial.ENDLESS];
-        const board = all.filter(() => d() < 0.6).sort(() => d() - 0.5);
+        const board = all.filter(() => d() < 0.6);
+        // Fisher-Yates: a fixed number of draws on every Node version (a random sort comparator is not).
+        for (let k = board.length - 1; k > 0; k--) { const j = Math.floor(d() * (k + 1)); [board[k], board[j]] = [board[j], board[k]]; }
         return "board " + g.setSopBoard(h, board).ok;
       }
       if (r < 0.6) return "submit " + g.closeTimer(T.now);
