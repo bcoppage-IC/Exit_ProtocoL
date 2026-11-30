@@ -24,6 +24,8 @@ export { Level4Data } from "./level4Data.js";
 export { GeekWeekTrial } from "./Level4Parts.js";
 export { BLIND_BUILD } from "./blindBuildData.js";
 export { BlindBuildTrial } from "./Level5Parts.js";
+export { BUG_BASH } from "./bugBashData.js";
+export { BugBashTrial } from "./Level6Parts.js";
 export { Attendance } from "./Attendance.js";
 export { Timer } from "./Timer.js";
 export { Economy } from "./Economy.js";

@@ -59,6 +59,11 @@
 
   /* ----- screens ----- */
   const V = {};
+  /* Retired while no level is judged (Level 6 became Bug Bash). Nothing is deleted. */
+  const RETIRED = !EP.Round.LEVELS.some(l => l.trialKind === "judged");
+  V.retired = () => `<div><span class="chip r">Test page</span><h2 style="margin-top:8px" id="retired">This test page is retired: no level uses the vote right now.</h2></div>`;
+  if (RETIRED) S.screen = "retired";
+
   V.setup = () => `<div><span class="chip r">Test page</span><h2 style="margin-top:8px">Level 6: submissions and vote</h2>
     <p class="hint" style="margin-top:6px">Levels 1 to 5 play instantly with bots. Then you write and vote in Level 6. 16 players, 4 teams of 4.</p></div>
     <div class="cols"><div class="panel">

@@ -1,0 +1,61 @@
+-- 1. Bank shape
+PASS  14 puzzles  -> 14
+PASS  3 or 4 puzzles per language  -> html 4, css 3, python 4, javascript 3
+PASS  5 easy, 5 medium and 4 hard  -> easy 5, medium 5, hard 4
+PASS  each language has at least one easy, one medium and one hard
+PASS  enough puzzles for every series slot (2 easy, 2 medium, 1 hard)
+PASS  ids are unique
+PASS  every bug index points at a clickable (not blank) token  -> all ok
+PASS  1 or 2 lines of code each
+PASS  exactly 3 choices with exactly 1 marked correct and no duplicates
+PASS  every puzzle has an error message and a one-sentence why note
+PASS  the error message never states the correct fix  -> none
+-- 2. Beginner concepts only
+PASS  no class, async, await, =>, import, this or list comprehension in any version  -> none
+-- 3. JavaScript runs in node
+PASS  js-easy: broken code throws the stated error  -> ReferenceError: consle is not defined
+PASS  js-easy: the correct fix runs clean  -> no error
+PASS  js-easy: both wrong fixes still throw  -> ReferenceError, ReferenceError
+PASS  js-medium: broken code throws the stated error  -> TypeError: console.Log is not a function
+PASS  js-medium: the correct fix runs clean  -> no error
+PASS  js-medium: both wrong fixes still throw  -> TypeError, TypeError
+PASS  js-hard: broken code throws the stated error  -> TypeError: Assignment to constant variable.
+PASS  js-hard: the correct fix runs clean  -> no error
+PASS  js-hard: both wrong fixes still throw  -> SyntaxError, SyntaxError
+-- 4. Python runs in python
+PASS  py-easy: broken code throws the stated error on the stated line  -> NameError: name 'prnt' is not defined (line 1)
+PASS  py-easy: the correct fix runs clean  -> no error
+PASS  py-easy: both wrong fixes still throw  -> NameError, NameError
+PASS  py-easy-2: broken code throws the stated error on the stated line  -> SyntaxError: unterminated string literal (detected at line 1) (line 1)
+PASS  py-easy-2: the correct fix runs clean  -> no error
+PASS  py-easy-2: both wrong fixes still throw  -> SyntaxError, SyntaxError
+PASS  py-medium: broken code throws the stated error on the stated line  -> AttributeError: 'str' object has no attribute 'Upper' (line 2)
+PASS  py-medium: the correct fix runs clean  -> no error
+PASS  py-medium: both wrong fixes still throw  -> AttributeError, AttributeError
+PASS  py-hard: broken code throws the stated error on the stated line  -> TypeError: can only concatenate str (not "int") to str (line 2)
+PASS  py-hard: the correct fix runs clean  -> no error
+PASS  py-hard: both wrong fixes still throw  -> TypeError, TypeError
+-- 5. HTML and CSS rule checks
+PASS  html-easy: the broken version breaks a rule  -> tag not closed with >
+PASS  html-easy: the correct fix passes every rule  -> clean
+PASS  html-easy: both wrong fixes still break a rule  -> open elements left: p,p | badly formed tag </p/>
+PASS  html-medium: the broken version breaks a rule  -> end tag h2 does not match
+PASS  html-medium: the correct fix passes every rule  -> clean
+PASS  html-medium: both wrong fixes still break a rule  -> end tag h3 does not match | open elements left: h1,h1
+PASS  html-medium-2: the broken version breaks a rule  -> attribute scr not allowed on img
+PASS  html-medium-2: the correct fix passes every rule  -> clean
+PASS  html-medium-2: both wrong fixes still break a rule  -> attribute source not allowed on img | attribute href not allowed on img
+PASS  html-hard: the broken version breaks a rule  -> open elements left: div
+PASS  html-hard: the correct fix passes every rule  -> clean
+PASS  html-hard: both wrong fixes still break a rule  -> open elements left: div,div | unknown tag dvi
+PASS  css-easy: the broken version breaks a rule  -> bad declaration "color blue"
+PASS  css-easy: the correct fix passes every rule  -> clean
+PASS  css-easy: both wrong fixes still break a rule  -> bad declaration "color" | bad declaration "color= blue"
+PASS  css-medium: the broken version breaks a rule  -> unknown property text-color
+PASS  css-medium: the correct fix passes every rule  -> clean
+PASS  css-medium: both wrong fixes still break a rule  -> unknown property colors | unknown property font-color
+PASS  css-hard: the broken version breaks a rule  -> bad declaration "color: navy font-size: 24px"
+PASS  css-hard: the correct fix passes every rule  -> clean
+PASS  css-hard: both wrong fixes still break a rule  -> bad declaration "color: navy: font-size: 24px" | bad declaration "color: navy, font-size: 24px"
+
+54 passed, 0 failed
