@@ -25,7 +25,7 @@ const BUG_BASH = {
   WRONG_PENALTY: 15,           // minus this per wrong attempt on that puzzle
   SCORE_FLOOR: 25,             // a fixed puzzle never scores below this
   SCORE_UNFIXED: 0,            // an unfixed puzzle scores this
-  BOT_SECONDS: { easy: [8, 14], medium: [12, 20], hard: [18, 30] },   // seeded time per puzzle
+  BOT_SECONDS: { easy: [20, 35], medium: [30, 50], hard: [45, 75] },   // seeded time per puzzle (2.5x the first draft, so bots run out of time)
   BOT_WRONG_PERCENT: 25,       // seeded chance of each wrong attempt
   BOT_MAX_WRONG: 2,            // at most this many wrong attempts per puzzle
 };

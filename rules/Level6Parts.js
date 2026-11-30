@@ -189,7 +189,7 @@ class BugBashTrial extends Trial {
 
   /* ----- bots (called from Bots.hooks only) ----- */
 
-  /* Seeded time to solve puzzle n: easy 8 to 14 s, medium 12 to 20 s, hard 18 to 30 s. */
+  /* Seeded time to solve puzzle n: easy 20 to 35 s, medium 30 to 50 s, hard 45 to 75 s (BUG_BASH.BOT_SECONDS). */
   #botDelayMs(player, n, id) {
     const [lo, hi] = BUG_BASH.BOT_SECONDS[PUZZLE_BY_ID.get(id).difficulty];
     return lo * 1000 + bugHash(this.#seed + "|delay|" + player.id + "|" + n) % ((hi - lo) * 1000 + 1);

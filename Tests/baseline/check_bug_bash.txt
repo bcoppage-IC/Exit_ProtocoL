@@ -45,14 +45,15 @@ PASS  a click after the deadline is refused (before any tick)  -> The trial is c
 PASS  the next tick closes the trial at its deadline  -> bugBash
 PASS  after close every action is refused  -> The trial is closed.
 -- 7. Bots follow their schedule and stop at the deadline
-PASS  every bot fix lands inside its difficulty's time window  -> 75 bot fixes
+PASS  every bot fix lands inside its difficulty's time window  -> 58 bot fixes
 PASS  bots make at most 2 wrong attempts per puzzle
-PASS  some bot puzzles carry wrong attempts (the 25 percent chance happens)  -> 33 of 75
-PASS  no bot fix after the deadline  -> last at +87.935 s
+PASS  some bot puzzles carry wrong attempts (the 25 percent chance happens)  -> 27 of 58
+PASS  no bot fix after the deadline  -> last at +145.669 s
 PASS  bot play costs zero Rng draws (checked before the close)
+PASS  bots stop at the deadline with puzzles left (they run out of time)  -> 15 of 15 bots unfinished
 PASS  the human is never auto-played
 PASS  the trial closed at the deadline
-PASS  no bot action after the deadline in any of the three runs  -> ticked 70, slept 70, late close 70
+PASS  no bot action after the deadline in any of the three runs  -> ticked 56, slept 56, late close 56
 PASS  ticked, slept and late-closed games end with identical puzzles
 PASS  ticked, slept and late-closed games end with an identical ranking
 PASS  after a 400 s sleep, the bot hook never gets a time past the deadline  -> 1 calls, max +150 s
@@ -70,6 +71,6 @@ PASS  the view is null for players not in the game
 PASS  after close: rounded ranking only, no exact scores, no puzzle shown
 PASS  the trial result view uses a max score of 100
 -- 10. Fast-forward through Level 6
-PASS  jumpToLevel(7) fast-forwards through Level 6 with bots  -> true,false,true,false
+PASS  jumpToLevel(7) fast-forwards through Level 6 with bots  -> true,false,false,true
 
-63 passed, 0 failed
+64 passed, 0 failed

@@ -6509,7 +6509,7 @@ const BUG_BASH = {
   WRONG_PENALTY: 15,           // minus this per wrong attempt on that puzzle
   SCORE_FLOOR: 25,             // a fixed puzzle never scores below this
   SCORE_UNFIXED: 0,            // an unfixed puzzle scores this
-  BOT_SECONDS: { easy: [8, 14], medium: [12, 20], hard: [18, 30] },   // seeded time per puzzle
+  BOT_SECONDS: { easy: [20, 35], medium: [30, 50], hard: [45, 75] },   // seeded time per puzzle (2.5x the first draft, so bots run out of time)
   BOT_WRONG_PERCENT: 25,       // seeded chance of each wrong attempt
   BOT_MAX_WRONG: 2,            // at most this many wrong attempts per puzzle
 };
@@ -6829,7 +6829,7 @@ class BugBashTrial extends Trial {
 
   /* ----- bots (called from Bots.hooks only) ----- */
 
-  /* Seeded time to solve puzzle n: easy 8 to 14 s, medium 12 to 20 s, hard 18 to 30 s. */
+  /* Seeded time to solve puzzle n: easy 20 to 35 s, medium 30 to 50 s, hard 45 to 75 s (BUG_BASH.BOT_SECONDS). */
   #botDelayMs(player, n, id) {
     const [lo, hi] = BUG_BASH.BOT_SECONDS[PUZZLE_BY_ID.get(id).difficulty];
     return lo * 1000 + bugHash(this.#seed + "|delay|" + player.id + "|" + n) % ((hi - lo) * 1000 + 1);
@@ -9786,8 +9786,8 @@ const Bots = {
     }
   },
 
-  /* Level 6 Bug Bash bots: each bot fixes its own series on a seeded schedule (easy 8 to 14 s,
-     medium 12 to 20 s, hard 18 to 30 s per puzzle, each of up to 2 wrong attempts at 25 percent).
+  /* Level 6 Bug Bash bots: each bot fixes its own series on a seeded schedule (easy 20 to 35 s,
+     medium 30 to 50 s, hard 45 to 75 s per puzzle, each of up to 2 wrong attempts at 25 percent).
      All pacing comes from BugBashTrial hashes, zero Rng draws. Applies every fix due by `limit`,
      oldest first; Game never passes a limit past the trial deadline. */
   bugBash(game, limit, inclusive = true) {

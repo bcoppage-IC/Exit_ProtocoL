@@ -197,6 +197,8 @@ console.log("-- 7. Bots follow their schedule and stop at the deadline");
   expect("some bot puzzles carry wrong attempts (the 25 percent chance happens)", log.some(e => e.wrong > 0), log.filter(e => e.wrong > 0).length + " of " + log.length);
   expect("no bot fix after the deadline", log.every(e => e.at <= end), "last at +" + (Math.max(...log.map(e => e.at)) - start) / 1000 + " s");
   expect("bot play costs zero Rng draws (checked before the close)", rngMid === rngBefore);
+  const leftOver = ps.filter(p => p.isBot && t.fixedCount(p) < 5);
+  expect("bots stop at the deadline with puzzles left (they run out of time)", leftOver.length > 0, leftOver.length + " of " + ps.filter(p => p.isBot).length + " bots unfinished");
   expect("the human is never auto-played", seriesOf(t, ps[0]).series.every(x => x.step === "find" && x.wrong === 0));
   expect("the trial closed at the deadline", g.didRun("runTrial") && !!t.ranking);
 
@@ -213,7 +215,7 @@ console.log("-- 7. Bots follow their schedule and stop at the deadline");
   expect("no bot action after the deadline in any of the three runs", runs.every(r => r.log.every(e => e.at <= r.end)), runs.map(r => r.name + " " + r.log.length).join(", "));
   expect("ticked, slept and late-closed games end with identical puzzles", runs.every(r => r.state === runs[0].state));
   expect("ticked, slept and late-closed games end with an identical ranking", runs.every(r => r.rank === runs[0].rank));
-  /* Bots finish 5 puzzles in at most 14+14+20+20+30 = 98 s, so the cap is checked directly:
+  /* Bots usually still have puzzles left at the deadline; the cap is also checked directly:
      Game never hands the bot hook a time past the trial deadline, even after a 400 s sleep. */
   {
     const limits = [];

@@ -460,8 +460,8 @@ const Bots = {
     }
   },
 
-  /* Level 6 Bug Bash bots: each bot fixes its own series on a seeded schedule (easy 8 to 14 s,
-     medium 12 to 20 s, hard 18 to 30 s per puzzle, each of up to 2 wrong attempts at 25 percent).
+  /* Level 6 Bug Bash bots: each bot fixes its own series on a seeded schedule (easy 20 to 35 s,
+     medium 30 to 50 s, hard 45 to 75 s per puzzle, each of up to 2 wrong attempts at 25 percent).
      All pacing comes from BugBashTrial hashes, zero Rng draws. Applies every fix due by `limit`,
      oldest first; Game never passes a limit past the trial deadline. */
   bugBash(game, limit, inclusive = true) {
