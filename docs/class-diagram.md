@@ -33,7 +33,8 @@ classDiagram
     +step  current step, read-only
     +over  results ran, read-only
     +timer, running  from Timer
-    +start(), tick(), closeTimer(), secondsLeft()
+    +start(), tick(now), closeTimer(), secondsLeft()
+    tick(now) runs timers and the Level 5 clock to now, capped at the trial deadline
     +startNextRound(), advance(), finishRound()
     +activity(), checkAttendance()
     +sabotage(), gift(), answerGift(), switchTeam()
@@ -344,17 +345,20 @@ classDiagram
     +setSlider(player, setting, value)  builders, own section only
     +sendHint(player, sectionId, setting, now)  client, distance word + optional closer/further trend, 2 s cooldown
     +tick(now)  the 90 s twist, fired by Game, once per team
+    +endsAt  trial deadline, start + 150 s (Game caps its clock here)
     +teamScore(team)  average slider score
     +roleOf(player), sectionOf(player), valuesFor(team), targetsFor(team)
     +feedFor(team), twistFlag(team), cooldownLeft(team, now)
     +botDueAt(player), botAct(player, at)
     +rank(round, teams) slider score plus influence
-    +toJSON(), fromJSON(data, opts)$
+    +toJSON(), fromJSON(data, opts)$  maps old "font" saves to "align"
   }
   class BlindBuildData {
     <<data, blindBuildData.js>>
     +BLIND_BUILD  all constants: seconds, twist, sliders, hint words,
     cooldown, scoring, sections, settings, bot pacing
+    +SETTINGS  color, align, size
+    +HINT_WORDS  correct within 3, scoring still full within 25
   }
   class JudgedTrial {
     Level 6
@@ -413,5 +417,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code at commit `ec9b239` (branch levels-4-6).
+Made from the rules code at commit `a458ebd` (branch levels-4-6).
 Update this diagram whenever a class in `rules/` changes.
