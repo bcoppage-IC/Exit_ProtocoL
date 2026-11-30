@@ -1161,13 +1161,97 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("Empty sets hearts to 0", h.count === 0, h.count);
 }
 
+// Step 5: Bots.hooks.onGift and non-closing player actions on timed steps.
+{
+  const mk = (hooks, seed = 42) => {
+    const ps = ["coop", "coop", "indep", "contra", "coop", "coop", "indep", "coop"].map((t, i) => EP.Bots.makePlayer(900 + i, "H" + i, t));
+    ps[0].isBot = false;
+    const ts = [0, 1].map(i => new EP.Team({ id: i, name: "HT" + i, members: ps.slice(i * 4, i * 4 + 4) }));
+    const clock = { now: 1000000 };
+    const rng = EP.Rng.seeded(seed);
+    const g = new EP.Game({ teams: ts, rng, clock: () => clock.now, hooks });
+    return { g, ps, ts, me: ps[0], botMate: ps[1], clock };
+  };
+
+  // onGift hook answers human-to-bot gift using g.rng in the exact same order as EP.Bots.answer; without hook it stays pending.
+  {
+    const a = mk(EP.Bots.hooks, 42);
+    const b = mk({}, 42);
+    for (const x of [a, b]) { x.g.startNextRound(); x.g.advance(); }
+    const ra = a.g.gift(a.me, a.botMate, 1);
+    const rb = b.g.gift(b.me, b.botMate, 1);
+    expect("Bots.hooks.onGift answers human-to-bot gift at once", ra.ok && ra.gift.status !== "pending", ra.gift && ra.gift.status);
+    expect("Without onGift hook, human-to-bot gift stays pending", rb.ok && rb.gift.status === "pending", rb.gift && rb.gift.status);
+    const manual = EP.Bots.answer(b.g, rb.gift, b.g.rng);
+    expect("onGift uses g.rng in the same order as Bots.answer",
+           manual && ra.gift.status === rb.gift.status && a.g.rng() === b.g.rng(),
+           ra.gift.status + " vs " + rb.gift.status);
+  }
+
+  // onGift answers only when the receiver is a bot; a gift to a human stays pending until answered.
+  {
+    const { g, me, botMate } = mk(EP.Bots.hooks, 43);
+    g.startNextRound(); g.advance();
+    const toHuman = g.gift(botMate, me, 1);
+    expect("Bots.hooks.onGift leaves a gift to a human pending",
+           toHuman.ok && toHuman.gift.status === "pending",
+           toHuman.gift && toHuman.gift.status);
+    const ans = g.answerGift(toHuman.gift, true);
+    expect("Human can answer the pending gift later",
+           ans.ok && toHuman.gift.status === "accepted",
+           toHuman.gift && toHuman.gift.status);
+  }
+
+  // Player actions on timed steps (submitSop, skipAccusation, lockPoints) save choice only and never close the running timer.
+  {
+    const { g, me, clock } = mk(EP.Bots.hooks, 77);
+    g.startNextRound();
+    g.start();
+    g.advance();
+    clock.now = g.timer.deadline;
+    g.tick(clock.now);   // -> trial (sop)
+    const sopRes = g.submitSop(me, EP.Trial.SopTrial.STEPS);
+    expect("submitSop saves board without closing SOP timer",
+           sopRes.ok && g.step === "trial" && !g.didRun("runTrial") && g.timerView().name === "sop" &&
+           JSON.stringify(g.sopBoard(g.teamOf(me))) === JSON.stringify(EP.Trial.SopTrial.STEPS));
+    clock.now = g.timer.deadline;
+    g.tick(clock.now);   // closes sop
+    g.endTrial();        // -> glitchReport
+    const skipRes = g.skipAccusation(me);
+    expect("skipAccusation validates without closing Glitch Report timer",
+           skipRes.ok && g.step === "glitchReport" && !g.didRun("endGlitchReport") && g.timerView().name === "glitchReport");
+    clock.now = g.timer.deadline;
+    g.tick(clock.now);   // -> giftWindow
+    clock.now = g.timer.deadline;
+    g.tick(clock.now);   // -> statsUpdate
+    for (const k of EP.Player.KEYS) {
+      while (me.placeLeft(me.draft) > 0 && me.canPlace(me.draft, k)) g.draftPoint(me, k, 1);
+    }
+    const lpRes = g.lockPoints(me);
+    expect("lockPoints saves player picks without closing Stats Update timer",
+           lpRes.ok && me.earned === 0 && me.placedThisRound > 0 && g.step === "statsUpdate" &&
+           !g.didRun("finishRound") && g.timerView().name === "statsUpdate");
+    clock.now = g.timer.deadline;
+    g.tick(clock.now);   // -> intermission
+    g.jumpToLevel(7);
+    g.advance();         // -> graduation
+    for (const k of EP.Player.KEYS) {
+      while (me.placeLeft(me.draft) > 0 && me.canPlace(me.draft, k)) g.draftPoint(me, k, 1);
+    }
+    const gradRes = g.lockPoints(me);
+    expect("lockPoints on Graduation saves final picks without closing Graduation timer",
+           gradRes.ok && me.earned === 0 && me.placedThisRound > 0 && g.step === "graduation" &&
+           !g.over && g.timerView().name === "graduation");
+  }
+}
+
 // Ready Check: untimed one-click steps wait until every active player clicks Ready (Part 13).
 {
   const mk = hooked => {
     const ps = Array.from({ length: 16 }, (_, i) => EP.Bots.makePlayer(i, "R" + i, "coop"));
     ps[0].isBot = false; ps[6].isBot = false;   // 2 humans, 14 bots
     const ts = [0, 1, 2, 3].map(i => new EP.Team({ id: i, name: "RT" + i, members: ps.slice(i * 4, i * 4 + 4) }));
-    return new EP.Game({ teams: ts, rng: () => 0.5, ...(hooked ? { hooks: EP.Bots.hooks } : {}) });
+    return new EP.Game({ teams: ts, rng: EP.Rng.seeded(913), ...(hooked ? { hooks: EP.Bots.hooks } : {}) });
   };
   const allReady = g => g.players.forEach(p => g.markReady(p));
 
@@ -1186,7 +1270,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
   g.players.forEach(p => { if (p.isBot) g.markReady(p); });
   expect("Ready: the step waits at 15/16", g.step === "intermission" && g.readyView(g.players[6]).readyCount === 15);
   const r2 = g.markReady(g.players[6]);
-  expect("Ready: the last Ready starts Level 1", r2.ok && r2.advanced && g.level === 1 && g.step === "briefing");
+  expect("Ready: the last Ready starts Level 1 and starts the game clock", r2.ok && r2.advanced && g.level === 1 && g.step === "briefing" && g.running);
   v = g.readyView(g.players[6]);
   expect("Ready: the briefing check opens next", v && v.step === "briefing" && v.readyCount === 0 && v.total === 16, JSON.stringify(v));
 
@@ -1221,7 +1305,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("Ready: bots ready as soon as the check opens", v5.readyCount === 14 && v5.total === 16, JSON.stringify(v5));
   expect("Ready: the bot hook draws no random numbers", draws === 0, draws);
 
-  // Run Trial levels (2, 4): the check gates runTrial, then payTrialCosts.
+  // AutoTrial (set via setTrialForTest) gates runTrial then payTrialCosts; SplitBrief, Mirror, and GeekWeek gate payTrialCosts on close.
   const g6 = mk(false);
   allReady(g6); allReady(g6);                    // intermission, briefing (Level 1)
   g6.advance();                                  // open floor > trial (Level 1: SOP, no check)
@@ -1231,10 +1315,10 @@ throws("Finish the round before points are placed", () => game.finishRound());
   g6.computeEarnings(); g6.placeAllRemaining(); g6.finishRound();
   allReady(g6);                                  // intermission > Level 2 briefing
   allReady(g6);                                  // briefing > open floor
-  g6.advance();                                  // open floor > trial (Level 2: Run Trial)
-  expect("Ready: Level 2 is a Run Trial level", g6.round.trial instanceof EP.Trial.AutoTrial);
-  v = g6.readyView(g6.players[0]);
-  expect("Ready: the Run Trial check opens before the run", v && v.step === "trialRun" && v.readyCount === 0 && v.total === 16, JSON.stringify(v));
+  g6.advance();                                  // open floor > trial (Level 2: Split Brief)
+  expect("Ready: Split Brief has no trialRun check", g6.readyView(g6.players[0]) === null);
+  g6.setTrialForTest(new EP.Trial.AutoTrial(g6.rng));
+  expect("Ready: setTrialForTest(AutoTrial) opens trialRun check", g6.readyView(g6.players[0]) && g6.readyView(g6.players[0]).step === "trialRun");
   g6.runTrial();   // the direct call still works (rules tests, dev jump)
   expect("Ready: runTrial direct call still works", g6.didRun("runTrial"));
   v = g6.readyView(g6.players[0]);
@@ -1243,6 +1327,25 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("Ready: All-hands waits at 15/16", g6.step === "trial" && !g6.didRun("payTrialCosts"));
   const r6 = g6.markReady(g6.players[0]);
   expect("Ready: the last Ready pays and moves to the Glitch Report", r6.ok && r6.advanced && g6.step === "glitchReport" && r6.result instanceof Map, g6.step);
+
+  // closeSplitBrief(), closeMirror(), and closeGeekWeek() each open trialPay.
+  const g7 = mk(true);
+  g7.jumpToLevel(2);
+  const jv = g7.readyView(g7.players[0]);
+  expect("Ready: jumpToLevel lands on briefing with bots ready and humans waiting", g7.level === 2 && g7.step === "briefing" && jv && jv.step === "briefing" && jv.readyCount === 14 && jv.iAmReady === false, JSON.stringify(jv));
+  g7.advance(); g7.advance();   // -> Split Brief
+  g7.closeSplitBrief();
+  expect("Ready: closeSplitBrief opens trialPay", g7.readyView(g7.players[0]) && g7.readyView(g7.players[0]).step === "trialPay");
+  g7.jumpToLevel(3);
+  g7.advance(); g7.advance();   // -> Mirror lobby
+  g7.closeMirrorLobby();
+  if (g7.round.trial.phase === "reveal") g7.startMirrorShowtime();
+  if (!g7.didRun("runTrial")) g7.closeMirror();
+  expect("Ready: closeMirror opens trialPay", g7.readyView(g7.players[0]) && g7.readyView(g7.players[0]).step === "trialPay");
+  g7.jumpToLevel(4);
+  g7.advance(); g7.advance();   // -> Geek Week
+  g7.closeGeekWeek();
+  expect("Ready: closeGeekWeek opens trialPay", g7.readyView(g7.players[0]) && g7.readyView(g7.players[0]).step === "trialPay");
 }
 
 console.log("\n" + pass + " passed, " + fail + " failed");
