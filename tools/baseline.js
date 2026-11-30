@@ -28,6 +28,8 @@ const TESTS = [
   "check_mirror_bots",
   "check_geek_week",
   "check_blind_build",
+  "check_bug_bash",
+  "check_bug_bash_bank",
   "check_screen_rules",
   "check_rules_guard",
 ];

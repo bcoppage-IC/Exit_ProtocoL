@@ -16,6 +16,9 @@ const REQUIRED_SCREEN_FILES = [
   "splitbrief-view.js",
   "mirror-view.js",
   "mirror-dance-view.js",
+  "geekweek-view.js",
+  "blindbuild-view.js",
+  "bugbash-view.js",
   "judged-view.js",
   "pages/vote-test.js",
 ];

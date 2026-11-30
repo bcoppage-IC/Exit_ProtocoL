@@ -1,0 +1,91 @@
+-- 1. Level table and registration
+PASS  Level 6 is Bug Bash: bugBash, focus, cost 5, not judged
+PASS  Level 5 tests composure
+PASS  Trial registry knows bugBash
+PASS  Trial.forRound gives a BugBashTrial at Level 6 and the timer is bugBash 150 s  -> 150000
+PASS  JudgedTrial still exists for tests and old saves
+-- 2. Each player gets 2 easy, 2 medium, 1 hard, the same for the same seed
+PASS  every player's series runs easy, easy, medium, medium, hard
+PASS  no player gets the same puzzle twice
+PASS  every fix order is a shuffle of the 3 choices
+PASS  same seed, same deal and fix orders
+PASS  a different seed deals differently
+PASS  the deal uses the whole bank across 16 players  -> 14 of 14
+-- 3. Find and fix: wrong clicks and wrong picks each count
+PASS  the view starts on puzzle 1, step find, no fix choices yet
+PASS  clicking a blank (whitespace) token is refused and costs nothing  -> Click a piece of the code.
+PASS  an index outside the code is refused and costs nothing  -> Click a piece of the code.
+PASS  a wrong click is a wrong attempt  -> {"ok":true,"found":false,"wrong":1}
+PASS  picking a fix before finding the bug is refused  -> Find the bug first.
+PASS  clicking the bug moves the puzzle to step fix
+PASS  step fix shows the 3 fixes in this player's order
+PASS  clicking again during step fix is refused  -> Pick a fix.
+PASS  a wrong pick is a wrong attempt and the player picks again
+PASS  the right pick fixes the puzzle and gives the why note
+PASS  after a fix: puzzle 2 opens, 1 fixed, the why note is in the view
+PASS  a player who fixes all 5 waits: no puzzle, finished, 5 notes
+PASS  a finished player cannot click  -> All 5 puzzles are fixed. Wait for the timer.
+-- 3b. Skip: the puzzle goes to the back of the queue and comes back later
+PASS  the view offers Skip while more than one puzzle is unfixed
+PASS  Skip moves on to the next puzzle  -> {"ok":true,"skipped":1,"next":2}
+PASS  Skip costs nothing
+PASS  the queue now runs 2, 3, 4, 5, then the skipped 1  -> 1,2,3,4,0
+PASS  a second skip moves puzzle 2 behind puzzle 1
+PASS  after the others, the skipped puzzle 1 comes back  -> 1
+PASS  it comes back with its step (fix) and wrong attempts kept
+PASS  fixing it scores with the kept wrong attempt (85)
+PASS  then puzzle 2 comes back
+PASS  Skip is refused on the last unfixed puzzle  -> This is your last puzzle. Nothing to skip to.
+PASS  all 5 fixed after skipping: score is the average (100 x 4 + 85) / 5 = 97  -> 97
+PASS  a finished player cannot skip  -> All 5 puzzles are fixed. Wait for the timer.
+PASS  idle and Stuck players cannot skip
+PASS  Skip is refused after the deadline
+-- 4. Scoring
+PASS  fixed with 0 wrong scores 100
+PASS  fixed with 1 wrong scores 85
+PASS  fixed with 5 wrong scores 25
+PASS  fixed with 6 wrong scores 25 (floor)  -> 25
+PASS  unfixed scores 0, whatever the wrong attempts
+PASS  player score is the average of 5 puzzles (unfixed = 0)  -> 37, 5
+PASS  team score is the average of all players (idle and bots included)  -> 10.5
+PASS  the view shows the player's rounded score and the team's fixed count
+-- 5. Idle and Stuck players cannot act; their unfinished puzzles score 0
+PASS  an idle player cannot click  -> Idle players cannot act.
+PASS  a Stuck player cannot click  -> Stuck players cannot act.
+PASS  a Stuck player cannot pick  -> Stuck players cannot act.
+PASS  their unfinished puzzles score 0
+-- 6. The trial deadline: no action after it, even after a long tick gap
+PASS  endsAt is the timer deadline, start + 150 s
+PASS  a click after the deadline is refused (before any tick)  -> The trial is closed.
+PASS  the next tick closes the trial at its deadline  -> bugBash
+PASS  after close every action is refused  -> The trial is closed.
+-- 7. Bots follow their schedule and stop at the deadline
+PASS  every bot fix lands inside its difficulty's time window  -> 58 bot fixes
+PASS  bots make at most 2 wrong attempts per puzzle
+PASS  some bot puzzles carry wrong attempts (the 25 percent chance happens)  -> 27 of 58
+PASS  no bot fix after the deadline  -> last at +145.669 s
+PASS  bot play costs zero Rng draws (checked before the close)
+PASS  bots stop at the deadline with puzzles left (they run out of time)  -> 15 of 15 bots unfinished
+PASS  the human is never auto-played
+PASS  the trial closed at the deadline
+PASS  no bot action after the deadline in any of the three runs  -> ticked 56, slept 56, late close 56
+PASS  ticked, slept and late-closed games end with identical puzzles
+PASS  ticked, slept and late-closed games end with an identical ranking
+PASS  after a 400 s sleep, the bot hook never gets a time past the deadline  -> 1 calls, max +150 s
+PASS  top half of 4 teams win  -> 2
+-- 8. Save and load mid-puzzle matches an uninterrupted run
+PASS  saved and loaded after a wrong click, a find, a wrong pick, a fix, a skip, and on puzzle 3: same finish  -> 0:true 1:true 2:true 3:true 4:true 5:true
+PASS  a reload keeps the seed, the deal, steps and bot schedules
+PASS  an older save with a judged Level 6 still loads  -> loaded
+-- 9. Views never show the bug, the correct fix, other players' puzzles or bot flags
+PASS  view in step find has no bug, correct, order, code or bot fields  -> 23 keys
+PASS  view in step fix shows choice labels only, nothing marks the right one  -> choices,difficulty,error,language,step,tokens,wrong
+PASS  the puzzle part has only the allowed fields  -> choices,difficulty,error,language,step,tokens,wrong
+PASS  a view never includes another player's puzzle
+PASS  the view is null for players not in the game
+PASS  after close: rounded ranking only, no exact scores, no puzzle shown
+PASS  the trial result view uses a max score of 100
+-- 10. Fast-forward through Level 6
+PASS  jumpToLevel(7) fast-forwards through Level 6 with bots  -> true,false,false,true
+
+78 passed, 0 failed

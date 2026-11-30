@@ -34,7 +34,7 @@ classDiagram
     +over  results ran, read-only
     +timer, running  from Timer
     +start(), tick(now), closeTimer(), secondsLeft(), timerView()
-    tick(now) runs timers and the Level 5 clock to now, capped at the trial deadline
+    tick(now) runs timers and the Level 5 and 6 clocks to now, capped at the trial deadline
     +startNextRound(), advance(), finishRound(), jumpToLevel(targetLevel)
     +activity(), checkAttendance(), pollAttendance()
     +sabotage(), gift(), answerGift(), switchTeam()
@@ -44,6 +44,7 @@ classDiagram
     +mirrorNextCable(), mirrorReturnCable(), mirrorCableHit()..mirrorWrapUp(), mirrorNextSoundSpike(), mirrorNextSoundJitter(), mirrorSoundAdjust(), mirrorDancePress(), mirrorDanceHit()..mirrorDanceStray()
     +mirrorPhase(), mirrorAttention(), mirrorScore(), mirrorLobbyTeam(), mirrorLobbyCursorStart(), mirrorCrew(), mirrorSetupSlots(), mirrorRole(), mirrorFailReason(), mirrorSetupTeam(), mirrorSetupView(), mirrorDanceTeam(), mirrorDanceView()
     +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
+    +bugBashClick(), bugBashPickFix(), bugBashSkip(), bugBashView(), closeBugBash()  Level 6
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
@@ -301,10 +302,10 @@ classDiagram
   class Trial {
     <<abstract>>
     +rng, ranking  best first
-    +kind  sop, splitBrief, mirror, geekWeek, blindBuild, auto, judged
+    +kind  sop, splitBrief, mirror, geekWeek, blindBuild, bugBash, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
-    +influence(round, teams)$ Levels 1 to 4
+    +influence(round, teams)$ Levels 1 to 6
     +winners(nTeams)$, forRound(round, rng)$
     +toJSON(), fromJSON(data)$
   }
@@ -360,6 +361,27 @@ classDiagram
     cooldown, scoring, sections, settings, bot pacing
     +SETTINGS  color, align, size
     +HINT_WORDS  correct within 3; scoring full within 3, zero at 50
+  }
+  class BugBashTrial {
+    Level 6
+    -int #seed
+    -Map #state  per player: 5-puzzle series (id, fix order, step, wrong), play queue, bot due time
+    +int TRIAL_SECONDS = 150$, MAX_SCORE = 100$
+    +start(teams, now) deals 2 easy, 2 medium, 1 hard per player and fix orders (seeded Rng)
+    +click(player, tokenIndex, now)  find step, wrong click counts
+    +pickFix(player, choiceIndex, now)  fix step, wrong pick counts
+    +skip(player, now)  current puzzle to the back of the queue, comes back later
+    +scorePuzzle(fixed, wrong)$  100 - 15 per wrong, floor 25, unfixed 0
+    +playerScore(player), teamScore(team), teamFixed(team), endsAt
+    +viewFor(player)  own puzzle only, no bug index, no correct fix
+    +botDueAt(player), botAct(player, at)
+    +rank(round, teams) team score plus influence
+    +toJSON(), fromJSON(data, opts)$
+  }
+  class BugBashData {
+    <<data, bugBashData.js>>
+    +BUG_BASH  seconds, series, scoring, bot pacing
+    +BUG_BASH.PUZZLES  14 puzzles (5 easy, 5 medium, 4 hard) in HTML, CSS, Python, JavaScript
   }
   class Level4Data {
     <<data, level4Data.js>>
@@ -437,7 +459,7 @@ classDiagram
     +timers, scoring, lobby, cables, sound, mic, deck, qa, dance, bots, flavor
   }
   class JudgedTrial {
-    Level 6
+    no level now (kept for later and old saves)
     +level, prompt, writing, submissions
     +Vote vote
     +int WRITING_SECONDS = 180$
@@ -464,11 +486,13 @@ classDiagram
   Trial <|-- AutoTrial
   Trial <|-- GeekWeekTrial
   Trial <|-- BlindBuildTrial
+  Trial <|-- BugBashTrial
   Trial <|-- SplitBriefTrial
   Trial <|-- MirrorTrial
   Trial <|-- JudgedTrial
   GeekWeekTrial ..> Level4Data : reads puzzle data
   BlindBuildTrial ..> BlindBuildData : reads constants
+  BugBashTrial ..> BugBashData : reads constants and puzzles
   SplitBriefTrial ..> Scenarios : reads scenario data
   MirrorTrial "1" *-- "1" MirrorLobby : #lobby
   MirrorTrial "1" *-- "1" SetupCrew : #setup
@@ -490,7 +514,7 @@ classDiagram
   Game ..> Attributes : reads TIE_ORDER and ABILITY
   Bots ..> Sabotage : cost
   Bots ..> Gift : cost, pending
-  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, JudgedTrial
+  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, BugBashTrial, JudgedTrial
   Bots ..> MirrorData : boostCap
 
   Round ..> Sabotage : apply
@@ -506,5 +530,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `levels-4-6`: `main` (commit `264f2d3`) merged with Level 5 Blind Build (commit `e82732b`).
+Made from the rules code on branch `levels-4-6`: `main` (commit `264f2d3`) merged with Level 5 Blind Build (commit `e82732b`), plus Level 6 Bug Bash built on commit `78cc7e2`.
 Update this diagram whenever a class in `rules/` changes.

@@ -352,7 +352,7 @@ const BOOST = 2;           // type boost per bonus attribute
 const ABILITY = {
   focus:      { name: "Focus",         per: 0.10, what: "safe accusation" },
   collab:     { name: "Collaboration", per: 0.10, what: "gift costs 1 heart less (min 1)" },
-  initiative: { name: "Initiative",    per: 0,    what: "vote points (applies in Level 6)" },
+  initiative: { name: "Initiative",    per: 0,    what: "" },
   grit:       { name: "Grit",          per: 0.05, what: "extra heart at round end" },
   composure:  { name: "Composure",     per: 0.10, what: "sabotage drains only 1" },
 };
@@ -400,13 +400,14 @@ class Attributes {
     if (typeof rng !== "function") throw new Error("rollAbility needs the game's seeded rng.");
     return rng() < this.abilityChance(k);
   }
-  /* Lines for this player's own screen only. Never show them for other players. */
+  /* Lines for this player's own screen only. Never show them for other players.
+     voteWeight() is kept for retired JudgedTrial tests and is not shown to players. */
   abilityLines(draft = null) {
-    return KEYS.map(k => {
+    return KEYS.filter(k => ABILITY[k].per > 0).map(k => {
       const add = draft && typeof draft === "object" ? (draft[k] || 0) : 0;
       const v = Math.max(0, Math.min(10, this.#attrs[k] + add));
       const a = ABILITY[k];
-      const amount = k === "initiative" ? "x" + (1 + v / 10).toFixed(1) : Math.round(v * a.per * 100) + "%";
+      const amount = Math.round(v * a.per * 100) + "%";
       return { key: k, value: v, text: a.name + " " + v + ": " + amount + " " + a.what };
     });
   }
@@ -1078,7 +1079,7 @@ const LEVELS = [
   { n: 3, name: "The Mirror", trialName: "Presentation Day",             attr: "focus",      cost: 3, judged: false, trialKind: "mirror" },
   { n: 4, name: "Geek Week",  trialName: "Geek Week",                    attr: "initiative", cost: 4, judged: false, trialKind: "geekWeek" },
   { n: 5, name: "Sprint 2",   trialName: "Blind Build",                  attr: "composure",  cost: 4, judged: false, trialKind: "blindBuild" },
-  { n: 6, name: "Sprint 3",   trialName: "Final build and dream speech", attr: "composure",  cost: 5, judged: true,  trialKind: "judged" },
+  { n: 6, name: "Sprint 3",   trialName: "Bug Bash",                     attr: "focus",      cost: 5, judged: false, trialKind: "bugBash" },
   { n: 7, name: "Graduation", trialName: "Crack the simulation",         attr: null,         cost: 0, judged: false, trialKind: null }
 ];
 
@@ -4199,9 +4200,10 @@ const Trial = (() => {
      MirrorTrial     Level 3     Presentation Day coordinator (lobby, setup crew, dance crew), attention score 0 to 7 + influence
      GeekWeekTrial   Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
      BlindBuildTrial Level 5     client hints, builders move sliders blind (rules/Level5Parts.js), average slider score (0 to 100) + influence, ties random
+     BugBashTrial    Level 6     find and fix 5 code puzzles (rules/Level6Parts.js), average puzzle score (0 to 100) + influence, ties random
      AutoTrial       fallback    random whole number 0 to 7 + influence (placeholder for levels without a mini-game)
-   Light influence (Levels 1 to 5): 0.5 x (team's average in the tested attribute minus all teams' average).
-     JudgedTrial     Level 6     submissions to a prompt, then player Vote: points, then most first places, then random
+   Light influence (Levels 1 to 6): 0.5 x (team's average in the tested attribute minus all teams' average).
+     JudgedTrial     no level now  submissions to a prompt, then player Vote: points, then most first places, then random (kept for later and old saves)
    Rule code only. No screen code. Works in the browser and in Node. */
 
 
@@ -4251,7 +4253,7 @@ class Trial {
     });
   }
 
-  /* Light influence (Levels 1 to 5): 0.5 x (team's average in the tested attribute,
+  /* Light influence (Levels 1 to 6): 0.5 x (team's average in the tested attribute,
      active players only, minus the average of all teams). Values count as 0 to 10.
      A team with no active players gets 0 and is left out of the all-teams average. */
   static influence(round, teams) {
@@ -6482,6 +6484,472 @@ Trial.register("blindBuild", BlindBuildTrial);
 return BlindBuildTrial;
 })();
 
+/* ---------- rules/bugBashData.js ---------- */
+const BUG_BASH = (() => {
+/* Level 6 Bug Bash data: every constant for the trial and the puzzle bank, in one named object
+   (like blindBuildData.js). Pure data. No Rng draws, no timers, no DOM (Screen State Rule).
+
+   The trial: each player gets their own series of 5 puzzles (2 easy, 2 medium, 1 hard), drawn
+   per player with the seeded Rng. A puzzle shows 1 or 2 lines of code split into tokens, with an
+   error message. Step 1 (find): click the bug token. Step 2 (fix): pick 1 of 3 fixes. A wrong
+   click or a wrong pick is a wrong attempt.
+
+   Puzzle shape:
+     id, language ("html" | "css" | "python" | "javascript"), difficulty ("easy" | "medium" | "hard")
+     tokens: the code as a list of pieces. Whitespace pieces (spaces, "\n" for a new line) are not
+       clickable. Joining every piece gives the broken code exactly.
+     bug: index of the one bug token in `tokens`.
+     error: the error message in that language's real format. Points at the problem, never the fix.
+     choices: 3 fixes, each { label, code }: `code` replaces the bug token. Exactly 1 is correct.
+     correct: index of the correct choice in `choices`.
+     why: one plain sentence on why it broke (shown after the player fixes it).
+     markup (CSS only): the HTML the rule styles, for the selector check in the proof test. */
+
+const BUG_BASH = {
+  TRIAL_SECONDS: 150,          // the trial runs the full time and never closes early (no twist)
+  SERIES: ["easy", "easy", "medium", "medium", "hard"],   // each player's 5 puzzles, in this order
+  CHOICES: 3,                  // fix choices per puzzle (order shuffled per player by seed)
+  SCORE_FIXED: 100,            // a fixed puzzle scores this
+  WRONG_PENALTY: 15,           // minus this per wrong attempt on that puzzle
+  SCORE_FLOOR: 25,             // a fixed puzzle never scores below this
+  SCORE_UNFIXED: 0,            // an unfixed puzzle scores this
+  BOT_SECONDS: { easy: [20, 35], medium: [30, 50], hard: [45, 75] },   // seeded time per puzzle (2.5x the first draft, so bots run out of time)
+  BOT_WRONG_PERCENT: 25,       // seeded chance of each wrong attempt
+  BOT_MAX_WRONG: 2,            // at most this many wrong attempts per puzzle
+};
+
+const PUZZLES = [
+  /* ----- JavaScript ----- */
+  {
+    id: "js-easy", language: "javascript", difficulty: "easy",
+    tokens: ["consle", ".", "log", "(", "\"Welcome, intern!\"", ")", ";"],
+    bug: 0,
+    error: "main.js:1\nReferenceError: consle is not defined",
+    choices: [{ label: "console", code: "console" }, { label: "Console", code: "Console" }, { label: "consol", code: "consol" }],
+    correct: 0,
+    why: "The word console was missing a letter, so JavaScript did not know what consle meant.",
+  },
+  {
+    id: "js-medium", language: "javascript", difficulty: "medium",
+    tokens: ["console", ".", "Log", "(", "\"Signal ready\"", ")", ";"],
+    bug: 2,
+    error: "main.js:1\nTypeError: console.Log is not a function",
+    choices: [{ label: "log", code: "log" }, { label: "LOG", code: "LOG" }, { label: "print", code: "print" }],
+    correct: 0,
+    why: "JavaScript cares about capital letters, so Log and log are different words, and only log exists.",
+  },
+  {
+    id: "js-hard", language: "javascript", difficulty: "hard",
+    tokens: ["const", " ", "badge", " ", "=", " ", "\"silver\"", ";", "\n", "badge", " ", "=", " ", "\"gold\"", ";"],
+    bug: 0,
+    error: "main.js:2\nTypeError: Assignment to constant variable.",
+    choices: [{ label: "let", code: "let" }, { label: "Const", code: "Const" }, { label: "constant", code: "constant" }],
+    correct: 0,
+    why: "A value made with const can never change, so line 2 could not swap it; let makes a value you are allowed to change.",
+  },
+
+  /* ----- Python ----- */
+  {
+    id: "py-easy", language: "python", difficulty: "easy",
+    tokens: ["prnt", "(", "\"Hello, team!\"", ")"],
+    bug: 0,
+    error: "File \"main.py\", line 1\nNameError: name 'prnt' is not defined",
+    choices: [{ label: "print", code: "print" }, { label: "Print", code: "Print" }, { label: "printf", code: "printf" }],
+    correct: 0,
+    why: "The word print was missing a letter, so Python did not know what prnt meant.",
+  },
+  {
+    id: "py-easy-2", language: "python", difficulty: "easy",
+    tokens: ["print", "(", "\"Ready to test", ")"],
+    bug: 2,
+    error: "File \"main.py\", line 1\nSyntaxError: unterminated string literal (detected at line 1)",
+    choices: [{ label: "\"Ready to test\"", code: "\"Ready to test\"" }, { label: "\"Ready to test'", code: "\"Ready to test'" }, { label: "'Ready to test\"", code: "'Ready to test\"" }],
+    correct: 0,
+    why: "Text needs a quote mark at both ends, and this text had an opening quote but no closing one.",
+  },
+  {
+    id: "py-medium", language: "python", difficulty: "medium",
+    tokens: ["team_name", " ", "=", " ", "\"Signal\"", "\n", "print", "(", "team_name", ".", "Upper", "(", ")", ")"],
+    bug: 10,
+    error: "File \"main.py\", line 2\nAttributeError: 'str' object has no attribute 'Upper'",
+    choices: [{ label: "upper", code: "upper" }, { label: "UPPER", code: "UPPER" }, { label: "uppercase", code: "uppercase" }],
+    correct: 0,
+    why: "Python cares about capital letters, and the tool that turns text into capitals is spelled upper in small letters.",
+  },
+  {
+    id: "py-hard", language: "python", difficulty: "hard",
+    tokens: ["lives", " ", "=", " ", "\"3\"", "\n", "print", "(", "lives", " ", "+", " ", "1", ")"],
+    bug: 4,
+    error: "File \"main.py\", line 2\nTypeError: can only concatenate str (not \"int\") to str",
+    choices: [{ label: "3", code: "3" }, { label: "'3'", code: "'3'" }, { label: "\"three\"", code: "\"three\"" }],
+    correct: 0,
+    why: "The quotes on line 1 made 3 a piece of text instead of a number, and Python cannot add a number to text.",
+  },
+
+  /* ----- HTML ----- */
+  {
+    id: "html-easy", language: "html", difficulty: "easy",
+    tokens: ["<p>", "Welcome", " ", "to", " ", "Floor", " ", "60", "</p"],
+    bug: 8,
+    error: "Error: End of file inside end tag. Line 1.",
+    choices: [{ label: "</p>", code: "</p>" }, { label: "<p>", code: "<p>" }, { label: "</p/>", code: "</p/>" }],
+    correct: 0,
+    why: "Every tag needs a closing > at the end, and the last tag on the line was missing it.",
+  },
+  {
+    id: "html-medium", language: "html", difficulty: "medium",
+    tokens: ["<h1>", "Team", " ", "Signal", "</h2>"],
+    bug: 4,
+    error: "Error: End tag \"h2\" seen, but there were open elements. Line 1.",
+    choices: [{ label: "</h1>", code: "</h1>" }, { label: "</h3>", code: "</h3>" }, { label: "<h1>", code: "<h1>" }],
+    correct: 0,
+    why: "A tag has to close with the same name it opened with, and this heading opened as h1 but closed as h2.",
+  },
+  {
+    id: "html-medium-2", language: "html", difficulty: "medium",
+    tokens: ["<img", " ", "scr", "=", "\"badge.png\"", " ", "alt", "=", "\"Gold badge\"", ">"],
+    bug: 2,
+    error: "Error: Attribute \"scr\" not allowed on element \"img\" at this point. Line 1.",
+    choices: [{ label: "src", code: "src" }, { label: "source", code: "source" }, { label: "href", code: "href" }],
+    correct: 0,
+    why: "An image finds its picture through a setting named src, short for source, and here the letters were swapped.",
+  },
+  {
+    id: "html-hard", language: "html", difficulty: "hard",
+    tokens: ["<div>", "Badge:", " ", "gold", "\n", "<p>", "Earned", " ", "today", "</p>"],
+    bug: 3,
+    error: "Error: End of file seen and there were open elements. Line 2.",
+    choices: [{ label: "gold</div>", code: "gold</div>" }, { label: "gold<div>", code: "gold<div>" }, { label: "gold</dvi>", code: "gold</dvi>" }],
+    correct: 0,
+    why: "The box opened with <div> on line 1 was never closed, so the page ended with it still open.",
+  },
+
+  /* ----- CSS ----- */
+  {
+    id: "css-easy", language: "css", difficulty: "easy",
+    tokens: ["h1", " ", "{", " ", "color", " ", "blue", ";", " ", "}"],
+    bug: 4,
+    error: "1:6  ✖  Unknown word  CssSyntaxError",
+    choices: [{ label: "color:", code: "color:" }, { label: "color;", code: "color;" }, { label: "color=", code: "color=" }],
+    correct: 0,
+    why: "A style needs a colon between its name and its value, like color: blue, and the colon was missing.",
+    markup: "<h1>Team Signal</h1>",
+  },
+  {
+    id: "css-medium", language: "css", difficulty: "medium",
+    tokens: ["p", " ", "{", " ", "text-color", ":", " ", "gray", ";", " ", "}"],
+    bug: 4,
+    error: "1:5  ✖  Unexpected unknown property \"text-color\"  property-no-unknown",
+    choices: [{ label: "color", code: "color" }, { label: "colors", code: "colors" }, { label: "font-color", code: "font-color" }],
+    correct: 0,
+    why: "CSS only knows certain style names, and the name for text color is simply color.",
+    markup: "<p>Earned today</p>",
+  },
+  {
+    id: "css-hard", language: "css", difficulty: "hard",
+    tokens: ["h1", " ", "{", " ", "color", ":", " ", "navy", "\n", "font-size", ":", " ", "24px", ";", " ", "}"],
+    bug: 7,
+    error: "1:13  ✖  Unexpected unknown value \"navy font-size: 24px\" for property \"color\"  declaration-property-value-no-unknown",
+    choices: [{ label: "navy;", code: "navy;" }, { label: "navy:", code: "navy:" }, { label: "navy,", code: "navy," }],
+    correct: 0,
+    why: "Each style must end with a semicolon; without one after navy, the next line was read as part of the color.",
+    markup: "<h1>Team Signal</h1>",
+  },
+];
+
+BUG_BASH.PUZZLES = PUZZLES;   // the puzzle bank, read as BUG_BASH.PUZZLES
+return BUG_BASH;
+})();
+
+/* ---------- rules/Level6Parts.js ---------- */
+const BugBashTrial = (() => {
+/* Level 6 Bug Bash: each player gets their own series of 5 code puzzles (2 easy, 2 medium,
+   1 hard, in that order), drawn per player with the seeded Rng from the bank in
+   rules/bugBashData.js. Step 1 (find): click the bug token. Step 2 (fix): pick 1 of 3 fixes
+   (order shuffled per player by seed). A wrong click or a wrong pick is a wrong attempt. Skip
+   moves the current puzzle to the back of the player's queue (it comes back after the others,
+   keeping its step and wrong attempts). A fixed
+   puzzle scores 100 minus 15 per wrong attempt, never below 25; an unfixed puzzle scores 0.
+   Player score = average of their 5 puzzles. Team score = average of all its players (idle, bot
+   and Stuck players included). Ranking adds light Focus influence; ties break random.
+   The trial runs the full 150 s and never closes early. No action counts after the deadline.
+   Bots act through Bots.hooks only; their pacing and mistakes come from a pure hash of the saved
+   seed (zero Rng draws). Rule code only. No screen code. Works in the browser and in Node. */
+
+/* Pure 32-bit FNV-1a + Murmur3 mix for bot pacing (no Math.random, no Rng draws). */
+function bugHash(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+const PUZZLE_BY_ID = new Map(BUG_BASH.PUZZLES.map(p => [p.id, p]));
+const isBlank = t => /^\s+$/.test(t);
+
+class BugBashTrial extends Trial {
+  #seed;
+  #started = false;
+  #startNow = 0;
+  #teams = new Map();     // Player -> Team
+  #state = new Map();     // Player -> { series: [{ id, order, step, wrong }], queue: play order of series indexes, botAt }
+
+  constructor(rng, { seed = null } = {}) {
+    super(rng);
+    this.#seed = Number.isInteger(seed) ? (seed >>> 0) : (Rng.canSave(rng) ? (rng.getState() >>> 0) : 0);
+  }
+
+  get kind() { return "bugBash"; }
+  get seed() { return this.#seed; }
+  get started() { return this.#started; }
+  /* The trial deadline on the game clock (start + 150 s), or null before start. */
+  get endsAt() { return this.#started ? this.#startNow + BUG_BASH.TRIAL_SECONDS * 1000 : null; }
+  static get TRIAL_SECONDS() { return BUG_BASH.TRIAL_SECONDS; }
+  static get MAX_SCORE() { return BUG_BASH.SCORE_FIXED; }
+  static get SERIES_LENGTH() { return BUG_BASH.SERIES.length; }
+  static puzzle(id) { return PUZZLE_BY_ID.get(id) || null; }
+
+  /* One puzzle's score: 100 minus 15 per wrong attempt, never below 25, if fixed; 0 if not. */
+  static scorePuzzle(fixed, wrong) {
+    if (!fixed) return BUG_BASH.SCORE_UNFIXED;
+    return Math.max(BUG_BASH.SCORE_FLOOR, BUG_BASH.SCORE_FIXED - BUG_BASH.WRONG_PENALTY * wrong);
+  }
+
+  /* Called by Game when the trial step opens. For every player on every team (team order, then
+     member order): draw 2 easy, 2 medium and 1 hard puzzle from the bank, and a shuffled order
+     for each puzzle's 3 fixes. All draws use the seeded Rng. Bots get their first due time. */
+  start(teams, now = 0) {
+    if (this.#started) throw new Error("Bug Bash already started.");
+    this.#started = true;
+    this.#startNow = now;
+    for (const team of teams) {
+      for (const p of team.members) {
+        const pools = {};
+        const series = BUG_BASH.SERIES.map(diff => {
+          if (!pools[diff]) pools[diff] = BUG_BASH.PUZZLES.filter(x => x.difficulty === diff).map(x => x.id);
+          const pool = pools[diff];
+          const id = pool.splice(Math.floor(this.rng() * pool.length), 1)[0];
+          const order = [0, 1, 2];
+          for (let k = order.length - 1; k > 0; k--) {
+            const j = Math.floor(this.rng() * (k + 1));
+            [order[k], order[j]] = [order[j], order[k]];
+          }
+          return { id, order, step: "find", wrong: 0 };
+        });
+        this.#teams.set(p, team);
+        this.#state.set(p, { series, queue: series.map((x, i) => i), botAt: p.isBot ? now + this.#botDelayMs(p, 0, series[0].id) : null });
+      }
+    }
+  }
+
+  #mustState(player) {
+    const st = this.#state.get(player);
+    if (!this.#started || !st) throw new Error("Player is not in this trial (start it first).");
+    return st;
+  }
+  /* The series index of the puzzle the player is on: the first unfixed one in their queue, or -1. */
+  #currentIndex(st) { const i = st.queue.find(k => st.series[k].step !== "fixed"); return i == null ? -1 : i; }
+  #unfixed(st) { return st.series.filter(x => x.step !== "fixed").length; }
+
+  #whyNot(player, now) {
+    if (this.ranking) return "The trial is closed.";
+    if (now != null && this.endsAt != null && now > this.endsAt) return "The trial is closed.";
+    if (player.isStuck()) return "Stuck players cannot act.";
+    if (player.idle || !player.isActive()) return "Idle players cannot act.";
+    return null;
+  }
+
+  /* Step 1, find: click one token of the current puzzle. The bug token moves the puzzle to
+     step 2; any other clickable token is a wrong attempt. Blank tokens and bad indexes are
+     refused and cost nothing. */
+  click(player, tokenIndex, now = null) {
+    const st = this.#mustState(player);
+    const why = this.#whyNot(player, now);
+    if (why) return { ok: false, reason: why };
+    const i = this.#currentIndex(st);
+    if (i < 0) return { ok: false, reason: "All 5 puzzles are fixed. Wait for the timer." };
+    const cur = st.series[i], pz = PUZZLE_BY_ID.get(cur.id);
+    if (cur.step !== "find") return { ok: false, reason: "Pick a fix." };
+    if (!Number.isInteger(tokenIndex) || tokenIndex < 0 || tokenIndex >= pz.tokens.length || isBlank(pz.tokens[tokenIndex])) {
+      return { ok: false, reason: "Click a piece of the code." };
+    }
+    if (tokenIndex === pz.bug) {
+      cur.step = "fix";
+      return { ok: true, found: true, wrong: cur.wrong };
+    }
+    cur.wrong += 1;
+    return { ok: true, found: false, wrong: cur.wrong };
+  }
+
+  /* Step 2, fix: pick one of the 3 fixes, by its place in this player's shuffled order. The
+     right one fixes the puzzle (the next one opens); a wrong one is a wrong attempt. */
+  pickFix(player, choiceIndex, now = null) {
+    const st = this.#mustState(player);
+    const why = this.#whyNot(player, now);
+    if (why) return { ok: false, reason: why };
+    const i = this.#currentIndex(st);
+    if (i < 0) return { ok: false, reason: "All 5 puzzles are fixed. Wait for the timer." };
+    const cur = st.series[i], pz = PUZZLE_BY_ID.get(cur.id);
+    if (cur.step !== "fix") return { ok: false, reason: "Find the bug first." };
+    if (!Number.isInteger(choiceIndex) || choiceIndex < 0 || choiceIndex >= cur.order.length) return { ok: false, reason: "No such fix." };
+    if (cur.order[choiceIndex] === pz.correct) {
+      cur.step = "fixed";
+      return { ok: true, fixed: true, wrong: cur.wrong, why: pz.why };
+    }
+    cur.wrong += 1;
+    return { ok: true, fixed: false, wrong: cur.wrong };
+  }
+
+  /* Skip: the current puzzle goes to the back of the queue and comes back after the others,
+     keeping its step and wrong attempts. Costs nothing. Refused when it is the only unfixed one. */
+  skip(player, now = null) {
+    const st = this.#mustState(player);
+    const why = this.#whyNot(player, now);
+    if (why) return { ok: false, reason: why };
+    const i = this.#currentIndex(st);
+    if (i < 0) return { ok: false, reason: "All 5 puzzles are fixed. Wait for the timer." };
+    if (this.#unfixed(st) < 2) return { ok: false, reason: "This is your last puzzle. Nothing to skip to." };
+    st.queue = st.queue.filter(k => k !== i).concat([i]);
+    return { ok: true, skipped: i + 1, next: this.#currentIndex(st) + 1 };
+  }
+
+  /* ----- scores ----- */
+  playerScore(player) {
+    const st = this.#state.get(player);
+    if (!st) return 0;
+    return st.series.reduce((s, x) => s + BugBashTrial.scorePuzzle(x.step === "fixed", x.wrong), 0) / st.series.length;
+  }
+  fixedCount(player) {
+    const st = this.#state.get(player);
+    return st ? st.series.filter(x => x.step === "fixed").length : 0;
+  }
+  /* Average of every team member's score (idle, bot and Stuck players included). */
+  teamScore(team) {
+    const ms = team.members;
+    return ms.length ? ms.reduce((s, p) => s + this.playerScore(p), 0) / ms.length : 0;
+  }
+  teamFixed(team) { return team.members.reduce((s, p) => s + this.fixedCount(p), 0); }
+  teamTotal(team) { return team.members.length * BUG_BASH.SERIES.length; }
+  teamOf(player) { return this.#teams.get(player) || null; }
+
+  /* The player's own puzzle, as the player may see it: no bug index, no correct choice. The 3
+     fixes appear only in step 2, in this player's shuffled order. Why notes only for fixed ones. */
+  viewFor(player) {
+    const st = this.#state.get(player);
+    if (!st) return null;
+    const i = this.#currentIndex(st);
+    const cur = i >= 0 ? st.series[i] : null;
+    const pz = cur ? PUZZLE_BY_ID.get(cur.id) : null;
+    return {
+      puzzleNumber: i >= 0 ? i + 1 : st.series.length,
+      canSkip: i >= 0 && this.#unfixed(st) > 1,
+      totalPuzzles: st.series.length,
+      finished: i < 0,
+      puzzle: pz ? {
+        language: pz.language,
+        difficulty: pz.difficulty,
+        tokens: pz.tokens.slice(),
+        error: pz.error,
+        step: cur.step,
+        choices: cur.step === "fix" ? cur.order.map(k => pz.choices[k].label) : null,
+        wrong: cur.wrong,
+      } : null,
+      fixedCount: this.fixedCount(player),
+      notes: st.series.map((x, n) => (x.step === "fixed" ? { puzzleNumber: n + 1, language: PUZZLE_BY_ID.get(x.id).language, why: PUZZLE_BY_ID.get(x.id).why } : null)).filter(Boolean),
+      score: Math.round(this.playerScore(player)),
+    };
+  }
+
+  /* ----- bots (called from Bots.hooks only) ----- */
+
+  /* Seeded time to solve puzzle n: easy 20 to 35 s, medium 30 to 50 s, hard 45 to 75 s (BUG_BASH.BOT_SECONDS). */
+  #botDelayMs(player, n, id) {
+    const [lo, hi] = BUG_BASH.BOT_SECONDS[PUZZLE_BY_ID.get(id).difficulty];
+    return lo * 1000 + bugHash(this.#seed + "|delay|" + player.id + "|" + n) % ((hi - lo) * 1000 + 1);
+  }
+  /* Seeded wrong attempts on puzzle n: each of up to 2 happens with a 25 percent chance. */
+  #botWrongs(player, n) {
+    let w = 0;
+    for (let k = 0; k < BUG_BASH.BOT_MAX_WRONG; k++) {
+      if (bugHash(this.#seed + "|wrong|" + player.id + "|" + n + "|" + k) % 100 < BUG_BASH.BOT_WRONG_PERCENT) w += 1;
+    }
+    return w;
+  }
+  /* When this bot fixes its current puzzle (ms on the game clock), or Infinity. */
+  botDueAt(player) {
+    if (!player.isBot || this.ranking || player.isStuck() || player.idle) return Infinity;
+    const st = this.#state.get(player);
+    if (!st || st.botAt == null || this.#currentIndex(st) < 0) return Infinity;
+    return st.botAt;
+  }
+  /* One bot action at time `at`: its seeded wrong attempts land, the puzzle is fixed, and the
+     next puzzle gets its due time. */
+  botAct(player, at = 0) {
+    const st = this.#mustState(player);
+    const i = this.#currentIndex(st);
+    if (i < 0) return { ok: false, reason: "Nothing left to fix." };
+    const cur = st.series[i];
+    cur.wrong += this.#botWrongs(player, i);
+    cur.step = "fixed";
+    const next = this.#currentIndex(st);
+    st.botAt = next >= 0 ? at + this.#botDelayMs(player, next, st.series[next].id) : null;
+    return { ok: true, fixed: true, puzzleNumber: i + 1, wrong: cur.wrong };
+  }
+
+  /* Rank: team average score + light Focus influence; ties break random. */
+  rank(round, teams) {
+    return this.rankWithInfluence(round, teams, t => this.teamScore(t));
+  }
+  /* Timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  close(round, teams) {
+    return this.runTrial(round, teams);
+  }
+
+  toJSON() {
+    return {
+      ...super.toJSON(),
+      seed: this.#seed,
+      started: this.#started,
+      startNow: this.#startNow,
+      players: [...this.#state].map(([p, st]) => [p.id, {
+        series: st.series.map(x => ({ id: x.id, order: x.order.slice(), step: x.step, wrong: x.wrong })),
+        queue: st.queue.slice(),
+        botAt: st.botAt,
+      }]),
+    };
+  }
+
+  static fromJSON(data, { rng, teams, byId }) {
+    const t = new BugBashTrial(rng, { seed: Number.isInteger(data.seed) ? (data.seed >>> 0) : 0 });
+    t.#started = !!data.started;
+    t.#startNow = data.startNow || 0;
+    for (const [pid, st] of data.players || []) {
+      const p = byId.get(pid);
+      if (!p) continue;
+      const series = (st.series || []).map(x => ({ id: x.id, order: (x.order || [0, 1, 2]).slice(), step: x.step || "find", wrong: x.wrong || 0 }));
+      t.#state.set(p, {
+        series,
+        queue: Array.isArray(st.queue) && st.queue.length === series.length ? st.queue.slice() : series.map((x, i) => i),   // saves before Skip: natural order
+        botAt: st.botAt == null ? null : st.botAt,
+      });
+    }
+    /* Player -> Team comes back from the teams themselves. */
+    for (const team of teams) for (const p of team.members) if (t.#state.has(p)) t.#teams.set(p, team);
+    return t;
+  }
+}
+
+Trial.register("bugBash", BugBashTrial);
+return BugBashTrial;
+})();
+
 /* ---------- rules/Attendance.js ---------- */
 const Attendance = (() => {
 /* Attendance: checks that each player is still at the keyboard.
@@ -6853,7 +7321,8 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      mirrorShowtime  Level 3 Trial, 75 s presentation       ends: closeMirror
      geekWeek        Level 4 Trial, 180 s SQL puzzles       ends: closeGeekWeek (never closes early)
      blindBuild      Level 5 Trial, 150 s client hints      ends: closeBlindBuild (never closes early)
-     writing         Level 6, while writing is open         ends: closeWriting
+     bugBash         Level 6 Trial, 150 s code puzzles      ends: closeBugBash (never closes early)
+     writing         judged trials (no level uses one now)  ends: closeWriting
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
      statsUpdate     after earnings                         ends: unplaced points by the bot rule, finishRound
@@ -6868,6 +7337,7 @@ const TIMER_SECONDS = {
   mirrorShowtime: Trial.MirrorTrial.SHOWTIME_SECONDS,
   geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 120,
   blindBuild: Trial.BlindBuildTrial ? Trial.BlindBuildTrial.TRIAL_SECONDS : 150,
+  bugBash: Trial.BugBashTrial ? Trial.BugBashTrial.TRIAL_SECONDS : 150,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -6944,6 +7414,7 @@ class Game {
       }
       if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
       if (t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
+      if (t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -6990,6 +7461,7 @@ class Game {
     }
     closed.push(...this._timer.tick(now));
     this._blindBuildClock(now);   // Level 5: runs to the tick time, capped at the trial deadline
+    this._bugBashClock(now);      // Level 6: the same, for Bug Bash bots
     this._checkTwist(now);
     if (this._isMirrorShowtimeActive()) {
       const cur = this._timer.current;
@@ -7023,6 +7495,12 @@ class Game {
         const end = this._timer.current ? this._timer.current.deadline : this.now();
         this._blindBuildClock(Math.min(this.now(), end));
         this.closeBlindBuild();
+        break;
+      }
+      case "bugBash": {      // catch up to the close time, never past the trial deadline
+        const end = this._timer.current ? this._timer.current.deadline : this.now();
+        this._bugBashClock(Math.min(this.now(), end));
+        this.closeBugBash();
         break;
       }
       case "writing": this.closeWriting(); break;
@@ -7228,6 +7706,9 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.BlindBuildTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
+    if (step === "trial" && this.round.trial instanceof Trial.BugBashTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
     this.syncAttendance();
     this.refreshTimer();
     this._syncReady();
@@ -7250,6 +7731,10 @@ class Game {
       this.refreshTimer();
     }
     if (this.step === "trial" && trial instanceof Trial.BlindBuildTrial) {
+      if (!trial.started) trial.start(this.teams, this.now());
+      this.refreshTimer();
+    }
+    if (this.step === "trial" && trial instanceof Trial.BugBashTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
@@ -7363,6 +7848,12 @@ class Game {
               else {
                 this._blindBuildClock(this.now());
                 this.closeBlindBuild();
+              }
+            } else if (t instanceof Trial.BugBashTrial) {
+              if (timerIs("bugBash")) this._timer.closeAt(this._timer.current.deadline);
+              else {
+                this._bugBashClock(this.now());
+                this.closeBugBash();
               }
             } else if (t instanceof Trial.JudgedTrial) {
               if (!t.writing) {
@@ -7815,6 +8306,113 @@ class Game {
       ...(done ? { targets: t.targetsFor(team) } : {}),
     };
   }
+  /* ----- Level 6 Bug Bash (find the bug, pick the fix) ----- */
+  bugBash() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.BugBashTrial)) throw new Error("This level has no Bug Bash trial.");
+    return this.round.trial;
+  }
+  /* Level 6 clock: bot fixes due by `now` act through the onTickTo hook (no twist). `now` is
+     capped at the trial deadline: no bot action happens after the 150 s run out. With no hooks
+     the bots never act. */
+  _bugBashClock(now) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (this.hooks.onTickTo) this.hooks.onTickTo(this, Math.min(now, t.endsAt), true);
+  }
+  /* The 150 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  closeBugBash() {
+    const ranking = this.bugBash().close(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  _bugBashWhy() {
+    return this.wrongStep("trial") ||
+      (!(this.round.trial instanceof Trial.BugBashTrial) ? "This level has no Bug Bash trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+  }
+  _bugBashPlayer(p) {
+    const why = this._bugBashWhy();
+    if (why) return { why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { why: "Unknown player." };
+    if (pl.isStuck()) return { why: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { why: "Idle players cannot act." };
+    return { pl };
+  }
+  /* Step 1, find: click a token of your current puzzle. Refused after the trial deadline. */
+  bugBashClick(p, tokenIndex) {
+    const { pl, why } = this._bugBashPlayer(p);
+    if (why) return { ok: false, reason: why };
+    this.activity(pl);
+    return this.round.trial.click(pl, tokenIndex, this.now());
+  }
+  /* Step 2, fix: pick one of the 3 fixes by its place on your screen. Refused after the deadline. */
+  bugBashPickFix(p, choiceIndex) {
+    const { pl, why } = this._bugBashPlayer(p);
+    if (why) return { ok: false, reason: why };
+    this.activity(pl);
+    return this.round.trial.pickFix(pl, choiceIndex, this.now());
+  }
+  /* Skip your current puzzle: it goes to the back of your queue and comes back after the others. */
+  bugBashSkip(p) {
+    const { pl, why } = this._bugBashPlayer(p);
+    if (why) return { ok: false, reason: why };
+    this.activity(pl);
+    return this.round.trial.skip(pl, this.now());
+  }
+  /* Player-scoped read-only view: only your own current puzzle (language, tokens, error, step,
+     the 3 fixes only in step 2, wrong attempts), your fixed count, why notes for puzzles you
+     fixed, your rounded score, and your team's fixed count ("7 of 20"). Never the bug index,
+     the correct fix, another player's puzzles, exact scores, or bot flags. After close: the
+     ranking with rounded scores only. */
+  bugBashView(p) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.BugBashTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const maxScore = Trial.BugBashTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    const own = t.started ? t.viewFor(pl) : null;
+    return {
+      done,
+      kind: "bugBash",
+      level: this.level,
+      secondsLeft: this.running ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.BugBashTrial.TRIAL_SECONDS,
+      maxScore,
+      puzzleNumber: own ? own.puzzleNumber : 1,
+      canSkip: own && !done ? own.canSkip : false,
+      totalPuzzles: Trial.BugBashTrial.SERIES_LENGTH,
+      finished: own ? own.finished : false,
+      puzzle: own && !done ? own.puzzle : null,
+      fixedCount: own ? own.fixedCount : 0,
+      notes: own ? own.notes : [],
+      score: own ? own.score : 0,
+      teamFixed: t.started ? t.teamFixed(team) : 0,
+      teamTotal: t.started ? t.teamTotal(team) : team.members.length * Trial.BugBashTrial.SERIES_LENGTH,
+      canAct: !done && pl.isActive(),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+      mine,
+    };
+  }
   _mirrorWhy() {
     return this.wrongStep("trial") || (!(this.round.trial instanceof Trial.MirrorTrial) ? "This level has no Mirror trial." : null);
   }
@@ -8136,7 +8734,8 @@ class Game {
     const isSplit = trial instanceof Trial.SplitBriefTrial;
     const isGeekWeek = Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial;
     const isBlindBuild = Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial;
-    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : Trial.MAX_BASE;
+    const isBugBash = Trial.BugBashTrial && trial instanceof Trial.BugBashTrial;
+    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : Trial.MAX_BASE;
     const ranking = done
       ? (trial.ranking || []).map(r => ({
           place: r.place,
@@ -9143,7 +9742,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build bots (Level 5) act up to a time Game gives (twist and trial deadline order).
+     onTickTo: Blind Build (Level 5) and Bug Bash (Level 6) bots act up to a time Game gives (never past the trial deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -9159,6 +9758,7 @@ const Bots = {
       if (name === "splitBrief") Bots.splitBrief(game, game.now());
       else if (name === "geekWeek") Bots.geekWeek(game, game.now());
       else if (name === "blindBuild") Bots.blindBuild(game, game.now());
+      else if (name === "bugBash") Bots.bugBash(game, game.now());
       else if (name === "mirrorLobby" || name === "mirrorShowtime") Bots.mirror(game, game.now());
       else if (name === "writing") Bots.submit(game);
       else if (name === "giftWindow") Bots.gifts(game, game.rng);
@@ -9179,6 +9779,7 @@ const Bots = {
        the trial deadline. */
     onTickTo(game, limit, inclusive) {
       Bots.blindBuild(game, limit, inclusive);
+      Bots.bugBash(game, limit, inclusive);
     },
     onGift(game, gift) {
       Bots.answer(game, gift, game.rng);
@@ -9237,6 +9838,28 @@ const Bots = {
     }
   },
 
+  /* Level 6 Bug Bash bots: each bot fixes its own series on a seeded schedule (easy 20 to 35 s,
+     medium 30 to 50 s, hard 45 to 75 s per puzzle, each of up to 2 wrong attempts at 25 percent).
+     All pacing comes from BugBashTrial hashes, zero Rng draws. Applies every fix due by `limit`,
+     oldest first; Game never passes a limit past the trial deadline. */
+  bugBash(game, limit, inclusive = true) {
+    const t = game.round && game.round.trial;
+    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    const maxIter = Math.max(1000, game.players.length * 100);
+    let guard = 0;
+    for (;;) {
+      if (++guard > maxIter) throw new Error("Bug Bash bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
+      }
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      t.botAct(best, bestAt);
+    }
+  },
+
   /* Bot votes: rank 3 players from other teams at random. */
   vote(game, vote, rng) {
     for (const p of game.players) {
@@ -9251,5 +9874,5 @@ const Bots = {
 return Bots;
 })();
 
-globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Level4Data, GeekWeekTrial, BLIND_BUILD, BlindBuildTrial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
+globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Level4Data, GeekWeekTrial, BLIND_BUILD, BlindBuildTrial, BUG_BASH, BugBashTrial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
 })();

@@ -141,10 +141,9 @@ PASS  Status Glitching  -> Glitching
 PASS  Status Stuck  -> Stuck
 PASS  Status Idle  -> Idle
 PASS  Status updates live (At risk back to Active)  -> Active
-PASS  Level 6 submissions appear on the board with name and level  -> 11 entries
 PASS  Team wins update after every trial (2 winners each level)
-PASS  Team wins add up to 12 after 6 levels  -> Team B0:4 Team B1:5 Team B2:3
-PASS  Only Level 6 leaves submissions on the board (Level 5 is Blind Build)  -> 11 entries
+PASS  Team wins add up to 12 after 6 levels  -> Team B0:4 Team B1:6 Team B2:2
+PASS  No level leaves submissions on the board now (Level 5 is Blind Build, Level 6 is Bug Bash)  -> 0 entries
 PASS  No submissions on the board at the start
 PASS  Default settings: 60 s idle, 15 s popup, 1 per round  -> {"idleMs":60000,"popupMs":15000,"maxPerRound":1}
 PASS  Settings can be changed (idle, popup, per-round max)  -> {"idleMs":30000,"popupMs":5000,"maxPerRound":2}
@@ -341,4 +340,4 @@ PASS  Ready: closeSplitBrief opens trialPay
 PASS  Ready: closeMirror opens trialPay
 PASS  Ready: closeGeekWeek opens trialPay
 
-342 passed, 0 failed
+341 passed, 0 failed

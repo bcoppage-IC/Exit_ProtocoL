@@ -365,7 +365,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build bots (Level 5) act up to a time Game gives (twist and trial deadline order).
+     onTickTo: Blind Build (Level 5) and Bug Bash (Level 6) bots act up to a time Game gives (never past the trial deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -381,6 +381,7 @@ const Bots = {
       if (name === "splitBrief") Bots.splitBrief(game, game.now());
       else if (name === "geekWeek") Bots.geekWeek(game, game.now());
       else if (name === "blindBuild") Bots.blindBuild(game, game.now());
+      else if (name === "bugBash") Bots.bugBash(game, game.now());
       else if (name === "mirrorLobby" || name === "mirrorShowtime") Bots.mirror(game, game.now());
       else if (name === "writing") Bots.submit(game);
       else if (name === "giftWindow") Bots.gifts(game, game.rng);
@@ -401,6 +402,7 @@ const Bots = {
        the trial deadline. */
     onTickTo(game, limit, inclusive) {
       Bots.blindBuild(game, limit, inclusive);
+      Bots.bugBash(game, limit, inclusive);
     },
     onGift(game, gift) {
       Bots.answer(game, gift, game.rng);
@@ -448,6 +450,28 @@ const Bots = {
     let guard = 0;
     for (;;) {
       if (++guard > maxIter) throw new Error("Blind Build bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
+      }
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      t.botAct(best, bestAt);
+    }
+  },
+
+  /* Level 6 Bug Bash bots: each bot fixes its own series on a seeded schedule (easy 20 to 35 s,
+     medium 30 to 50 s, hard 45 to 75 s per puzzle, each of up to 2 wrong attempts at 25 percent).
+     All pacing comes from BugBashTrial hashes, zero Rng draws. Applies every fix due by `limit`,
+     oldest first; Game never passes a limit past the trial deadline. */
+  bugBash(game, limit, inclusive = true) {
+    const t = game.round && game.round.trial;
+    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    const maxIter = Math.max(1000, game.players.length * 100);
+    let guard = 0;
+    for (;;) {
+      if (++guard > maxIter) throw new Error("Bug Bash bot loop.");
       let best = null, bestAt = Infinity;
       for (const p of game.players) {
         if (!p.isBot || p.isStuck() || p.idle) continue;
