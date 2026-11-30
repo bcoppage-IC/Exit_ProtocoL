@@ -195,7 +195,7 @@ console.log("-- 3. Hint words across the distance tiers, feed, and the 2 s coold
      distance, and the expected word comes from wordFor so any target draw works. */
   const clampV = v => Math.max(BLIND_BUILD.SLIDER_MIN, Math.min(BLIND_BUILD.SLIDER_MAX, v));
 
-  const cases = [20, 21, 40, 41, 65, 66, 95, 96, 135, 136];
+  const cases = [3, 4, 40, 41, 65, 66, 95, 96, 135, 136];
   const words = [], want = [];
   for (const d of cases) {
     const v = clampV(target - d >= BLIND_BUILD.SLIDER_MIN ? target - d : target + d);
@@ -374,7 +374,8 @@ console.log("-- 5. Scoring curve and live team score");
   expect("Distance 87 scores 50", s(137, 50) === 50, s(137, 50));
   expect("Distance 150 scores 0", s(200, 50) === 0);
   expect("Distance 200 scores 0", s(250, 50) === 0);
-  expect("wordFor boundaries", BlindBuildTrial.wordFor(25) === "correct" && BlindBuildTrial.wordFor(26) === "very close" &&
+  expect("wordFor boundaries (3 is correct, 4 is very close)", BlindBuildTrial.wordFor(0) === "correct" && BlindBuildTrial.wordFor(3) === "correct" && BlindBuildTrial.wordFor(4) === "very close" &&
+    BlindBuildTrial.wordFor(25) === "very close" && BlindBuildTrial.wordFor(26) === "very close" &&
     BlindBuildTrial.wordFor(50) === "very close" && BlindBuildTrial.wordFor(51) === "close" &&
     BlindBuildTrial.wordFor(81) === "close" && BlindBuildTrial.wordFor(82) === "off" &&
     BlindBuildTrial.wordFor(119) === "off" && BlindBuildTrial.wordFor(120) === "far" &&

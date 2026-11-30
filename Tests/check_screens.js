@@ -368,6 +368,20 @@ async function bbAsBuilder() {
   };
   const leftEnd = await alignAt(0), mid = await alignAt(125), rightEnd = await alignAt(250);
   check("Alignment: 0 is flush left, 125 centered, 250 flush right", leftEnd === "0.00" && mid === "50.00" && rightEnd === "100.00", [leftEnd, mid, rightEnd].join(" / "));
+  const gameVal = () => w.eval("G.blindBuildView(ME).values." + own + ".align");
+  check("builder sliders step by 1", $$("[data-bb-slider]").every(s => s.getAttribute("step") === "1"));
+  // One arrow key press: the browser moves the value by 1 and fires input; the key release sends it.
+  al.value = 101; al.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(10);
+  al.value = 102; al.dispatchEvent(new w.Event("input", { bubbles: true }));   // inside the 250 ms throttle
+  al.dispatchEvent(new w.KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true })); await sleep(20);
+  check("a key release sends the final value at once (not lost to the throttle)", gameVal() === 102, gameVal());
+  // A fast drag that ends with no change event: the trailing send still delivers the last value.
+  al.value = 110; al.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(10);
+  al.value = 117; al.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(10);
+  const mid2 = gameVal();
+  await sleep(350);
+  check("a throttled drag still sends its last value", gameVal() === 117, mid2 + " -> " + gameVal());
+  al.dispatchEvent(new w.Event("change", { bubbles: true })); await sleep(30);
 }
 async function level5() {
   next(); ready(); await sleep(50);   // start Level 5 (ready check) > briefing

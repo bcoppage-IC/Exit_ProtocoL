@@ -170,7 +170,7 @@
 <div class="panel bb-tools"><span class="label">Your ${SECTION_LABEL[own] || "section"} sliders</span>
   ${sliders}
   ${state.bbMsg ? `<div class="err" id="bbMsg">${esc(state.bbMsg)}</div>` : `<div class="err" id="bbMsg"></div>`}
-  <span class="hint">Drag a slider: the page moves as you drag, and the value is sent when you let go. Keyboard: focus a slider and use the arrow keys.</span>
+  <span class="hint">Drag a slider: the page moves as you drag, and the value is sent when you let go. Keyboard: focus a slider and use the arrow keys (each press moves 1).</span>
 </div>
 <div class="panel"><span class="label">Team feed · newest first</span><div class="bb-feed" id="bbFeed">${feedHTML(view.feed, own)}</div></div>`;
     } else {
@@ -188,6 +188,7 @@ ${main}`;
     let lastFeed = (view.feed || []).length;
     let lastMeter = role === "client" ? view.meter : null;
     let lastSendAt = 0;   // performance.now() of the last throttled slider send
+    const trailingClears = [];   // one per slider: cancels its pending trailing send
 
     /* Repaint one page element from values (target page when isTarget). Drag positions win. */
     const repaintPage = (el, vals, skipDrag) => {
@@ -240,12 +241,24 @@ ${main}`;
     const bind = rootEl => {
       mountedRoot = rootEl;
 
-      /* Builder sliders: local preview while dragging, a throttled send at most every 250 ms,
-         and the final value on release. Keyboard users get native range behavior. */
+      /* Builder sliders (step 1: each arrow key press moves 1, so a builder can land within the
+         3-point "correct" band). Local preview while dragging, a throttled send at most every
+         250 ms, and the final value is always sent: on change, on key release and on pointer
+         release, plus a trailing send if the throttle skipped the last drag value. */
       rootEl.querySelectorAll("[data-bb-slider]").forEach(sl => {
         const setting = sl.dataset.bbSlider;
+        let trailing = null;   // timeout id of a pending trailing send
+        const valueOf = () => Math.max(SLIDER_MIN, Math.min(SLIDER_MAX, Math.round(+sl.value || 0)));
+        const clearTrailing = () => { if (trailing) { clearTimeout(trailing); trailing = null; } };
+        const commit = () => {
+          clearTrailing();
+          const v = valueOf();
+          delete state.bbDrag[setting];
+          if (sendSlider(setting, v)) lastSendAt = performance.now();
+          refreshFromView();
+        };
         sl.addEventListener("input", () => {
-          const v = Math.max(SLIDER_MIN, Math.min(SLIDER_MAX, Math.round(+sl.value || 0)));
+          const v = valueOf();
           state.bbDrag[setting] = v;
           sl.setAttribute("aria-valuetext", v + " of " + SLIDER_MAX);
           const lbl = rootEl.querySelector("#bb-val-" + setting);
@@ -253,14 +266,14 @@ ${main}`;
           const cur = G.blindBuildView(ME);
           if (cur) repaintPage(rootEl.querySelector("#bbPageLive"), cur.values);
           const now = performance.now();
+          clearTrailing();
           if (now - lastSendAt >= 250) { lastSendAt = now; sendSlider(setting, v); }
+          else trailing = setTimeout(() => { trailing = null; if (mountedRoot) { lastSendAt = performance.now(); sendSlider(setting, valueOf()); } }, 250 - (now - lastSendAt));
         });
-        sl.addEventListener("change", () => {
-          const v = Math.max(SLIDER_MIN, Math.min(SLIDER_MAX, Math.round(+sl.value || 0)));
-          delete state.bbDrag[setting];
-          if (sendSlider(setting, v)) lastSendAt = performance.now();
-          refreshFromView();
-        });
+        sl.addEventListener("change", commit);
+        sl.addEventListener("keyup", commit);
+        sl.addEventListener("pointerup", commit);
+        trailingClears.push(clearTrailing);
       });
 
       /* Hint bank: pick a section, pick a setting, Send. Focus stays inside the bank. */
@@ -320,6 +333,7 @@ ${main}`;
     };
 
     const cleanup = () => {
+      trailingClears.forEach(f => f());
       if (state.bbTwistTimer) { clearTimeout(state.bbTwistTimer); state.bbTwistTimer = null; }
       if (state.bbTwistKill) { state.bbTwistKill(); state.bbTwistKill = null; }
       mountedRoot = null;
