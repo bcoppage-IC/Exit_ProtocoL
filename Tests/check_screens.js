@@ -629,6 +629,9 @@ async function fullSevenLevelGame() {
     } else if (kind === "blindBuild") {
       check("Level 5 renders the Blind Build page and a role", !!$("#bbPageLive") && /client|builder/.test(w.eval("G.blindBuildView(ME).role")));
       finishTimedStep("blindBuild"); await sleep(20);   // the trial runs its full 150 s, then ranks
+    } else if (kind === "bugBash") {
+      check("Level 6 shows the Bug Bash placeholder with a timer", !!$("#bugBashPlaceholder") && /^\d+:\d\d$/.test(($("#bugTmr") || {}).textContent || ""));
+      finishTimedStep("bugBash"); await sleep(20);   // the trial runs its full 150 s, then ranks
     } else if (kind === "judged") {
       if ($("#subDraft")) {
         $("#subDraft").value = "Level " + lv + " team submission.";
@@ -805,21 +808,9 @@ async function voteTestPage() {
   const v$ = s => vd.querySelector(s), v$$ = s => [...vd.querySelectorAll(s)];
   await new Promise(r => vw.addEventListener("load", r));
   await sleep(100);
-  check("vote-test.html loads setup screen", !!v$("#go"));
-  v$("#go").click(); await sleep(50);
-  if (v$("#subDraft")) {
-    v$("#subDraft").value = "Vote test submission.";
-    v$("#subDraft").dispatchEvent(new vw.Event("input", { bubbles: true }));
-    v$("#subBtn").click(); await sleep(50);
-  }
-  const picks = [];
-  for (const sel of v$$("[data-vpick]")) {
-    const opt = [...sel.options].find(o => o.value && !picks.includes(o.value));
-    if (opt) { sel.value = opt.value; picks.push(opt.value); sel.dispatchEvent(new vw.Event("change", { bubbles: true })); }
-  }
-  check("vote-test.html reaches voting screen", !!v$("#castVote"));
-  v$("#castVote").click(); await sleep(50);
-  check("vote-test.html shows vote results", !!v$("#next") && vd.querySelectorAll("table.levels tbody tr").length === 4);
+  check("vote-test.html says it is retired while no level uses the vote (no crash)",
+    !!v$("#retired") && /This test page is retired: no level uses the vote right now\./.test(v$("#retired").textContent) && !v$("#go"),
+    (v$("#stage") || {}).textContent ? v$("#stage").textContent.trim().slice(0, 80) : "none");
   vtDom.window.close();
 }
 
@@ -3176,7 +3167,7 @@ async function devJumpCases() {
         next(); ready(); await sleep(15); // -> Open Floor (ready check)
         const ofStep = w.eval('({ gStep: G.step, sStep: S.step, hasWorld: !!document.querySelector("#world") })');
         finishTimedStep("openFloor"); await sleep(15); // -> Trial
-        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), sub5: G.board().submissions.some(s => s.level === 5) })');
+        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), bug: !!document.querySelector("#bugBashPlaceholder"), sub5: G.board().submissions.some(s => s.level === 5) })');
         if (!ofStep.hasWorld || ofStep.gStep !== "openFloor" || tr.gStep !== "trial" || tr.sStep !== 7 || !noScreenLeak(lv, tr.stage, tr.hud)) {
           allSevenWorked = false;
           sevenDetail += ` step${lv}`;
@@ -3199,7 +3190,7 @@ async function devJumpCases() {
           level5BlindBuildOk = tr.bb && !tr.judged && w.eval('G.didRun("runTrial")') && !$("#navNext").disabled;
           if (!level5BlindBuildOk) { allSevenWorked = false; sevenDetail += " bb5close"; }
         }
-        if (lv === 6 && (!tr.judged || tr.sub5)) { allSevenWorked = false; sevenDetail += " judged6"; }
+        if (lv === 6 && (!tr.bug || tr.judged || tr.sub5)) { allSevenWorked = false; sevenDetail += " bug6"; }
       } else {
         next(); ready(); await sleep(15); // -> Graduation (ready check)
         const gradOk = w.eval('G.step === "graduation" && S.step === 9 && document.querySelector("#stage").textContent.includes("Final Performance Review")');
@@ -3208,7 +3199,7 @@ async function devJumpCases() {
         finishTimedStep("graduation"); await sleep(15);
         level7ReachedOver = gradOk && w.eval('G.over === true') &&
           /You exited Floor 60|Contract renewed/.test($("#stage").textContent) &&
-          !/Cooperative|Independent|Contrarian|Lifeline|Auditor|Exploit/i.test($("#stage").textContent.replace(/Secret path[\s\S]*?(?=Team standings)/, "").replace(/Cohort endings[\s\S]*$/, ""));
+          !/Cooperative|Independent|Contrarian|Lifeline|Auditor|Exploit/i.test($("#stage").textContent.split(w.eval("G.results().find(r => r.player === ME).ending")).join("").replace(/Secret path[\s\S]*?(?=Team standings)/, "").replace(/Cohort endings[\s\S]*$/, ""));   // your own ending (for example "Lifeline complete") is yours to see
         if (!level7ReachedOver) {
           allSevenWorked = false; sevenDetail += " grad7";
         }
@@ -4984,6 +4975,7 @@ async function step7JudgedCleanupCases() {
     g.jumpToLevel(6);
     const rejectBriefing = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
     g.advance();        // L6 openFloor
+    g.setTrialForTest(new EP.Trial.JudgedTrial(g.rng, 6));   // no level is judged now (Level 6 is Bug Bash): place one by hand
     const rejectOpenFloor = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
     g.advance();        // L6 trial -> auto-opens writing + Bots.submit via onStart("writing")
     const writingAutoOpened = g.round.trial.writing === "open" &&
@@ -5030,6 +5022,7 @@ async function step7JudgedCleanupCases() {
     const g2 = g2Ctx.g, pA = g2Ctx.ps[0], pB = g2Ctx.ps[4];
     g2.jumpToLevel(6);
     g2.advance(); // openFloor
+    g2.setTrialForTest(new EP.Trial.JudgedTrial(g2.rng, 6));
     g2.advance(); // trial (writing open)
     g2.closeWriting(); // opens vote (bots voted, pA and pB have not)
     const picksA = g2.judgedView(pA).choices.slice(0, 3).map(c => c.id);
@@ -5046,6 +5039,7 @@ async function step7JudgedCleanupCases() {
     const g3 = g3Ctx.g;
     g3.jumpToLevel(6);
     g3.advance(); // openFloor
+    g3.setTrialForTest(new EP.Trial.JudgedTrial(g3.rng, 6));
     g3.advance(); // trial (writing open)
     g3.players.forEach(p => { p.idle = true; });
     g3.closeWriting();

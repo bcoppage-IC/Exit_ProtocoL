@@ -98,10 +98,10 @@ const BRIEFINGS={
   },
   6:{
     header:"System Briefing · Level 6",
-    title:"Sprint 3: Final Build and Dream Speech",
-    memo:"Delivery is here. Finish the build, prepare your hand-off, and share your final response. Other teams will rank the strongest answers.",
-    phase:"Weeks 10–13 (Nov 2 – Nov 27): Finish, polish, test, hand-off",
-    workshops:"Dream Speeches · Digital Portfolio · Career Roadmap",
+    title:"Sprint 3: Bug Bash",
+    memo:"Final testing found bugs in the build. Each of you gets your own set of 5 broken lines of code. Find the piece that broke, then pick the fix. Every wrong try costs points. The trial ends when the timer runs out.",
+    phase:"Sprint 3, Nov 2 – Nov 27",
+    workshops:"",
   },
   7:{
     header:"System Briefing · Level 7",
@@ -155,7 +155,7 @@ const LEVEL_HINTS={
   6:{
     ghosts:{
       "USER_???":"One floor left. Check your numbers before the final bell.",
-      "ATTEMPT_01":"Five points is a steep price if your Composure is thin.",
+      "ATTEMPT_01":"Five points is a steep price if your Focus is thin.",
       "NULL":"Every round counts toward who leaves Floor 60.",
     },
     tea:"At hand-off, the client only keeps what works cleanly. Cut the noise and ship what stands on its own.",
@@ -194,8 +194,8 @@ const FAC_BY_LEVEL={
     7:["Teams play Blind Build (Composure, cost 4). One teammate is the client and sees the target page settings. Every other teammate is a builder and owns one page section (color, alignment and size sliders), but never sees the targets: the client sends distance words (correct, very close, close, off, far, way off) with an optional closer or further trend, one hint every 2 seconds. With 60 seconds left the client changes their mind on one setting.","Score is how close every slider lands, averaged across the team as a percent out of 100, plus light stat influence. Ties break random. The trial runs the full 150 seconds. Top half win."],
   },
   6:{
-    5:["Reveal: Sprint 3 tests Composure. Every player pays 5 Composure after the trial."],
-    7:["Judged trial (Composure, cost 5). Players write an answer (3-minute timer, 300 characters max), then rank top 3 submissions from other teams. Top half win."],
+    5:["Reveal: Sprint 3 tests Focus. Every player pays 5 Focus after the trial."],
+    7:["Teams play Bug Bash (Focus, cost 5). Each player gets their own 5 code puzzles (2 easy, 2 medium, 1 hard): click the broken piece, then pick 1 of 3 fixes. The trial runs the full 150 seconds.","A fixed puzzle scores 100 minus 15 per wrong try (never below 25); an unfixed one scores 0. Team score is the average of all its players, plus light stat influence. Ties break random. Top half win."],
   },
   7:{
     5:["Final review: no trial cost. Players go straight to Graduation to place their final 3 points."],
@@ -393,7 +393,7 @@ function updateNav(){
 /* ---------- chrome ---------- */
 const TIMER_LABELS={
   intermission:"Intermission",openFloor:"Open Floor",
-  sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",blindBuild:"The Trial",writing:"The Trial",
+  sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",blindBuild:"The Trial",bugBash:"The Trial",writing:"The Trial",
   glitchReport:"Glitch Report",giftWindow:"Gift Window",statsUpdate:"Stats Update",graduation:"Graduation"
 };
 function chrome(){
@@ -586,6 +586,17 @@ function trialBlindBuildScreen(){
   });
   return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};
 }
+/* Level 6 Bug Bash: placeholder until its screen is built. Rules run in Game; bots fix their
+   own puzzles; this screen shows the timer and, after close, the result. */
+function trialBugBashPlaceholder(){
+  const tv=G.trialResultView(MYTEAM);
+  const html=`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>
+${sabotageAlertHTML()}
+${trialDone()?trialResultHTML(tv,"")
+:`<div class="panel" id="bugBashPlaceholder"><div class="row" style="justify-content:space-between"><span class="label">Placeholder · Bug Bash screen coming soon</span><span class="label">Time left <span class="counter" id="bugTmr">${fmt(G.secondsLeft()||0)}</span></span></div><p>The Bug Bash puzzle screen is not built yet. Your teammates are fixing their puzzles. The trial ends when the timer runs out.</p></div>`}`;
+  const tick=(txt,low)=>{const el=document.querySelector("#bugTmr");if(el){el.textContent=txt;el.classList.toggle("low",!!low)}};
+  return {html,bind:null,tick,waitHint:"Wait for the Bug Bash timer to finish"};
+}
 function trialMirrorScreen(){
   const view=MirrorView.screen({
     game:G,me:ME,team:MYTEAM,state:S.trialUI,
@@ -615,6 +626,7 @@ const TRIAL_SCREENS={
   mirror:trialMirrorScreen,
   geekWeek:trialGeekWeekScreen,
   blindBuild:trialBlindBuildScreen,
+  bugBash:trialBugBashPlaceholder,
   auto:trialAutoScreen,
   judged:trialJudgedScreen,
 };

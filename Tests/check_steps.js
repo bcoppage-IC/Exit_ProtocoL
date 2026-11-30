@@ -338,17 +338,19 @@ throws("Finish the round before points are placed", () => game.finishRound());
   ss.forEach(p => { p.glitches = 0; });
 }
 
-// Level 6: submissions and vote.
+// Judged trial: submissions and vote. No level is judged now (Level 6 is Bug Bash), so these tests
+// place a JudgedTrial on Level 6 by hand (setTrialForTest). JudgedTrial stays for later use and old saves.
 {
   const JT = EP.Trial.JudgedTrial;
-  // 3 teams of 3, all bots. Skip ahead, then stop at Level 6's Trial.
+  // 3 teams of 3, all bots. Skip ahead, then stop at Level 6's Trial with a judged trial in place.
   function judgedGame({ host = false, seed = 7 } = {}) {
     const rng = EP.Rng.seeded(seed);
     const ps = Array.from({ length: 9 }, (_, i) => EP.Bots.makePlayer(300 + i, "J" + i, ["coop", "indep", "contra"][i % 3]));
     const ts = [0, 1, 2].map(i => new EP.Team({ id: "J" + i, name: "Team J" + i, members: ps.slice(i * 3, i * 3 + 3) }));
     const g = new EP.Game({ teams: ts, rng, host });
     g.startNextRound(); g.advance(); g.level = 5; g.round = null;   // jump straight to Level 6
-    g.startNextRound(); g.advance(); g.advance();                   // Open Floor > Trial
+    g.startNextRound(); g.advance();                                // Open Floor
+    g.setTrialForTest(new JT(g.rng, 6)); g.advance();               // judged trial > Trial
     return { g, ps, ts };
   }
 
@@ -488,7 +490,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
   pG.setAttrsForTest({ focus: 4 }); pS.glitches = 0; pI.idle = false;
 
   // Play all 6 levels with bots; check team wins after each trial.
-  let ok = true, detail = "", subsAt6 = null;
+  let ok = true, detail = "";
   for (let n = 1; n <= 6; n++) {
     g.startNextRound(); g.advance();
     EP.Bots.openFloor(g, rng); g.advance();
@@ -498,13 +500,6 @@ throws("Finish the round before points are placed", () => game.finishRound());
     const winners = ts.map(t => t.won);
     const right = after.every((w, i) => w === before[i] + (winners[i] ? 1 : 0)) && winners.filter(Boolean).length === 2;
     if (!right) { ok = false; detail = "Level " + n + ": " + before + " > " + after; }
-    if (n === 6) {
-      const s6 = g.board().submissions;
-      subsAt6 = ps.filter(p => !p.isStuck()).length;   // before the rest of Level 6 plays out
-      expect("Level 6 submissions appear on the board with name and level",
-             s6.length === subsAt6 && s6.every(x => x.level === 6 && x.text === "Bot answer" && same(x, ["level", "name", "text"])),
-             s6.length + " entries");
-    }
     g.payTrialCosts(); g.advance();
     EP.Bots.accusations(g, rng); g.endGlitchReport(); g.advance();
     EP.Bots.gifts(g, rng); g.advance(); g.lockIn(); g.advance();
@@ -514,9 +509,8 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("Team wins add up to 12 after 6 levels", g.board().teams.reduce((s, x) => s + x.wins, 0) === 12,
          g.board().teams.map(x => x.name + ":" + x.wins).join(" "));
   const subs = g.board().submissions;
-  expect("Only Level 6 leaves submissions on the board (Level 5 is Blind Build)",
-         subs.length === subsAt6 && subs.every(x => x.level === 6),
-         subs.length + " entries");
+  expect("No level leaves submissions on the board now (Level 5 is Blind Build, Level 6 is Bug Bash)",
+         subs.length === 0, subs.length + " entries");
   expect("No submissions on the board at the start", b0.submissions.length === 0);
 }
 
@@ -1043,7 +1037,8 @@ throws("Finish the round before points are placed", () => game.finishRound());
   {
     const { g, ps, ts, me } = mk();
     g.startNextRound(); g.level = 5; g.round = null;   // jump to Level 6
-    g.startNextRound(); g.advance(); g.advance();
+    g.startNextRound(); g.advance();
+    g.setTrialForTest(new EP.Trial.JudgedTrial(g.rng, 6)); g.advance();   // a judged trial placed on Level 6
     expect("Level 6 trial", g.level === 6 && g.step === "trial");
     g.startWriting();
     ps[6].idle = true;                            // never writes

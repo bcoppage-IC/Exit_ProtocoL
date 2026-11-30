@@ -578,8 +578,8 @@ console.log("-- 11. Registration, round data, and fast-forward");
   expect("Trial.forRound returns BlindBuildTrial for Level 5", g.round.trial instanceof BlindBuildTrial);
   expect("Round.LEVELS[4] is Blind Build with composure cost 4, not judged",
     g.round.trialKind === "blindBuild" && g.round.trialName === "Blind Build" && g.round.attr === "composure" && g.round.cost === 4 && g.round.judged === false);
-  expect("Level 6 is unchanged (judged, composure, cost 5)",
-    EP.Round.LEVELS[5].trialKind === "judged" && EP.Round.LEVELS[5].attr === "composure" && EP.Round.LEVELS[5].cost === 5);
+  expect("Level 6 is Bug Bash (focus, cost 5)",
+    EP.Round.LEVELS[5].trialKind === "bugBash" && EP.Round.LEVELS[5].attr === "focus" && EP.Round.LEVELS[5].cost === 5);
 
   const { g: g6, teams: teams6 } = mkGame(53, []);
   g6.jumpToLevel(6);

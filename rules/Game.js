@@ -69,7 +69,8 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      mirrorShowtime  Level 3 Trial, 75 s presentation       ends: closeMirror
      geekWeek        Level 4 Trial, 180 s SQL puzzles       ends: closeGeekWeek (never closes early)
      blindBuild      Level 5 Trial, 150 s client hints      ends: closeBlindBuild (never closes early)
-     writing         Level 6, while writing is open         ends: closeWriting
+     bugBash         Level 6 Trial, 150 s code puzzles      ends: closeBugBash (never closes early)
+     writing         judged trials (no level uses one now)  ends: closeWriting
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
      statsUpdate     after earnings                         ends: unplaced points by the bot rule, finishRound
@@ -84,6 +85,7 @@ const TIMER_SECONDS = {
   mirrorShowtime: Trial.MirrorTrial.SHOWTIME_SECONDS,
   geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 120,
   blindBuild: Trial.BlindBuildTrial ? Trial.BlindBuildTrial.TRIAL_SECONDS : 150,
+  bugBash: Trial.BugBashTrial ? Trial.BugBashTrial.TRIAL_SECONDS : 150,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -160,6 +162,7 @@ class Game {
       }
       if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
       if (t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
+      if (t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -206,6 +209,7 @@ class Game {
     }
     closed.push(...this._timer.tick(now));
     this._blindBuildClock(now);   // Level 5: runs to the tick time, capped at the trial deadline
+    this._bugBashClock(now);      // Level 6: the same, for Bug Bash bots
     this._checkTwist(now);
     if (this._isMirrorShowtimeActive()) {
       const cur = this._timer.current;
@@ -239,6 +243,12 @@ class Game {
         const end = this._timer.current ? this._timer.current.deadline : this.now();
         this._blindBuildClock(Math.min(this.now(), end));
         this.closeBlindBuild();
+        break;
+      }
+      case "bugBash": {      // catch up to the close time, never past the trial deadline
+        const end = this._timer.current ? this._timer.current.deadline : this.now();
+        this._bugBashClock(Math.min(this.now(), end));
+        this.closeBugBash();
         break;
       }
       case "writing": this.closeWriting(); break;
@@ -444,6 +454,9 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.BlindBuildTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
+    if (step === "trial" && this.round.trial instanceof Trial.BugBashTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
     this.syncAttendance();
     this.refreshTimer();
     this._syncReady();
@@ -466,6 +479,10 @@ class Game {
       this.refreshTimer();
     }
     if (this.step === "trial" && trial instanceof Trial.BlindBuildTrial) {
+      if (!trial.started) trial.start(this.teams, this.now());
+      this.refreshTimer();
+    }
+    if (this.step === "trial" && trial instanceof Trial.BugBashTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
@@ -579,6 +596,12 @@ class Game {
               else {
                 this._blindBuildClock(this.now());
                 this.closeBlindBuild();
+              }
+            } else if (t instanceof Trial.BugBashTrial) {
+              if (timerIs("bugBash")) this._timer.closeAt(this._timer.current.deadline);
+              else {
+                this._bugBashClock(this.now());
+                this.closeBugBash();
               }
             } else if (t instanceof Trial.JudgedTrial) {
               if (!t.writing) {
@@ -1031,6 +1054,105 @@ class Game {
       ...(done ? { targets: t.targetsFor(team) } : {}),
     };
   }
+  /* ----- Level 6 Bug Bash (find the bug, pick the fix) ----- */
+  bugBash() {
+    this.mustBe("trial");
+    if (!(this.round.trial instanceof Trial.BugBashTrial)) throw new Error("This level has no Bug Bash trial.");
+    return this.round.trial;
+  }
+  /* Level 6 clock: bot fixes due by `now` act through the onTickTo hook (no twist). `now` is
+     capped at the trial deadline: no bot action happens after the 150 s run out. With no hooks
+     the bots never act. */
+  _bugBashClock(now) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (this.hooks.onTickTo) this.hooks.onTickTo(this, Math.min(now, t.endsAt), true);
+  }
+  /* The 150 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
+  closeBugBash() {
+    const ranking = this.bugBash().close(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  _bugBashWhy() {
+    return this.wrongStep("trial") ||
+      (!(this.round.trial instanceof Trial.BugBashTrial) ? "This level has no Bug Bash trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+  }
+  _bugBashPlayer(p) {
+    const why = this._bugBashWhy();
+    if (why) return { why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { why: "Unknown player." };
+    if (pl.isStuck()) return { why: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { why: "Idle players cannot act." };
+    return { pl };
+  }
+  /* Step 1, find: click a token of your current puzzle. Refused after the trial deadline. */
+  bugBashClick(p, tokenIndex) {
+    const { pl, why } = this._bugBashPlayer(p);
+    if (why) return { ok: false, reason: why };
+    this.activity(pl);
+    return this.round.trial.click(pl, tokenIndex, this.now());
+  }
+  /* Step 2, fix: pick one of the 3 fixes by its place on your screen. Refused after the deadline. */
+  bugBashPickFix(p, choiceIndex) {
+    const { pl, why } = this._bugBashPlayer(p);
+    if (why) return { ok: false, reason: why };
+    this.activity(pl);
+    return this.round.trial.pickFix(pl, choiceIndex, this.now());
+  }
+  /* Player-scoped read-only view: only your own current puzzle (language, tokens, error, step,
+     the 3 fixes only in step 2, wrong attempts), your fixed count, why notes for puzzles you
+     fixed, your rounded score, and your team's fixed count ("7 of 20"). Never the bug index,
+     the correct fix, another player's puzzles, exact scores, or bot flags. After close: the
+     ranking with rounded scores only. */
+  bugBashView(p) {
+    const t = this.round && this.round.trial;
+    if (!(t instanceof Trial.BugBashTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const maxScore = Trial.BugBashTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    const own = t.started ? t.viewFor(pl) : null;
+    return {
+      done,
+      kind: "bugBash",
+      level: this.level,
+      secondsLeft: this.running ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.BugBashTrial.TRIAL_SECONDS,
+      maxScore,
+      puzzleNumber: own ? own.puzzleNumber : 1,
+      totalPuzzles: Trial.BugBashTrial.SERIES_LENGTH,
+      finished: own ? own.finished : false,
+      puzzle: own && !done ? own.puzzle : null,
+      fixedCount: own ? own.fixedCount : 0,
+      notes: own ? own.notes : [],
+      score: own ? own.score : 0,
+      teamFixed: t.started ? t.teamFixed(team) : 0,
+      teamTotal: t.started ? t.teamTotal(team) : team.members.length * Trial.BugBashTrial.SERIES_LENGTH,
+      canAct: !done && pl.isActive(),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+      mine,
+    };
+  }
   _mirrorWhy() {
     return this.wrongStep("trial") || (!(this.round.trial instanceof Trial.MirrorTrial) ? "This level has no Mirror trial." : null);
   }
@@ -1352,7 +1474,8 @@ class Game {
     const isSplit = trial instanceof Trial.SplitBriefTrial;
     const isGeekWeek = Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial;
     const isBlindBuild = Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial;
-    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : Trial.MAX_BASE;
+    const isBugBash = Trial.BugBashTrial && trial instanceof Trial.BugBashTrial;
+    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : Trial.MAX_BASE;
     const ranking = done
       ? (trial.ranking || []).map(r => ({
           place: r.place,
