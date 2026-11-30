@@ -1,7 +1,9 @@
 /* Level 6 Bug Bash: each player gets their own series of 5 code puzzles (2 easy, 2 medium,
    1 hard, in that order), drawn per player with the seeded Rng from the bank in
    rules/bugBashData.js. Step 1 (find): click the bug token. Step 2 (fix): pick 1 of 3 fixes
-   (order shuffled per player by seed). A wrong click or a wrong pick is a wrong attempt. A fixed
+   (order shuffled per player by seed). A wrong click or a wrong pick is a wrong attempt. Skip
+   moves the current puzzle to the back of the player's queue (it comes back after the others,
+   keeping its step and wrong attempts). A fixed
    puzzle scores 100 minus 15 per wrong attempt, never below 25; an unfixed puzzle scores 0.
    Player score = average of their 5 puzzles. Team score = average of all its players (idle, bot
    and Stuck players included). Ranking adds light Focus influence; ties break random.
@@ -35,7 +37,7 @@ class BugBashTrial extends Trial {
   #started = false;
   #startNow = 0;
   #teams = new Map();     // Player -> Team
-  #state = new Map();     // Player -> { series: [{ id, order, step, wrong }], botAt }
+  #state = new Map();     // Player -> { series: [{ id, order, step, wrong }], queue: play order of series indexes, botAt }
 
   constructor(rng, { seed = null } = {}) {
     super(rng);
@@ -80,7 +82,7 @@ class BugBashTrial extends Trial {
           return { id, order, step: "find", wrong: 0 };
         });
         this.#teams.set(p, team);
-        this.#state.set(p, { series, botAt: p.isBot ? now + this.#botDelayMs(p, 0, series[0].id) : null });
+        this.#state.set(p, { series, queue: series.map((x, i) => i), botAt: p.isBot ? now + this.#botDelayMs(p, 0, series[0].id) : null });
       }
     }
   }
@@ -90,7 +92,9 @@ class BugBashTrial extends Trial {
     if (!this.#started || !st) throw new Error("Player is not in this trial (start it first).");
     return st;
   }
-  #currentIndex(st) { return st.series.findIndex(x => x.step !== "fixed"); }
+  /* The series index of the puzzle the player is on: the first unfixed one in their queue, or -1. */
+  #currentIndex(st) { const i = st.queue.find(k => st.series[k].step !== "fixed"); return i == null ? -1 : i; }
+  #unfixed(st) { return st.series.filter(x => x.step !== "fixed").length; }
 
   #whyNot(player, now) {
     if (this.ranking) return "The trial is closed.";
@@ -141,6 +145,19 @@ class BugBashTrial extends Trial {
     return { ok: true, fixed: false, wrong: cur.wrong };
   }
 
+  /* Skip: the current puzzle goes to the back of the queue and comes back after the others,
+     keeping its step and wrong attempts. Costs nothing. Refused when it is the only unfixed one. */
+  skip(player, now = null) {
+    const st = this.#mustState(player);
+    const why = this.#whyNot(player, now);
+    if (why) return { ok: false, reason: why };
+    const i = this.#currentIndex(st);
+    if (i < 0) return { ok: false, reason: "All 5 puzzles are fixed. Wait for the timer." };
+    if (this.#unfixed(st) < 2) return { ok: false, reason: "This is your last puzzle. Nothing to skip to." };
+    st.queue = st.queue.filter(k => k !== i).concat([i]);
+    return { ok: true, skipped: i + 1, next: this.#currentIndex(st) + 1 };
+  }
+
   /* ----- scores ----- */
   playerScore(player) {
     const st = this.#state.get(player);
@@ -170,6 +187,7 @@ class BugBashTrial extends Trial {
     const pz = cur ? PUZZLE_BY_ID.get(cur.id) : null;
     return {
       puzzleNumber: i >= 0 ? i + 1 : st.series.length,
+      canSkip: i >= 0 && this.#unfixed(st) > 1,
       totalPuzzles: st.series.length,
       finished: i < 0,
       puzzle: pz ? {
@@ -240,6 +258,7 @@ class BugBashTrial extends Trial {
       startNow: this.#startNow,
       players: [...this.#state].map(([p, st]) => [p.id, {
         series: st.series.map(x => ({ id: x.id, order: x.order.slice(), step: x.step, wrong: x.wrong })),
+        queue: st.queue.slice(),
         botAt: st.botAt,
       }]),
     };
@@ -252,8 +271,10 @@ class BugBashTrial extends Trial {
     for (const [pid, st] of data.players || []) {
       const p = byId.get(pid);
       if (!p) continue;
+      const series = (st.series || []).map(x => ({ id: x.id, order: (x.order || [0, 1, 2]).slice(), step: x.step || "find", wrong: x.wrong || 0 }));
       t.#state.set(p, {
-        series: (st.series || []).map(x => ({ id: x.id, order: (x.order || [0, 1, 2]).slice(), step: x.step || "find", wrong: x.wrong || 0 })),
+        series,
+        queue: Array.isArray(st.queue) && st.queue.length === series.length ? st.queue.slice() : series.map((x, i) => i),   // saves before Skip: natural order
         botAt: st.botAt == null ? null : st.botAt,
       });
     }

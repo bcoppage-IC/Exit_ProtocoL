@@ -1103,6 +1103,13 @@ class Game {
     this.activity(pl);
     return this.round.trial.pickFix(pl, choiceIndex, this.now());
   }
+  /* Skip your current puzzle: it goes to the back of your queue and comes back after the others. */
+  bugBashSkip(p) {
+    const { pl, why } = this._bugBashPlayer(p);
+    if (why) return { ok: false, reason: why };
+    this.activity(pl);
+    return this.round.trial.skip(pl, this.now());
+  }
   /* Player-scoped read-only view: only your own current puzzle (language, tokens, error, step,
      the 3 fixes only in step 2, wrong attempts), your fixed count, why notes for puzzles you
      fixed, your rounded score, and your team's fixed count ("7 of 20"). Never the bug index,
@@ -1136,6 +1143,7 @@ class Game {
       timeSeconds: Trial.BugBashTrial.TRIAL_SECONDS,
       maxScore,
       puzzleNumber: own ? own.puzzleNumber : 1,
+      canSkip: own && !done ? own.canSkip : false,
       totalPuzzles: Trial.BugBashTrial.SERIES_LENGTH,
       finished: own ? own.finished : false,
       puzzle: own && !done ? own.puzzle : null,

@@ -32,7 +32,7 @@ function openTrial(g) {
   return g.round.trial;
 }
 const seriesOf = (t, p) => (t.toJSON().players.find(([id]) => id === p.id) || [null, null])[1];
-const current = (t, p) => { const s = seriesOf(t, p); const i = s.series.findIndex(x => x.step !== "fixed"); return { i, x: s.series[i], pz: s.series[i] ? PZ.get(s.series[i].id) : null }; };
+const current = (t, p) => { const s = seriesOf(t, p); const q = s.queue || s.series.map((x, k) => k); const f = q.find(k => s.series[k].step !== "fixed"); const i = f == null ? -1 : f; return { i, x: s.series[i], pz: s.series[i] ? PZ.get(s.series[i].id) : null }; };
 const wrongToken = pz => pz.tokens.findIndex((tk, i) => i !== pz.bug && !isBlank(tk));
 const blankToken = pz => pz.tokens.findIndex(tk => isBlank(tk));
 const rightChoice = x => x.order.indexOf(PZ.get(x.id).correct);
@@ -115,6 +115,44 @@ console.log("-- 3. Find and fix: wrong clicks and wrong picks each count");
   expect("a player who fixes all 5 waits: no puzzle, finished, 5 notes", v3.finished && v3.puzzle === null && v3.fixedCount === 5 && v3.notes.length === 5);
   const rDone = g.bugBashClick(me, 0);
   expect("a finished player cannot click", !rDone.ok, rDone.reason);
+}
+
+console.log("-- 3b. Skip: the puzzle goes to the back of the queue and comes back later");
+{
+  const { g, ps } = mkGame(74, [0], { hooks: false });
+  const t = openTrial(g);
+  const me = ps[0];
+  const v0 = g.bugBashView(me);
+  expect("the view offers Skip while more than one puzzle is unfixed", v0.canSkip === true);
+  const first = current(t, me);
+  g.bugBashClick(me, wrongToken(first.pz));        // 1 wrong attempt
+  g.bugBashClick(me, first.pz.bug);                // found: step fix
+  const r = g.bugBashSkip(me);
+  expect("Skip moves on to the next puzzle", r.ok && r.skipped === 1 && r.next === 2 && current(t, me).i === 1 && g.bugBashView(me).puzzleNumber === 2, JSON.stringify(r));
+  expect("Skip costs nothing", seriesOf(t, me).series[0].wrong === 1 && t.playerScore(me) === 0);
+  expect("the queue now runs 2, 3, 4, 5, then the skipped 1", seriesOf(t, me).queue.join("") === "12340", seriesOf(t, me).queue.join(","));
+  const r2 = g.bugBashSkip(me);
+  expect("a second skip moves puzzle 2 behind puzzle 1", r2.ok && current(t, me).i === 2 && seriesOf(t, me).queue.join("") === "23401");
+  for (let k = 0; k < 3; k++) solve(g, t, me, 0);  // fix puzzles 3, 4, 5
+  const back = current(t, me);
+  expect("after the others, the skipped puzzle 1 comes back", back.i === 0 && g.bugBashView(me).puzzleNumber === 1, back.i + 1);
+  expect("it comes back with its step (fix) and wrong attempts kept", back.x.step === "fix" && back.x.wrong === 1 && g.bugBashView(me).puzzle.choices.length === 3);
+  const rr = g.bugBashPickFix(me, rightChoice(back.x));
+  expect("fixing it scores with the kept wrong attempt (85)", rr.ok && rr.fixed && BugBashTrial.scorePuzzle(true, 1) === 85);
+  const last = current(t, me);
+  expect("then puzzle 2 comes back", last.i === 1);
+  const r3 = g.bugBashSkip(me);
+  expect("Skip is refused on the last unfixed puzzle", !r3.ok && /last puzzle/.test(r3.reason) && g.bugBashView(me).canSkip === false, r3.reason);
+  solve(g, t, me, 0);
+  expect("all 5 fixed after skipping: score is the average (100 x 4 + 85) / 5 = 97", t.playerScore(me) === 97 && g.bugBashView(me).finished, t.playerScore(me));
+  const r4 = g.bugBashSkip(me);
+  expect("a finished player cannot skip", !r4.ok, r4.reason);
+  const g2 = mkGame(75, [0, 1], { hooks: false }), t2 = openTrial(g2.g);
+  g2.ps[0].idle = true; g2.ps[1].glitches = Player.STUCK_AT;
+  expect("idle and Stuck players cannot skip", !g2.g.bugBashSkip(g2.ps[0]).ok && !g2.g.bugBashSkip(g2.ps[1]).ok && current(t2, g2.ps[0]).i === 0);
+  g2.ps[0].idle = false; g2.ps[1].glitches = 0;
+  g2.clock.now = t2.endsAt + 1;
+  expect("Skip is refused after the deadline", !g2.g.bugBashSkip(g2.ps[0]).ok && current(t2, g2.ps[0]).i === 0);
 }
 
 console.log("-- 4. Scoring");
@@ -241,8 +279,9 @@ console.log("-- 8. Save and load mid-puzzle matches an uninterrupted run");
     [6000, (g, me) => g.bugBashClick(me, current(g.round.trial, me).pz.bug)],                  // found (step fix)
     [9000, (g, me) => g.bugBashPickFix(me, wrongChoice(current(g.round.trial, me).x))],        // wrong pick
     [12000, (g, me) => g.bugBashPickFix(me, rightChoice(current(g.round.trial, me).x))],       // fixed
-    [40000, (g, me) => g.bugBashClick(me, current(g.round.trial, me).pz.bug)],                 // puzzle 2 found
-    [70000, (g, me) => g.bugBashPickFix(me, rightChoice(current(g.round.trial, me).x))],       // puzzle 2 fixed
+    [20000, (g, me) => g.bugBashSkip(me)],                                                     // skip puzzle 2 (puzzle 3 opens)
+    [40000, (g, me) => g.bugBashClick(me, current(g.round.trial, me).pz.bug)],                 // puzzle 3 found
+    [70000, (g, me) => g.bugBashPickFix(me, rightChoice(current(g.round.trial, me).x))],       // puzzle 3 fixed
   ];
   function run(saveAfter) {
     const x = mkGame(69, [0]);
@@ -259,9 +298,9 @@ console.log("-- 8. Save and load mid-puzzle matches an uninterrupted run");
     return JSON.stringify(g.toJSON());
   }
   const plain = run(-1);
-  const points = [0, 1, 2, 3, 4];
+  const points = [0, 1, 2, 3, 4, 5];
   const same = points.map(k => run(k) === plain);
-  expect("saved and loaded after a wrong click, a find, a wrong pick, a fix, and on puzzle 2: same finish", same.every(Boolean), same.map((s, i) => points[i] + ":" + s).join(" "));
+  expect("saved and loaded after a wrong click, a find, a wrong pick, a fix, a skip, and on puzzle 3: same finish", same.every(Boolean), same.map((s, i) => points[i] + ":" + s).join(" "));
   const x = mkGame(69, [0]); openTrial(x.g);
   x.clock.now += 20000; x.g.tick(x.clock.now);
   const saved = JSON.parse(JSON.stringify(x.g.toJSON()));

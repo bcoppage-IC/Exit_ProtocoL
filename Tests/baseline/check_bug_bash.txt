@@ -25,6 +25,21 @@ PASS  the right pick fixes the puzzle and gives the why note
 PASS  after a fix: puzzle 2 opens, 1 fixed, the why note is in the view
 PASS  a player who fixes all 5 waits: no puzzle, finished, 5 notes
 PASS  a finished player cannot click  -> All 5 puzzles are fixed. Wait for the timer.
+-- 3b. Skip: the puzzle goes to the back of the queue and comes back later
+PASS  the view offers Skip while more than one puzzle is unfixed
+PASS  Skip moves on to the next puzzle  -> {"ok":true,"skipped":1,"next":2}
+PASS  Skip costs nothing
+PASS  the queue now runs 2, 3, 4, 5, then the skipped 1  -> 1,2,3,4,0
+PASS  a second skip moves puzzle 2 behind puzzle 1
+PASS  after the others, the skipped puzzle 1 comes back  -> 1
+PASS  it comes back with its step (fix) and wrong attempts kept
+PASS  fixing it scores with the kept wrong attempt (85)
+PASS  then puzzle 2 comes back
+PASS  Skip is refused on the last unfixed puzzle  -> This is your last puzzle. Nothing to skip to.
+PASS  all 5 fixed after skipping: score is the average (100 x 4 + 85) / 5 = 97  -> 97
+PASS  a finished player cannot skip  -> All 5 puzzles are fixed. Wait for the timer.
+PASS  idle and Stuck players cannot skip
+PASS  Skip is refused after the deadline
 -- 4. Scoring
 PASS  fixed with 0 wrong scores 100
 PASS  fixed with 1 wrong scores 85
@@ -59,11 +74,11 @@ PASS  ticked, slept and late-closed games end with an identical ranking
 PASS  after a 400 s sleep, the bot hook never gets a time past the deadline  -> 1 calls, max +150 s
 PASS  top half of 4 teams win  -> 2
 -- 8. Save and load mid-puzzle matches an uninterrupted run
-PASS  saved and loaded after a wrong click, a find, a wrong pick, a fix, and on puzzle 2: same finish  -> 0:true 1:true 2:true 3:true 4:true
+PASS  saved and loaded after a wrong click, a find, a wrong pick, a fix, a skip, and on puzzle 3: same finish  -> 0:true 1:true 2:true 3:true 4:true 5:true
 PASS  a reload keeps the seed, the deal, steps and bot schedules
 PASS  an older save with a judged Level 6 still loads  -> loaded
 -- 9. Views never show the bug, the correct fix, other players' puzzles or bot flags
-PASS  view in step find has no bug, correct, order, code or bot fields  -> 22 keys
+PASS  view in step find has no bug, correct, order, code or bot fields  -> 23 keys
 PASS  view in step fix shows choice labels only, nothing marks the right one  -> choices,difficulty,error,language,step,tokens,wrong
 PASS  the puzzle part has only the allowed fields  -> choices,difficulty,error,language,step,tokens,wrong
 PASS  a view never includes another player's puzzle
@@ -73,4 +88,4 @@ PASS  the trial result view uses a max score of 100
 -- 10. Fast-forward through Level 6
 PASS  jumpToLevel(7) fast-forwards through Level 6 with bots  -> true,false,false,true
 
-64 passed, 0 failed
+78 passed, 0 failed

@@ -44,7 +44,7 @@ classDiagram
     +mirrorNextCable(), mirrorReturnCable(), mirrorCableHit()..mirrorWrapUp(), mirrorNextSoundSpike(), mirrorNextSoundJitter(), mirrorSoundAdjust(), mirrorDancePress(), mirrorDanceHit()..mirrorDanceStray()
     +mirrorPhase(), mirrorAttention(), mirrorScore(), mirrorLobbyTeam(), mirrorLobbyCursorStart(), mirrorCrew(), mirrorSetupSlots(), mirrorRole(), mirrorFailReason(), mirrorSetupTeam(), mirrorSetupView(), mirrorDanceTeam(), mirrorDanceView()
     +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
-    +bugBashClick(), bugBashPickFix(), bugBashView(), closeBugBash()  Level 6
+    +bugBashClick(), bugBashPickFix(), bugBashSkip(), bugBashView(), closeBugBash()  Level 6
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
@@ -365,11 +365,12 @@ classDiagram
   class BugBashTrial {
     Level 6
     -int #seed
-    -Map #state  per player: 5-puzzle series (id, fix order, step, wrong), bot due time
+    -Map #state  per player: 5-puzzle series (id, fix order, step, wrong), play queue, bot due time
     +int TRIAL_SECONDS = 150$, MAX_SCORE = 100$
     +start(teams, now) deals 2 easy, 2 medium, 1 hard per player and fix orders (seeded Rng)
     +click(player, tokenIndex, now)  find step, wrong click counts
     +pickFix(player, choiceIndex, now)  fix step, wrong pick counts
+    +skip(player, now)  current puzzle to the back of the queue, comes back later
     +scorePuzzle(fixed, wrong)$  100 - 15 per wrong, floor 25, unfixed 0
     +playerScore(player), teamScore(team), teamFixed(team), endsAt
     +viewFor(player)  own puzzle only, no bug index, no correct fix
