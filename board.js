@@ -1,6 +1,6 @@
 /* Progress board panel. Screen code only, shared by index.html and pages/vote-test.html.
    It draws only what Game.board() returns: player name, team, status; team trial wins;
-   past Level 5-6 submissions. Read-only. Closes with the Close button or Esc. */
+   past Level 6 submissions. Read-only. Closes with the Close button or Esc. */
 (function (root) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const FLAG = { "Active": "Active", "At risk": "risk", "Glitching": "Glitching", "Stuck": "Stuck", "Idle": "Idle" };
@@ -15,9 +15,9 @@
         <div class="panel"><span class="label">Players</span>
           <table class="board-t">${d.players.map(p => `<tr><td>${esc(p.name)}</td><td class="hint">${esc(p.team)}</td><td><span class="flag ${FLAG[p.status]}">${esc(p.status)}</span></td></tr>`).join("")}</table></div>
       </div>
-      <div class="panel"><span class="label">Past submissions · Levels 5 and 6</span>
+      <div class="panel"><span class="label">Past submissions · Level 6</span>
         ${byLevel.length ? byLevel.map(x => `<span class="label" style="color:var(--muted)">Level ${x.n}</span>${x.list.map(s => `<div class="board-sub"><b>${esc(s.name)}</b><span>${esc(s.text)}</span></div>`).join("")}`).join("")
-          : `<span class="hint">None yet. Submissions appear here after Level 5 writing closes.</span>`}
+          : `<span class="hint">None yet. Submissions appear here after Level 6 writing closes.</span>`}
       </div></div>`;
   }
 

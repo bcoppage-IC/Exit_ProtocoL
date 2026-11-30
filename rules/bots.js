@@ -113,7 +113,7 @@ const Bots = {
     return game.didRun("runTrial") ? game.trialRanking() : game.runTrial();
   },
 
-  /* Levels 5-6: every active bot submits the text "Bot answer" so tests still run the vote. */
+  /* Level 6: every active bot submits the text "Bot answer" so tests still run the vote. */
   submit(game) {
     const jt = game.round.trial;
     for (const p of game.players) {
@@ -363,8 +363,9 @@ const Bots = {
        Split Brief bots post any due notes before the trial closes; Mirror bots finish any due connect/setup/dance.
      onStart: Split Brief and Mirror initialize/process bot actions; bots submit "Bot answer" when writing opens;
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
-     onVoteStart: bots cast their ballots when Levels 5-6 voting opens.
+     onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
+     onTickTo: Blind Build bots (Level 5) act up to a time Game gives (twist and trial deadline order).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -379,6 +380,7 @@ const Bots = {
     onStart(game, name) {
       if (name === "splitBrief") Bots.splitBrief(game, game.now());
       else if (name === "geekWeek") Bots.geekWeek(game, game.now());
+      else if (name === "blindBuild") Bots.blindBuild(game, game.now());
       else if (name === "mirrorLobby" || name === "mirrorShowtime") Bots.mirror(game, game.now());
       else if (name === "writing") Bots.submit(game);
       else if (name === "giftWindow") Bots.gifts(game, game.rng);
@@ -392,6 +394,13 @@ const Bots = {
       Bots.splitBrief(game, now);
       Bots.geekWeek(game, now);
       Bots.mirror(game, now);
+    },
+    /* Game's Blind Build clock (Level 5) asks the hooks to run the bots due by `limit` (inclusive:
+       whether an action exactly at the limit counts). Game calls this with the twist deadline
+       (exclusive) before it fires the twist, and with the tick time (inclusive) after, never past
+       the trial deadline. */
+    onTickTo(game, limit, inclusive) {
+      Bots.blindBuild(game, limit, inclusive);
     },
     onGift(game, gift) {
       Bots.answer(game, gift, game.rng);
@@ -422,6 +431,31 @@ const Bots = {
         if (++guard > 40) throw new Error("Geek Week bot loop.");
         t.botAct(p);
       }
+    }
+  },
+
+  /* Level 5 Blind Build bots: the bot client hints the team's furthest-from-target slider each
+     time the 2 s cooldown ends; a bot builder answers a hint on their own section after a seeded
+     2 to 5 s, closing a seeded 40% to 80% of the gap (20% wrong way). All pacing comes from
+     BlindBuildTrial hashes, zero Rng draws. Applies every action due by `limit`, oldest first
+     across all players (client hints schedule builder moves, so the interleaving matters).
+     inclusive: actions exactly at the limit count. The twist is Game's job (Game fires it
+     between the before-twist and after-twist calls), so a slept game catches up exactly. */
+  blindBuild(game, limit, inclusive = true) {
+    const t = game.round && game.round.trial;
+    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    const maxIter = Math.max(500, game.players.length * 100);
+    let guard = 0;
+    for (;;) {
+      if (++guard > maxIter) throw new Error("Blind Build bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
+      }
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      t.botAct(best, bestAt);
     }
   },
 

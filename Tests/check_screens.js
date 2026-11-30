@@ -626,6 +626,9 @@ async function fullSevenLevelGame() {
       }
       check("Level 4 solving puzzles through the screen advances the solved count", gwSolvedOk);
       finishTimedStep("geekWeek"); await sleep(20);
+    } else if (kind === "blindBuild") {
+      check("Level 5 renders the Blind Build page and a role", !!$("#bbPageLive") && /client|builder/.test(w.eval("G.blindBuildView(ME).role")));
+      finishTimedStep("blindBuild"); await sleep(20);   // the trial runs its full 150 s, then ranks
     } else if (kind === "judged") {
       if ($("#subDraft")) {
         $("#subDraft").value = "Level " + lv + " team submission.";
@@ -3152,7 +3155,7 @@ async function devJumpCases() {
     let allSevenLanded = true;
     let allSevenWorked = true;
     let level3IsMirrorLobby = false;
-    let level5AutoSubmitted = false;
+    let level5BlindBuildOk = false;
     let level7ReachedOver = false;
     let sevenDetail = "";
 
@@ -3173,7 +3176,7 @@ async function devJumpCases() {
         next(); ready(); await sleep(15); // -> Open Floor (ready check)
         const ofStep = w.eval('({ gStep: G.step, sStep: S.step, hasWorld: !!document.querySelector("#world") })');
         finishTimedStep("openFloor"); await sleep(15); // -> Trial
-        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), sub5: G.board().submissions.some(s => s.level === 5) })');
+        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), sub5: G.board().submissions.some(s => s.level === 5) })');
         if (!ofStep.hasWorld || ofStep.gStep !== "openFloor" || tr.gStep !== "trial" || tr.sStep !== 7 || !noScreenLeak(lv, tr.stage, tr.hud)) {
           allSevenWorked = false;
           sevenDetail += ` step${lv}`;
@@ -3190,11 +3193,13 @@ async function devJumpCases() {
           finishTimedStep("geekWeek"); await sleep(15);
           if (!w.eval('G.didRun("runTrial")') || $("#navNext").disabled) { allSevenWorked = false; sevenDetail += " gw4"; }
         }
-        if (lv === 5 && !tr.judged) { allSevenWorked = false; sevenDetail += " judged5"; }
-        if (lv === 6) {
-          level5AutoSubmitted = tr.sub5;
-          if (!tr.judged || !tr.sub5) { allSevenWorked = false; sevenDetail += " judged6"; }
+        if (lv === 5) {   // Level 5 is Blind Build: the page shows, and the trial closes at its timer
+          if (!tr.bb || tr.judged) { allSevenWorked = false; sevenDetail += " bb5"; }
+          finishTimedStep("blindBuild"); await sleep(15);
+          level5BlindBuildOk = tr.bb && !tr.judged && w.eval('G.didRun("runTrial")') && !$("#navNext").disabled;
+          if (!level5BlindBuildOk) { allSevenWorked = false; sevenDetail += " bb5close"; }
         }
+        if (lv === 6 && (!tr.judged || tr.sub5)) { allSevenWorked = false; sevenDetail += " judged6"; }
       } else {
         next(); ready(); await sleep(15); // -> Graduation (ready check)
         const gradOk = w.eval('G.step === "graduation" && S.step === 9 && document.querySelector("#stage").textContent.includes("Final Performance Review")');
@@ -3210,7 +3215,7 @@ async function devJumpCases() {
       }
     }
     check("Ctrl+Shift+1 to 7 all land on target Briefing without leaks", allSevenLanded, sevenDetail || "1..7 ok");
-    check("Ctrl+Shift+1 to 7 all advance onto working trial/graduation screens", allSevenWorked && level5AutoSubmitted && level7ReachedOver, sevenDetail || "1..7 ok");
+    check("Ctrl+Shift+1 to 7 all advance onto working trial/graduation screens", allSevenWorked && level5BlindBuildOk && level7ReachedOver, sevenDetail || "1..7 ok");
     check("Jump into Level 3 shows Mirror lobby (not placeholder)", level3IsMirrorLobby);
 
     // 3. Forward jump keeps the same Game instance and fast-forwards through rules (including mid-Level 3 Showtime)
@@ -4870,7 +4875,89 @@ async function step6SplitBriefCleanupCases() {
   check("splitbrief-view.js contains no G.round.trial or direct trial calls", noDirectTrial);
 }
 
-/* Step 7: Levels 5-6 writing/vote owned by Game, Bots.hooks, castVote close rules, judgedView privacy, and clean screens. */
+/* Level 5 Blind Build (merged onto main): dev jump to Level 5, play your live role (client or
+   builder, set by the seed), check the other role on a stub view, the change-of-mind popup from
+   G.tick(time), and the result screen with the design next to the team page. */
+async function level5BlindBuildCases() {
+  w.eval('devJump(5);'); await sleep(30);
+  check("Level 5 briefing is Blind Build", /Sprint 2: Blind Build/.test($("#stage").textContent) && /Signal needs its landing page today/.test($("#stage").textContent), $("#stage").textContent.slice(0, 80));
+  next(); ready(); await sleep(20);             // -> Open Floor (ready check)
+  finishTimedStep("openFloor"); await sleep(30); // -> Blind Build trial
+  const role = w.eval("G.blindBuildView(ME) && G.blindBuildView(ME).role");
+  check("Blind Build deals you a role", role === "client" || role === "builder", role);
+  check("the Blind Build timer runs and shows", w.eval('!!G.timer && G.timer.name === "blindBuild"') && !!$("#bbTmr") && /^\d+:\d\d$/.test($("#bbTmr").textContent), $("#bbTmr") ? $("#bbTmr").textContent : "none");
+  const secs = $$("#bbPageLive .bb-sec");
+  check("live page: every section has a text block, an alignment and a height, no text-size style",
+    secs.length >= 2 && secs.every(x => !!x.querySelector(".bb-secbody") && x.style.getPropertyValue("--bb-align") !== "" && x.style.minHeight !== "" && x.style.fontSize === ""),
+    secs.map(x => x.getAttribute("style")).join(" | ").slice(0, 120));
+  if (role === "client") {
+    check("client screen: both page previews, meter and hint bank, no sliders",
+      !!$("#bbPageTarget") && !!$("#bbMatchFill") && /^\d+%$/.test($("#bbMatchPct").textContent) && !!$("#bbSend") && $$("[data-bb-set]").length === 3 && $$("[data-bb-slider]").length === 0);
+    check("client screen: the setting picks read Color, Alignment, Size", $$("[data-bb-set]").map(b => b.textContent).join(",") === "Color,Alignment,Size", $$("[data-bb-set]").map(b => b.textContent).join(","));
+    $$("[data-bb-set]")[1].click(); await sleep(20);
+    $("[data-bb-trend]").click(); await sleep(20);
+    const before = w.eval("G.blindBuildView(ME).feed.length");
+    $("#bbSend").click(); await sleep(40);
+    check("a sent hint reaches Game and lands in the feed", w.eval("G.blindBuildView(ME).feed.length") === before + 1);
+    check("the feed row reads like 'Header · Alignment: close'", /\w+ · Alignment: (correct|very close|close|off|far|way off)/.test($("#bbFeed").textContent), $("#bbFeed").textContent.trim().slice(0, 50));
+    check("Send is disabled during the cooldown", $("#bbSend").disabled && /Send again in \d+s/.test($("#bbSend").textContent), $("#bbSend").textContent);
+  } else {
+    const own = w.eval("G.blindBuildView(ME).section.id"), ownLabel = own[0].toUpperCase() + own.slice(1);
+    check("builder screen: three step-1 sliders for your own section, never targets or a meter",
+      $$("[data-bb-slider]").length === 3 && !$("#bbPageTarget") && !$("#bbMatchFill") && $$("[data-bb-slider]").every(x => x.getAttribute("step") === "1"));
+    const al = $("[data-bb-slider=align]");
+    check("builder screen: Alignment slider labeled like 'Header Alignment slider'", !!al && al.getAttribute("aria-label") === ownLabel + " Alignment slider", al ? al.getAttribute("aria-label") : "none");
+    const alignAt = async v => { al.value = v; al.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(10); al.dispatchEvent(new w.Event("change", { bubbles: true })); await sleep(30); return $(".bb-sec.bb-own").style.getPropertyValue("--bb-align").trim(); };
+    const l0 = await alignAt(0), l1 = await alignAt(125), l2 = await alignAt(250);
+    check("Alignment: 0 is flush left, 125 centered, 250 flush right", l0 === "0.00" && l1 === "50.00" && l2 === "100.00", [l0, l1, l2].join(" / "));
+    const gameVal = () => w.eval("G.blindBuildView(ME).values." + own + ".align");
+    al.value = 101; al.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(10);
+    al.value = 102; al.dispatchEvent(new w.Event("input", { bubbles: true }));
+    al.dispatchEvent(new w.KeyboardEvent("keyup", { key: "ArrowRight", code: "ArrowRight", bubbles: true })); await sleep(20);
+    check("a key release sends the final value at once (not lost to the throttle)", gameVal() === 102, gameVal());
+    al.value = 110; al.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(10);
+    al.value = 117; al.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(350);
+    check("a throttled drag still sends its last value", gameVal() === 117, gameVal());
+    al.dispatchEvent(new w.Event("change", { bubbles: true })); await sleep(20);
+  }
+  /* The other role, on a stub view. */
+  const want = role === "client" ? "builder" : "client";
+  const stubOk = w.eval("(" + function (want) {
+    const values = { header: { color: 50, align: 50, size: 50 } };
+    const base = { done: false, kind: "blindBuild", level: 5, secondsLeft: 120, timeSeconds: 150, maxScore: 100, teamWon: false, winnersCount: 0, ranking: null, mine: null, values, feed: [], twist: false };
+    const view = want === "client"
+      ? Object.assign({}, base, { role: "client", targets: { header: { color: 20, align: 80, size: 35 } }, cooldownLeft: 0, meter: 50 })
+      : Object.assign({}, base, { role: "builder", section: { id: "header", settings: ["color", "align", "size"] } });
+    const G2 = { level: 5, blindBuildView: () => view, blindBuildSetSlider: () => ({ ok: true }), blindBuildSendHint: () => ({ ok: true }) };
+    const scr = BlindBuildView.screen({ game: G2, me: {}, state: {}, onRender: () => {}, header: () => "", costHint: () => "" });
+    const box = document.createElement("div"); box.innerHTML = scr.html; document.body.appendChild(box);
+    const found = want === "client"
+      ? !!(box.querySelector("#bbSend") && box.querySelector("#bbMatchFill") && !box.querySelector("[data-bb-slider]"))
+      : box.querySelectorAll("[data-bb-slider]").length === 3 && !box.querySelector("#bbMatchFill") && !box.querySelector("#bbPageTarget");
+    document.body.removeChild(box);
+    return found;
+  } + ")(" + JSON.stringify(want) + ")");
+  check("other role screen shape on a stub view (" + want + ")", stubOk);
+  /* Change of mind: tick at start + 95 s (the game clock is not patched). */
+  w.eval("G.tick(G.round.trial.endsAt - 55000)");
+  let popup = false;
+  for (let i = 0; i < 20 && !popup; i++) { await sleep(150); popup = !!$(".bb-twist"); }
+  check("the change-of-mind popup shows after G.tick(start + 95 s)", popup);
+  if (popup) {
+    const txt = $(".bb-twist").textContent;
+    check("the popup names no section or setting", /Client changed their mind/.test(txt) && !/header|hero|form|footer|color|align|font|size/i.test(txt), txt.trim().slice(0, 60));
+    $("#bbTwistOk").click(); await sleep(50);
+    check("the popup closes on its button", $$(".bb-twist").length === 0);
+  }
+  finishTimedStep("blindBuild"); await sleep(40);
+  const res = $("#stage").innerHTML;
+  check("Blind Build result shows a rounded score, the ranking, and the design next to the team page",
+    /Team (WIN|LOSS)\. Score \d+ of 100/.test(res) && /Client's design/.test(res) && /Your team's page/.test(res) && $$("#stage .bb-resultpages .bb-page").length === 2);
+  check("Blind Build trial result does not show the standings tie line", !res.includes("Tied teams share a place."));
+  check("Level 5 trial cost is Composure 4", w.eval('R().attr === "composure" && R().cost === 4'));
+}
+
+/* Step 7: Level 6 writing/vote owned by Game, Bots.hooks, castVote close rules, judgedView privacy, and clean screens. */
 async function step7JudgedCleanupCases() {
   const res = w.eval(`(() => {
     const { Bots, Game, Rng, Team } = EP;
@@ -4886,7 +4973,7 @@ async function step7JudgedCleanupCases() {
       return { g, ps, teams, clock };
     };
 
-    // (d) Rejects outside the Levels 5-6 vote step
+    // (d) Rejects outside the Level 6 vote step
     const { g, ps, clock } = mkGame(707, [0, 4]);
     const [h1, h2] = [ps[0], ps[4]];
     const rejectIntermission = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
@@ -4895,11 +4982,11 @@ async function step7JudgedCleanupCases() {
     g.advance();        // L1 sop
     const rejectLevel1 = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
 
-    g.jumpToLevel(5);
+    g.jumpToLevel(6);
     const rejectBriefing = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
-    g.advance();        // L5 openFloor
+    g.advance();        // L6 openFloor
     const rejectOpenFloor = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
-    g.advance();        // L5 trial -> auto-opens writing + Bots.submit via onStart("writing")
+    g.advance();        // L6 trial -> auto-opens writing + Bots.submit via onStart("writing")
     const writingAutoOpened = g.round.trial.writing === "open" &&
       ps.filter(p => p.isBot).every(p => g.round.trial.submissions.has(p));
     const rejectDuringWriting = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
@@ -4942,7 +5029,7 @@ async function step7JudgedCleanupCases() {
     // (c) Voter going idle lets the vote close on tick(), prior ballot stays, and 0 active voters closes at once
     const g2Ctx = mkGame(708, [0, 4]);
     const g2 = g2Ctx.g, pA = g2Ctx.ps[0], pB = g2Ctx.ps[4];
-    g2.jumpToLevel(5);
+    g2.jumpToLevel(6);
     g2.advance(); // openFloor
     g2.advance(); // trial (writing open)
     g2.closeWriting(); // opens vote (bots voted, pA and pB have not)
@@ -4958,7 +5045,7 @@ async function step7JudgedCleanupCases() {
     // 0 active voters when voting opens -> closes at once
     const g3Ctx = mkGame(709, [0]);
     const g3 = g3Ctx.g;
-    g3.jumpToLevel(5);
+    g3.jumpToLevel(6);
     g3.advance(); // openFloor
     g3.advance(); // trial (writing open)
     g3.players.forEach(p => { p.idle = true; });
@@ -4981,7 +5068,7 @@ async function step7JudgedCleanupCases() {
   const jvClean = !jvSrc.includes("G.round.trial") && !/\bv\.cast\b/.test(jvSrc) && !/\bEP\.Bots\b/.test(jvSrc);
   const vtClean = !/\bME\.earned\b/.test(vtSrc) && !/\bME\.placePoints\b/.test(vtSrc) && !/\bG\.startVote\b/.test(vtSrc) && !/\btoVote\b/.test(vtSrc) && !vtSrc.includes("G.round.trial");
 
-  check("Game.castVote rejects calls outside the Levels 5-6 vote step", res.rejectOutsideOk);
+  check("Game.castVote rejects calls outside the Level 6 vote step", res.rejectOutsideOk);
   check("Writing and voting auto-open in Game and run Bots.hooks", res.autoOpenOk);
   check("One human vote does not close the vote while another active human has not voted", res.oneVoteStaysOpen);
   check("Vote closes when the last active voter votes", res.lastVoteCloses);
@@ -5436,6 +5523,7 @@ async function step11ScoringAndStandingsCases() {
     finishTimedStep("geekWeek"); await sleep(15);
     const autoRes = w.eval('({ tv: G.trialResultView(MYTEAM), text: document.querySelector("#stage").textContent })');
     if (cleanTextRe.test(autoRes.text)) noLeakWordsOk = false;
+    check("Geek Week trial result does not show the standings tie line", !autoRes.text.includes("Tied teams share a place."));
     sopAndAutoOk = sopCheck.ok && !!autoRes.tv && autoRes.tv.done &&
       autoRes.text.includes("Score " + autoRes.tv.shownScore + " of " + autoRes.tv.maxScore);
 
@@ -5645,7 +5733,7 @@ w.addEventListener("load", async () => {
     await step5CleanupCases();
     log("run 19: Step 6 Split Brief Game pass-throughs and player-scoped view");
     await step6SplitBriefCleanupCases();
-    log("run 20: Step 7 Levels 5-6 writing/vote Game ownership and judgedView privacy");
+    log("run 20: Step 7 Level 6 writing/vote Game ownership and judgedView privacy");
     await step7JudgedCleanupCases();
     log("run 21: Step 8 draft-aware abilityLines, Round records, and player-scoped Game reads");
     await step8PlayerReadsCases();
@@ -5659,6 +5747,8 @@ w.addEventListener("load", async () => {
     await step12CleanupCases();
     log("run 26: Ready Check popup, #runAuto, Level 7 Graduation, and popup cleanup");
     await readyCheckCases();
+    log("run 27: Level 5 Blind Build screens (merged onto main)");
+    await level5BlindBuildCases();
   } catch (e) { errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

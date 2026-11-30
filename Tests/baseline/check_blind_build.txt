@@ -1,0 +1,157 @@
+-- 1. Roles, sections, seeded client pick, and target gaps
+PASS  Level 5 trial is BlindBuildTrial
+PASS  Every team has exactly one client
+PASS  The client owns no section
+PASS  Team of 4: header and hero always, plus form or footer  -> form,header,hero | form,header,hero | footer,header,hero | footer,header,hero
+PASS  Section ids are unique within a team
+PASS  Team of 3: one client, two builders with header and hero
+PASS  Team of 5: one client, four builders with all four sections
+PASS  Same seed picks the same clients
+PASS  Every builder owns exactly one section
+PASS  Every target is a whole number from 0 to 250
+PASS  Every target starts at least MIN_TARGET_GAP (35) from the start value
+PASS  Every slider starts at 125
+PASS  Targets always land inside the two allowed ranges
+PASS  Both ranges appear across many seeds  -> 1462 low, 1418 high
+PASS  Targets reach the inner edges (90 and 160) across many seeds  -> max low 90, min high 160
+PASS  A different MIN_TARGET_GAP is respected too
+PASS  Both sides appear with the different gap  -> high,low
+PASS  A team of 6 throws a clear error  -> Blind Build: a team can have at most 5 members (Big has 6).
+PASS  After the throw the trial still starts with a legal team
+-- 2. Builders move only their own section; values clamp
+PASS  Builder sets a slider on their own section
+PASS  Other sections are untouched
+PASS  Values clamp to 250
+PASS  Values clamp to 0
+PASS  Unknown setting is rejected  -> No such setting.
+PASS  The client cannot move sliders  -> The client does not move sliders.
+PASS  A builder cannot send hints  -> Only the client sends hints.
+PASS  Unknown section is rejected  -> No such section.
+PASS  Unknown hint setting is rejected  -> No such setting.
+-- 3. Hint words across the distance tiers, feed, and the 2 s cooldown
+PASS  Hints post to the team feed with section and setting  -> {"at":1000000,"sectionId":"header","setting":"color","word":"correct","trend":null}
+PASS  Hint words at distances 3, 4, 40, 41, 65, 66, 95, 96, 135, 136  -> correct,very close,very close,very close,close,close,off,off,far,far
+PASS  Hint lands when the cooldown has passed  -> far
+PASS  A second hint inside 2 s is rejected  -> Hint cooldown: wait 2 s.
+PASS  Still rejected at 1 s  -> Hint cooldown: wait 2 s.
+PASS  Allowed again at exactly 2 s  -> far
+-- 3b. The optional trend tracks the distance since that slider's last hint
+PASS  First hint on a slider has no trend to compare with  -> {"ok":true,"sectionId":"header","setting":"color","word":"close","trend":null}
+PASS  Trend says closer after a move toward the target  -> {"ok":true,"sectionId":"header","setting":"color","word":"very close","trend":"closer"}
+PASS  The trend never changes the distance word  -> very close
+PASS  Trend says further after a move away from the target  -> {"ok":true,"sectionId":"header","setting":"color","word":"close","trend":"further"}
+PASS  Trend says steady when nothing moved  -> {"ok":true,"sectionId":"header","setting":"color","word":"close","trend":"steady"}
+PASS  No flag, no trend, even after earlier trend hints  -> {"ok":true,"sectionId":"header","setting":"color","word":"close","trend":null}
+PASS  The feed carries the trend with each hint  -> [null,"closer","further","steady",null]
+PASS  The trend is tracked per slider (a new setting starts fresh)  -> {"ok":true,"sectionId":"header","setting":"align","word":"close","trend":null}
+-- 4. The twist fires once at 90 s, survives a long tick gap, and stays private
+PASS  At 89 s the twist has not fired
+PASS  Targets are unchanged before 90 s
+PASS  At 90 s the twist fires for every team
+PASS  The twist moves exactly one target per team  -> 1,1,1,1
+PASS  The move is at least 60 and stays inside 0 to 250  -> 217>132,233>148,69>174,190>103
+PASS  The twist fires exactly once (no second move on later ticks)
+PASS  The twist posts nothing to the team feed
+PASS  After one 200 s tick the twist still fired exactly once per team
+PASS  The long tick also closed the trial
+PASS  No hooks: at 89 s the twist has not fired
+PASS  No hooks: the twist still fires once at 90 s for every team  -> 1,1,1,1
+PASS  No hooks: the move is at least 60 and stays inside 0 to 250  -> 203>115,243>112,220>53,51>240
+PASS  No hooks: after one 200 s tick the twist fired exactly once per team
+PASS  No hooks: the long tick also closed the trial
+PASS  Hooks: a slept game matches a ticked game exactly (values and targets)
+PASS  Hooks: a slept game matches a ticked game exactly (ranking)
+-- 4b. The tick time drives the clock; nothing happens after the deadline
+PASS  tick(start + 89 s) with the clock not moved: no twist yet
+PASS  tick(start + 95 s) fires the twist once per team  -> 1,1,1,1
+PASS  A later tick does not fire it again
+PASS  The trial deadline (endsAt) is the timer deadline, start + 150 s  -> 1150000
+PASS  Ticked by tick time: no bot action after the deadline  -> 395 actions, last at +150 s
+PASS  Slept past the deadline: no bot action after the deadline  -> 395 actions, last at +150 s
+PASS  Closed by hand after the deadline: no bot action after the deadline  -> 395 actions, last at +150 s
+PASS  No hint in any feed after the deadline
+PASS  Ticked and slept games end with identical values, targets and feed
+PASS  Ticked and slept games end with an identical ranking
+PASS  A late hand close ends the same as the slept game
+-- 5. Scoring curve and live team score
+PASS  Scoring constants are 3 and 50
+PASS  Distance 0 scores 100
+PASS  Distance 3 scores 100
+PASS  Distance 4 scores 98  -> 98
+PASS  Distance 25 scores 53  -> 53
+PASS  Distance 50 scores 0
+PASS  Distance 200 scores 0
+PASS  wordFor boundaries (3 is correct, 4 is very close)
+PASS  Team score is the average slider score as a percent  -> 2.89
+PASS  Page with all settings within 3 scores 100  -> teamScore=100 shown=100
+PASS  Page with one setting 25 units off scores below 100  -> teamScore=94.78 shown=95
+-- 6. Idle and Stuck players cannot act
+PASS  Idle client cannot hint  -> Idle players cannot act.
+PASS  An idle client posts nothing
+PASS  Idle builder cannot move a slider  -> Idle players cannot act.
+PASS  An idle builder changes nothing
+PASS  Stuck client cannot hint  -> Stuck players cannot act.
+PASS  Stuck builder cannot move a slider  -> Stuck players cannot act.
+-- 7. Bots play through hooks only, on seeded pacing
+PASS  Bot clients hint as soon as the trial opens  -> 0,1,1,1
+PASS  The first hint names the slider furthest from its target
+PASS  Bot play costs zero Rng draws
+PASS  Bot builders move after a hint
+PASS  Human client is never auto-played (no hints)
+PASS  The trial closes on the timer with bots playing
+PASS  All-bot teams land above 50  -> 89.0,80.8,82.3
+PASS  Without hooks: no hints and no moves at 60 s (bots never act)
+PASS  Without hooks: the twist has not fired yet at 60 s
+PASS  Without hooks: the twist fired anyway (rule, not bots)
+PASS  Without hooks, the timer still closes and ranks the trial
+-- 8. Save and load mid-trial
+PASS  Saved at 30 s: reloaded mid-trial state matches
+PASS  Saved at 30 s: same finish after load (identical ranking)
+PASS  Reloaded trial keeps the saved seed
+PASS  Saved at 95 s (after the twist): reloaded state matches
+PASS  Saved at 95 s: same finish after load (identical ranking)
+PASS  The fake old save names font and never align
+PASS  Old save with font loads: font becomes align, state matches
+PASS  Old save with font: same finish after load (identical ranking)
+PASS  Old save with font: a reload saves align only
+-- 9. The trial closes only when the 150 s timer runs out
+PASS  Timer is blindBuild with 150 s  -> 150
+PASS  Mid-trial tick does not close the trial
+PASS  1 s before the deadline: still open
+PASS  At the 150 s deadline the trial closes and ranks
+PASS  tick() reports the blindBuild close  -> blindBuild
+PASS  Top 2 of 4 teams win
+-- 10. blindBuildView privacy and shape
+PASS  Client view has targets, values, feed, cooldown, meter, twist
+PASS  The meter is rounded to steps of 10  -> 0
+PASS  Client view never exposes bot flags
+PASS  Client view has no hint math (words only in the feed)
+PASS  Builder view has own section and setting ids, values, feed, twist
+PASS  Builder view never contains targets
+PASS  Builder view never contains the meter or exact scores
+PASS  Builder view never exposes the cooldown or bot flags
+PASS  Builder twist flag is a plain boolean
+PASS  Client twist flag is a plain boolean
+PASS  Ranking is hidden before the trial closes
+PASS  View is null for players not in the game
+PASS  After close: ranking with rounded shownScore only (0 to 100)
+PASS  After close: builder view shows the design (targets)
+PASS  After close: view targets are a copy (mutating them changes nothing)
+-- 11. Registration, round data, and fast-forward
+PASS  Trial.forRound returns BlindBuildTrial for Level 5
+PASS  Round.LEVELS[4] is Blind Build with composure cost 4, not judged
+PASS  Level 6 is unchanged (judged, composure, cost 5)
+PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
+PASS  Level 5 ran to a close on the way (wins recorded)  -> false,true,false,true
+-- 12. Stuck players are not picked as client when an active teammate exists
+PASS  Stuck players are never picked as client when an active teammate exists (20 seeds)
+PASS  When no active teammate exists, client pick falls back to team.members
+-- 13. Large lobby (8 teams of 3) sleeps through full 160 s without throwing
+PASS  8 teams of 3 sleep 160 s through Blind Build without throwing  -> ok
+PASS  Trial closed and ranked all 8 teams
+PASS  Every team fired the twist and got hints
+-- 14. All-bot 4-team score spread across 20 seeds
+Top shown score ties over 20 seeds: 0 / 20
+PASS  20 seeds all-bot 4-team: top shown score ties stay low  -> 0 / 20 seeds tied on top shown score
+
+138 passed, 0 failed

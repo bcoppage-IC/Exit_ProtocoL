@@ -1,6 +1,6 @@
-/* Test page for Levels 5-6: submissions and vote. Screen code only.
+/* Test page for Level 6: submissions and vote. Screen code only.
    Every rule lives in rules/ (Game, JudgedTrial, Vote). This page draws screens and calls Game methods.
-   Levels 1-4 fast-forward via Game.jumpToLevel(5), then you play Levels 5 and 6. */
+   Levels 1-5 fast-forward via Game.jumpToLevel(6), then you play Level 6 (Level 5 is Blind Build, not judged). */
 (function () {
   const JT = EP.Trial.JudgedTrial;
   const $ = s => document.querySelector(s);
@@ -59,8 +59,8 @@
 
   /* ----- screens ----- */
   const V = {};
-  V.setup = () => `<div><span class="chip r">Test page</span><h2 style="margin-top:8px">Levels 5 and 6: submissions and vote</h2>
-    <p class="hint" style="margin-top:6px">Levels 1 to 4 play instantly with bots. Then you write and vote in Levels 5 and 6. 16 players, 4 teams of 4.</p></div>
+  V.setup = () => `<div><span class="chip r">Test page</span><h2 style="margin-top:8px">Level 6: submissions and vote</h2>
+    <p class="hint" style="margin-top:6px">Levels 1 to 5 play instantly with bots. Then you write and vote in Level 6. 16 players, 4 teams of 4.</p></div>
     <div class="cols"><div class="panel">
       <div class="field"><label for="nm">Your name</label><input type="text" id="nm" value="${esc(S.name)}" maxlength="16"></div>
       <div class="field"><label for="ty">Your type</label><select id="ty">${Object.entries(TYPE_NAMES).map(([k, n]) => `<option value="${k}" ${k === S.type ? "selected" : ""}>${n}</option>`).join("")}</select></div>
@@ -100,17 +100,16 @@
       },
       writeFooter: () => `<div class="row"><button class="btn soft sm" id="endNow">Test: end the timer now</button></div>`,
       costHint: () => "Score = vote points / (active players x players who could rank them). Top half win, rounded up.",
-      resultFooter: () => `<div class="row"><button class="btn red" id="next">${G.level === 5 ? "Finish Level 5 and start Level 6 ▶" : "Finish Level 6 ▶"}</button></div>`,
+      resultFooter: () => `<div class="row"><button class="btn red" id="next">Finish Level 6 ▶</button></div>`,
       onEndNow: () => { G.closeWriting(); render(); },
       onResultNext: () => {
-        if (G.level === 5) { G.jumpToLevel(6); openJudgedTrial(); }
-        else { G.jumpToLevel(7); S.screen = "done"; render(); }
+        G.jumpToLevel(7); S.screen = "done"; render();
       },
     });
     return trialView.html;
   };
 
-  V.done = () => `<div><span class="chip g">Done</span><h2 style="margin-top:8px">Levels 5 and 6 complete</h2></div>
+  V.done = () => `<div><span class="chip g">Done</span><h2 style="margin-top:8px">Level 6 complete</h2></div>
     <div class="panel"><span class="label">Prompts on this game's record</span>${G.prompts.map(p => `<p>Level ${p.level}${p.custom ? " · custom" : " · list #" + (p.index + 1)}: ${esc(p.text)}</p>`).join("")}</div>
     <div class="row"><button class="btn blue" id="again">Play again</button></div>`;
 
@@ -128,7 +127,7 @@
     if (S.screen === "setup") {
       on("#go", () => {
         S.name = $("#nm").value; S.type = $("#ty").value; S.host = $("#host").checked;
-        newGame(); G.jumpToLevel(5); openJudgedTrial();
+        newGame(); G.jumpToLevel(6); openJudgedTrial();
       });
     }
     if (S.screen === "prompt") {

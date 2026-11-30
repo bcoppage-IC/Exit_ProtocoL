@@ -28,12 +28,13 @@ classDiagram
     -ReadyCheck _ready
     +rng  function from Rng.seeded
     +bool host
-    +hooks  onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward, onReadyCheck
+    +hooks  onStart, onVoteStart, onTick, onTickTo, beforeClose, onGift, onFastForward, onReadyCheck
     +log, prompts, submissions
     +step  current step, read-only
     +over  results ran, read-only
     +timer, running  from Timer
-    +start(), tick(), closeTimer(), secondsLeft(), timerView()
+    +start(), tick(now), closeTimer(), secondsLeft(), timerView()
+    tick(now) runs timers and the Level 5 clock to now, capped at the trial deadline
     +startNextRound(), advance(), finishRound(), jumpToLevel(targetLevel)
     +activity(), checkAttendance(), pollAttendance()
     +sabotage(), gift(), answerGift(), switchTeam()
@@ -42,6 +43,7 @@ classDiagram
     +mirror(), closeMirrorLobby(), startMirrorShowtime(), closeMirror(), mirrorConnect(), mirrorMiss()
     +mirrorNextCable(), mirrorReturnCable(), mirrorCableHit()..mirrorWrapUp(), mirrorNextSoundSpike(), mirrorNextSoundJitter(), mirrorSoundAdjust(), mirrorDancePress(), mirrorDanceHit()..mirrorDanceStray()
     +mirrorPhase(), mirrorAttention(), mirrorScore(), mirrorLobbyTeam(), mirrorLobbyCursorStart(), mirrorCrew(), mirrorSetupSlots(), mirrorRole(), mirrorFailReason(), mirrorSetupTeam(), mirrorSetupView(), mirrorDanceTeam(), mirrorDanceView()
+    +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
@@ -220,7 +222,7 @@ classDiagram
   class Bots {
     <<plain object, not a class>>
     +SETTINGS  rates from sim_v2.py
-    +hooks  onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward, onReadyCheck
+    +hooks  onStart, onVoteStart, onTick, onTickTo, beforeClose, onGift, onFastForward, onReadyCheck
     +soloGame(...), typicalSpend(type), devBuild(type, spend), makePlayer(id, name, type)
     +openFloor(), trial(), splitBrief(), mirror(), submit(), accusations(), gifts(), answer(), statsUpdate(), graduation(), vote()
     +allocate(p, n, final)
@@ -249,7 +251,7 @@ classDiagram
 
   Economy ..> Player : reads and updates
   Attendance ..> Player : reads and sets times
-  Bots ..> Game : connects only via hooks (onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward, onReadyCheck)
+  Bots ..> Game : connects only via hooks (onStart, onVoteStart, onTick, onTickTo, beforeClose, onGift, onFastForward, onReadyCheck)
   Bots ..> Economy : allocate
   Bots ..> Player : makePlayer
   Bots ..> Team : soloGame
@@ -299,7 +301,7 @@ classDiagram
   class Trial {
     <<abstract>>
     +rng, ranking  best first
-    +kind  sop, splitBrief, mirror, geekWeek, auto, judged
+    +kind  sop, splitBrief, mirror, geekWeek, blindBuild, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
     +influence(round, teams)$ Levels 1 to 4
@@ -333,6 +335,31 @@ classDiagram
     +botDueAt(player), botAct(player)
     +rank(round, teams) solved plus influence, mistakes tie-break
     +toJSON(), fromJSON(data, opts)$
+  }
+  class BlindBuildTrial {
+    Level 5
+    -int #seed
+    -Map #state  per team: clientId, sections, feed, twist flag
+    -Map #moves  bot builder schedules
+    +int TRIAL_SECONDS = 150$, MAX_SCORE = 100$
+    +start(teams, now) picks active client (fallback members), deals sections (cap 5 members), sets targets
+    +setSlider(player, setting, value)  builders, own section only
+    +sendHint(player, sectionId, setting, now)  client, distance word + optional closer/further trend, 2 s cooldown
+    +tick(now)  the 90 s twist, fired by Game, once per team
+    +endsAt  trial deadline, start + 150 s (Game caps its clock here)
+    +teamScore(team)  average slider score
+    +roleOf(player), sectionOf(player), valuesFor(team), targetsFor(team)
+    +feedFor(team), twistFlag(team), cooldownLeft(team, now)
+    +botDueAt(player), botAct(player, at)
+    +rank(round, teams) slider score plus influence
+    +toJSON(), fromJSON(data, opts)$  maps old "font" saves to "align"
+  }
+  class BlindBuildData {
+    <<data, blindBuildData.js>>
+    +BLIND_BUILD  all constants: seconds, twist, sliders, hint words,
+    cooldown, scoring, sections, settings, bot pacing
+    +SETTINGS  color, align, size
+    +HINT_WORDS  correct within 3; scoring full within 3, zero at 50
   }
   class Level4Data {
     <<data, level4Data.js>>
@@ -410,7 +437,7 @@ classDiagram
     +timers, scoring, lobby, cables, sound, mic, deck, qa, dance, bots, flavor
   }
   class JudgedTrial {
-    Levels 5 and 6
+    Level 6
     +level, prompt, writing, submissions
     +Vote vote
     +int WRITING_SECONDS = 180$
@@ -436,10 +463,12 @@ classDiagram
   Trial <|-- SopTrial
   Trial <|-- AutoTrial
   Trial <|-- GeekWeekTrial
+  Trial <|-- BlindBuildTrial
   Trial <|-- SplitBriefTrial
   Trial <|-- MirrorTrial
   Trial <|-- JudgedTrial
   GeekWeekTrial ..> Level4Data : reads puzzle data
+  BlindBuildTrial ..> BlindBuildData : reads constants
   SplitBriefTrial ..> Scenarios : reads scenario data
   MirrorTrial "1" *-- "1" MirrorLobby : #lobby
   MirrorTrial "1" *-- "1" SetupCrew : #setup
@@ -461,7 +490,7 @@ classDiagram
   Game ..> Attributes : reads TIE_ORDER and ABILITY
   Bots ..> Sabotage : cost
   Bots ..> Gift : cost, pending
-  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, JudgedTrial
+  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, JudgedTrial
   Bots ..> MirrorData : boostCap
 
   Round ..> Sabotage : apply
@@ -477,5 +506,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `ready-check-port` (from `backup/levels-4-6`, commit `78dd25d`).
+Made from the rules code on branch `levels-4-6`: `main` (commit `264f2d3`) merged with Level 5 Blind Build (commit `e82732b`).
 Update this diagram whenever a class in `rules/` changes.

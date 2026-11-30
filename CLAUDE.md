@@ -62,7 +62,7 @@ Hannah's file boundaries:
 - `Game.toJSON` / `fromJSON` is the actor's saved state (must capture all state because actors sleep after ~10 s); step deadlines become scheduled wakes; seeded `Rng` saves with the game.
 - Actor sends each player only their own stats/type plus `Game.board()` fields; hidden types and other players' stats never leave the server.
 - Login uses Base44 auth (`@icstars.org` enforced by actor; open question: confirm actor can read player email first). Server must run `Attendance.check()` for every player. Dev jump (`Ctrl+Shift+1` to `7`): flag off in real game, on in test copy, never removed.
-- **Lobby and bots:** join with room code and `@icstars.org`, then create character. Host clicks Start, else a 120 s timer from first join auto-starts. Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Bot Levels 5-6 answers: 15 pre-written per prompt after final prompts are set. Dropped connections follow the idle rule (60 s + 15 s popup).
+- **Lobby and bots:** join with room code and `@icstars.org`, then create character. Host clicks Start, else a 120 s timer from first join auto-starts. Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Bot Level 6 answers: 15 pre-written per prompt after final prompts are set. Dropped connections follow the idle rule (60 s + 15 s popup).
 
 ## Code structure and file map
 
@@ -85,7 +85,7 @@ Hannah's file boundaries:
 | `Accusation` | One per player/round, correct/wrong effects. |
 | `Gift` | Type cost, Independent refusal/refund, overflow refund, Lifeline credit. |
 | `Vote` | Ranked top 3, normalized team totals, top-half winners, tie-break. |
-| `Trial` | Base ranking (top half win, rounded up) and subclasses `SopTrial` (L1), `SplitBriefTrial` (L2), `MirrorTrial` (L3), `GeekWeekTrial` (L4), `JudgedTrial` (L5-6), `AutoTrial` (fallback for levels without a mini-game). |
+| `Trial` | Base ranking (top half win, rounded up) and subclasses `SopTrial` (L1), `SplitBriefTrial` (L2), `MirrorTrial` (L3), `GeekWeekTrial` (L4), `BlindBuildTrial` (L5, `rules/Level5Parts.js`), `JudgedTrial` (L6), `AutoTrial` (fallback for levels without a mini-game). |
 | `MirrorLobby` | Private `#lobby` (`MirrorParts.js`): active players, connect/miss, bot times, doors-close lockout. |
 | `SetupCrew` | Private `#setup` (`MirrorParts.js`): slot order, 1/2/3 split, 5 sequential steps, content picks, penalties/recoveries, wrap-up. |
 | `DanceCrew` | Private `#dance` (`MirrorParts.js`): dancer roster, per-dancer boost (cap 45) and penalties, averaged team values. |
@@ -96,12 +96,12 @@ Hannah's file boundaries:
 | `Game` | Front desk enforcing step order, owning `Timer`, `Economy`, `Attendance`, `Round`, graduation, `board()`, `toJSON`/`fromJSON`. |
 | `CharacterType` | Base class + `Cooperative`, `Independent`, `Contrarian` (bonus, penalty, max, gift cost/refund, abilities, path). |
 
-- **File map:** `rules/` (ES module rules, `index.js`, `scenarios.js`, `mirrorData.js`, `MirrorParts.js`, built `rules.bundle.js`); `pixel-art.js` (sprites, SVG art, icons); `world-map.js` (Floor 60 map, collision, doors, ghosts, minimap, room popups); `game.js` (session, nav, `V[0]`-`V[9]`, HUD, wiring); view files (`board.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `judged-view.js`) shared by `index.html` and `pages/vote-test.html`.
+- **File map:** `rules/` (ES module rules, `index.js`, `scenarios.js`, `mirrorData.js`, `MirrorParts.js`, `level4Data.js`, `Level4Parts.js`, `blindBuildData.js`, `Level5Parts.js`, built `rules.bundle.js`); `pixel-art.js` (sprites, SVG art, icons); `world-map.js` (Floor 60 map, collision, doors, ghosts, minimap, room popups); `game.js` (session, nav, `V[0]`-`V[9]`, HUD, wiring); view files (`board.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `geekweek-view.js`, `blindbuild-view.js`, `judged-view.js`) shared by `index.html` and `pages/vote-test.html`.
 
 ## Test commands
 
 - `npm run build`: rebuild `rules/rules.bundle.js`; run after any change in `rules/`.
-- `npm test`: run all 17 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_screen_rules`); run after every step.
+- `npm test`: run all 20 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_screen_rules`, `check_rules_guard`); run after every step.
 - `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, after `levels-4-6` merges into `screen-state-cleanup`, and when the team asks. Results are information only; a FAIL never blocks a step.
 - `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code.
 - `npm run baseline`: save fixed-seed baseline snapshot; never run unless the step says so, and explain any diff first.
@@ -129,15 +129,16 @@ Hannah's file boundaries:
 | 2 | Sprint 1 | Split Brief | Collaboration | 3 | `SplitBriefTrial`: post-twist board score (0-5) |
 | 3 | The Mirror | Presentation Day | Focus | 3 | `MirrorTrial`: attention score (0-7) |
 | 4 | Geek Week | Testing challenge | Initiative | 4 | `GeekWeekTrial`: SQL puzzles solved (0-15) |
-| 5 | Sprint 2 | Fix the broken team | Composure | 4 | `JudgedTrial`: player vote |
+| 5 | Sprint 2 | Blind Build | Composure | 4 | `BlindBuildTrial`: average slider closeness (0-100) |
 | 6 | Sprint 3 | Final build and dream speech | Composure | 5 | `JudgedTrial`: player vote |
 | 7 | Graduation | Crack the simulation | All 5 | 0 | Graduation check |
 
 - If `game.js` scores any trial differently, report and ask before changing. Tested attribute stays hidden on screen until that level's Briefing.
-- **Ranking:** Top half of teams win, rounded up (`ceil(n/2)`). Light influence (L1-4 only): `score += 0.5 * (team active avg in tested attr - all-teams avg)`. Ties: Split Brief = earliest post-twist Lock In then `Rng`; Mirror = higher exact attention then `Rng`; Geek Week = fewer team mistakes then `Rng`; Judged = more 1st places then `Rng`; others = `Rng`.
+- **Ranking:** Top half of teams win, rounded up (`ceil(n/2)`). Light influence (L1-5 only): `score += 0.5 * (team active avg in tested attr - all-teams avg)`. Ties: Split Brief = earliest post-twist Lock In then `Rng`; Mirror = higher exact attention then `Rng`; Geek Week = fewer team mistakes then `Rng`; Blind Build = `Rng`; Judged = more 1st places then `Rng`; others = `Rng`.
 - **Hidden math:** Player screens show rounded scores only. No trial tie rules, exact scores, or influence bonus appear on any player screen. Host-only `FAC_BY_LEVEL` lines may show them. Losing by a small hidden margin is part of the game.
 - **Level 1 SOP:** Shared team board (any active teammate edits), scored when 60 s timer ends. 1 pt/step in right place (0-6), +1 if endless step left out (max 7; empty board scores 0 and no endless-step pt). Bot teams roll 0-7.
 - **Level 4 Geek Week:** Timed 180 s SQL fill-in-the-keyword puzzle (`Level4Parts.js`, data in `level4Data.js`). Each player gets their own seeded puzzle queue (pure hash of the saved seed, zero extra Rng draws); tap a tile to fill the next blank, Check submits. Right = next puzzle, wrong = +1 mistake; Skip moves on with no solve and no mistake. Player score = puzzles solved; team score = average solved. Bots solve on a seeded pace with some mistakes through hooks only. Closes only at the 180 s deadline; never closes early.
+- **Level 5 Blind Build:** a timed 150-second team trial (`Level5Parts.js`, constants in `blindBuildData.js`). One teammate is the client and sees the target page settings; every other teammate is a builder who owns one page section (header and hero, plus form and footer as team size allows) and never sees the targets. Each section has color, alignment and size sliders (0 to 250, start 125; targets land at least 35 from 125, drawn evenly across 0 to 90 and 160 to 250). Alignment (setting key "align", was "font"; old saves with "font" load as "align") moves where the section's text block sits: flush left at 0, centered at 125, flush right at 250, sliding smoothly between, never leaving its box, also on narrow windows. Text size is fixed (19px) for every section. Builders move only their own section's sliders, step 1: each arrow key press moves 1, and the final value is sent on release (mouse, touch or key), never lost to the drag throttle. Teams are capped at 5 members (one client plus one builder per section). The client sends distance words (correct within 3, very close within 50, close within 81, off within 119, far within 169, way off beyond), never the direction or the target, one hint every 2 seconds, with an optional closer/further/steady trend the trial computes against that slider's distance at its last hint (still never the direction). With 60 seconds left the client changes their mind: one setting's target moves at least 60 away, once per team. The twist is a rule, so Game fires it on its own clock, with or without bot hooks: bots due before the twist deadline act first (through the onTickTo hook), the twist fires, then the rest act against the moved target. Game.tick(now) runs this clock to the tick time (the game clock when no time is given), capped at the trial deadline (BlindBuildTrial.endsAt, start + 150 s): no bot move or twist happens after the timer runs out, even after a long sleep or a late close. Score is how close every slider lands (full within 3, matching the "correct" word, zero at 50), averaged across the team as a percent out of 100, plus light stat influence. Ties break random. Bots hint and move on seeded schedules through Game hooks only. The trial runs the full 150 seconds and never closes early. The screen is built (`blindbuild-view.js`, mounted in `game.js` through `TRIAL_SCREENS.blindBuild`, like Geek Week): the client sees both page previews, the Match meter and the hint bank with its optional trend toggle; a builder sees only their own section's three sliders, the live team page and the feed, never the targets or the meter. The change-of-mind popup shows once per player per trial and never names a section or setting. After close, `blindBuildView` reveals the design (read-only targets) to every role, so the result screen shows the team's final page next to the client's design.
 
 ### Round step order and timers
 - New game starts in Intermission; each level opens with Briefing (no actions) and returns to Intermission after Stats Update. Level 7: Briefing, then Graduation.
@@ -147,7 +148,7 @@ Hannah's file boundaries:
   4. **Gift window (30 s):** teammate gifts.
   5. **Lock-in:** any player still below 0, or with an unsaved missed check-in, glitches -> Reboot -> Empathy.
   6. **Stats Update (30 s, starts when gift window closes, countdown):** earn/place points, +1 heart refill; unplaced points auto-place by bot rule while player-placed points stay.
-- **Timed steps:** first Intermission 90 s, Open Floor 90 s, L1 SOP 60 s, L2 Split Brief 180 s (twist at 90 s), L3 Mirror 30 s lobby / 1 s reveal / 75 s showtime, L4 Geek Week 180 s, L5-6 writing 180 s, Glitch Report 30 s, Gift window 30 s, Stats Update 30 s, Graduation 60 s. **Untimed:** Briefing, L5-6 vote, Intermission after L1.
+- **Timed steps:** first Intermission 90 s, Open Floor 90 s, L1 SOP 60 s, L2 Split Brief 180 s (twist at 90 s), L3 Mirror 30 s lobby / 1 s reveal / 75 s showtime, L4 Geek Week 180 s, L5 Blind Build 150 s, L6 writing 180 s, Glitch Report 30 s, Gift window 30 s, Stats Update 30 s, Graduation 60 s. **Untimed:** Briefing, L6 vote, Intermission after L1.
 - **Ready Check (decided):** untimed one-click steps use a Ready Check. These are: Start Level / Next Level (Intermission), the Briefing's Open the floor / Go to Graduation, Run Trial on stand-in trial levels, and the All-hands that pays trial costs. Every active player must click Ready. Bots ready at once. Idle players are not counted. Timed steps are unchanged.
 
 ### Glitch, reboot, Stuck, Attendance, and idle
@@ -155,7 +156,7 @@ Hannah's file boundaries:
 - **Attendance glitch:** before gift window closes -> Glitching on Board, any accepted gift-window gift saves it (points follow normal gift rules); unsaved at close -> locks in (+1 glitch, status Glitched, reboot: hearts to 0, 1 pt earned, Empathy, no stat refill). Miss after gift window closes locks in immediately with same reboot. Attribute + attendance glitch in one round count as 1 glitch. Messages: before close `"You missed the check-in. You are Glitching. A teammate's gift can save you before the gift window closes."` (`OK`); after close `"You missed the check-in. +1 glitch (x/2)."` (`OK`).
 - **Attribute lock-in:** +1 glitch; Reboot drains other stats evenly until glitched stat reaches 1 (unpayable shortfall forgiven), hearts to 0. Second locked glitch = **Stuck** (spectator, cannot be sabotaged).
 - **At risk and HUD:** At risk = any stat plus covering hearts cannot pay a fixed cost of 3 (updates live). HUD (owner only) shows `GLITCHES x/2` next to hearts; `ANOMALIES` counts clues only. Gift window never says `"No glitch for you this round"` while a glitch is pending or locked this round. Other players see flags only, never numbers.
-- **Attendance:** any input (key/click/touch/scroll, mouse move <=1/s) resets 60 s timer -> 15 s `"Still there?"` popup (shows in full before glitch; popup keys only close it, clear footer focus, never advance game). Idle/popup/cap are host dials. Max 1 attendance glitch/player/round (saved miss uses cap; 2nd miss adds no glitch, still sets idle). Runs on all input screens (including L5-6 writing and Vote in `pages/vote-test.js`); paused on intro, Briefings, Intermissions, Glitch Reports, Stats Updates, Graduation after placing L7 points (or with 0 pts), and after `results()`. Pause closes open popup cleanly; resume starts fresh 60 s clock. Pause logic lives in `rules/Game.js`; popup UI in `attendance-view.js`.
+- **Attendance:** any input (key/click/touch/scroll, mouse move <=1/s) resets 60 s timer -> 15 s `"Still there?"` popup (shows in full before glitch; popup keys only close it, clear footer focus, never advance game). Idle/popup/cap are host dials. Max 1 attendance glitch/player/round (saved miss uses cap; 2nd miss adds no glitch, still sets idle). Runs on all input screens (including L6 writing and Vote in `pages/vote-test.js`); paused on intro, Briefings, Intermissions, Glitch Reports, Stats Updates, Graduation after placing L7 points (or with 0 pts), and after `results()`. Pause closes open popup cleanly; resume starts fresh 60 s clock. Pause logic lives in `rules/Game.js`; popup UI in `attendance-view.js`.
 - **Idle:** any missed check-in sets idle until next input on any screen. Active = not Stuck and not idle (`Team.active()`). Idle players cannot give/answer gifts, accuse, sabotage, vote, or be ranked (prior ballot stays; Glitch Report = Skip; gifts to idle expire/refund at step end unless they return). Trial costs still pay; unplaced points auto-place at timer end. Not blocked while idle: Cash Out, team switch, being sabotaged. Idle at `results()` -> Contract renewed unless second path is complete.
 
 ### Sabotage, gifts, accusations, points, anomalies, and host
@@ -167,7 +168,7 @@ Hannah's file boundaries:
 - **Host:** optional (System Administrator stays as story role). Build no-host mode first. Host Script button visible to host only (`Ctrl+Shift+H` toggles in solo). Host present runs duties; no host = engine + player vote.
 - **Graduation (Round 7):** hidden on Stats Update until L7. Graduate if total >= 24, every stat >= 2, and not Stuck, OR any completed second path. 60 s placement timer (unplaced auto-placed). Endings lock on `results()`.
 
-### Levels 5-6 submissions and player vote
+### Level 6 submissions and player vote
 - Active players write 1 named submission (max 300 chars) in 3 min (closes early if all active submit; typing counts as activity; no submission = cannot be ranked, can still vote). Prompts (10/level) live in `rules/Trial.js` (`PROMPTS`); host picks or writes custom (max 200 chars, non-empty, saved on game record only); no host = random. Bots submit `"Bot answer"`.
 - Voters see each submission with writer name and team, and rank top 3 active players from other teams (or fewer if <3 exist). Points (3/2/1 times voter Initiative weight) go to ranked players' teams, divided by team active count and possible voters (0 if either is 0).
 
@@ -194,7 +195,7 @@ Hannah's file boundaries:
 
 ### Progress board
 - Read-only, open anytime (including voting), driven by `Game.board()`.
-- Shows: per-player name, team, status (priority: `Stuck > Glitching > Idle > At risk > Active`), per-team trial wins, past L5-6 submissions (name and level). Never shows type, stats/total, hearts, gifts, Skim, Cash Out, or anything revealing type.
+- Shows: per-player name, team, status (priority: `Stuck > Glitching > Idle > At risk > Active`), per-team trial wins, past L6 submissions (name and level). Never shows type, stats/total, hearts, gifts, Skim, Cash Out, or anything revealing type.
 
 ## Bot behavior
 
@@ -202,7 +203,7 @@ Matches `Tests\v2_balance\sim_v2.py` (fixed seed for repeatable tests): Contrari
 
 ## Parked (not in this build)
 
-- Host mode controls; difficulty dials (R6 cost 7, graduation 23); clue system and special abilities; engine auto-dials; no-repeat prompts across games (L5-6); Ollama prompt generation (L5-6).
+- Host mode controls; difficulty dials (R6 cost 7, graduation 23); clue system and special abilities; engine auto-dials; no-repeat prompts across games (L6); Ollama prompt generation (L6).
 
 ## Known limits (do not try to fix now)
 
