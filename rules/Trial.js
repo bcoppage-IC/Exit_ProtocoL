@@ -7,9 +7,10 @@
      MirrorTrial     Level 3     Presentation Day coordinator (lobby, setup crew, dance crew), attention score 0 to 7 + influence
      GeekWeekTrial   Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
      BlindBuildTrial Level 5     client hints, builders move sliders blind (rules/Level5Parts.js), average slider score (0 to 100) + influence, ties random
+     BugBashTrial    Level 6     find and fix 5 code puzzles (rules/Level6Parts.js), average puzzle score (0 to 100) + influence, ties random
      AutoTrial       fallback    random whole number 0 to 7 + influence (placeholder for levels without a mini-game)
-   Light influence (Levels 1 to 5): 0.5 x (team's average in the tested attribute minus all teams' average).
-     JudgedTrial     Level 6     submissions to a prompt, then player Vote: points, then most first places, then random
+   Light influence (Levels 1 to 6): 0.5 x (team's average in the tested attribute minus all teams' average).
+     JudgedTrial     no level now  submissions to a prompt, then player Vote: points, then most first places, then random (kept for later and old saves)
    Rule code only. No screen code. Works in the browser and in Node. */
 import { MirrorData } from "./mirrorData.js";
 import { MirrorParts } from "./MirrorParts.js";
@@ -64,7 +65,7 @@ class Trial {
     });
   }
 
-  /* Light influence (Levels 1 to 5): 0.5 x (team's average in the tested attribute,
+  /* Light influence (Levels 1 to 6): 0.5 x (team's average in the tested attribute,
      active players only, minus the average of all teams). Values count as 0 to 10.
      A team with no active players gets 0 and is left out of the all-teams average. */
   static influence(round, teams) {

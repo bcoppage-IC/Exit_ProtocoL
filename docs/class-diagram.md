@@ -305,7 +305,7 @@ classDiagram
     +kind  sop, splitBrief, mirror, geekWeek, blindBuild, bugBash, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
-    +influence(round, teams)$ Levels 1 to 4
+    +influence(round, teams)$ Levels 1 to 6
     +winners(nTeams)$, forRound(round, rng)$
     +toJSON(), fromJSON(data)$
   }
