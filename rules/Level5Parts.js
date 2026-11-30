@@ -48,6 +48,8 @@ class BlindBuildTrial extends Trial {
   get seed() { return this.#seed; }
   get started() { return this.#started; }
   get twistDeadline() { return this.#twistDeadline; }
+  /* The trial deadline on the game clock (start + 150 s), or null before start. */
+  get endsAt() { return this.#started ? this.#startNow + BLIND_BUILD.TRIAL_SECONDS * 1000 : null; }
   /* The twist deadline while any team has not fired yet, else null (for bot catch-up order). */
   get twistPendingAt() {
     if (!this.#started || this.#twistDeadline == null || this.ranking) return null;

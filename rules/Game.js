@@ -144,9 +144,11 @@ class Game {
   }
   refreshTimer() { this._timer.refresh(); }
   secondsLeft(now) { return this._timer.secondsLeft(now); }
+  /* now: the tick time (default: the game clock). Timers and the Level 5 clock run to it. */
   tick(now) {
-    const closed = this._timer.tick(now);
-    this._blindBuildClock(this.now());
+    const at = now == null ? this.now() : now;
+    const closed = this._timer.tick(at);
+    this._blindBuildClock(at);
     if (this.hooks.onTick) this.hooks.onTick(this, this.now());
     this._recheckReady();
     return closed;
@@ -160,7 +162,12 @@ class Game {
       case "sop": this.closeSop(); break;
       case "mirror": this.closeMirror(); break;
       case "geekWeek": this.closeGeekWeek(); break;
-      case "blindBuild": this._blindBuildClock(this.now()); this.closeBlindBuild(); break;
+      case "blindBuild": {   // catch up to the close time, never past the trial deadline
+        const end = this._timer.current ? this._timer.current.deadline : this.now();
+        this._blindBuildClock(Math.min(this.now(), end));
+        this.closeBlindBuild();
+        break;
+      }
       case "writing": this.closeWriting(); break;
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
@@ -680,10 +687,12 @@ class Game {
   /* Level 5 clock: the twist is a rule, so Game fires it on its own clock, with or without bot
      hooks. Bot actions due before the twist deadline act first (through the onTickTo hook), the
      twist fires at its deadline, then bot actions due by `now` act against the moved target.
-     With no hooks the bots never act and the twist still fires. */
+     With no hooks the bots never act and the twist still fires. `now` is capped at the trial
+     deadline: no bot action or twist happens after the 150 s run out. */
   _blindBuildClock(now) {
     const t = this.round && this.round.trial;
     if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    now = Math.min(now, t.endsAt);
     const twistAt = t.twistPendingAt;
     if (twistAt != null && twistAt <= now) {
       if (this.hooks.onTickTo) this.hooks.onTickTo(this, twistAt, false);

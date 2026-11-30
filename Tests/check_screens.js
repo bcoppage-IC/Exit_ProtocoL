@@ -368,7 +368,7 @@ async function level5() {
   check("Blind Build deals you a role", role === "client" || role === "builder", role);
   check("the timer shows in the trial", !!$("#bbTmr") && /^\d+:\d\d$/.test($("#bbTmr").textContent), $("#bbTmr") ? $("#bbTmr").textContent : "none");
   if (role === "client") await bbAsClient(); else await bbAsBuilder();
-  w.eval("(() => { const dn = Date.now; Date.now = () => dn() + 95000; try { G.tick(); } finally { Date.now = dn; } })()");   // jump the game clock past the 90 s change of mind, then restore it
+  w.eval("G.tick(G.round.trial.endsAt - 55000)");   // tick at start + 95 s: past the 90 s change of mind, the game clock untouched
   let popup = false;
   for (let i = 0; i < 20 && !popup; i++) { await sleep(150); popup = !!$(".bb-twist"); }
   check("the twist popup shows after the change of mind", popup);

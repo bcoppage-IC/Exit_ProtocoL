@@ -329,6 +329,42 @@ console.log("-- 4. The twist fires once at 90 s, survives a long tick gap, and s
   expect("Hooks: a slept game matches a ticked game exactly (ranking)", rankOf(ta) === rankOf(tb));
 }
 
+console.log("-- 4b. The tick time drives the clock; nothing happens after the deadline");
+{
+  /* Record the time of every bot action (Bots.blindBuild calls t.botAct(player, at)). */
+  const spy = t => { const ats = []; const real = t.botAct.bind(t); t.botAct = (p, at) => { ats.push(at); return real(p, at); }; return ats; };
+  const full = (t, tms) => tms.map(tm => JSON.stringify({ v: t.valuesFor(tm), g: t.targetsFor(tm), f: t.feedFor(tm) })).join("|");
+  const rankOf = t => t.ranking.map(r => r.team.id + ":" + r.place + ":" + r.won + ":" + r.score.toFixed(4)).join("|");
+
+  // The game clock stays put; only the tick time moves.
+  const a = mkGame(58, []), ta = openTrial(a.g), start = a.clock.now;
+  const beforeA = a.teams.map(tm => ta.targetsFor(tm));
+  a.g.tick(start + 89000);
+  expect("tick(start + 89 s) with the clock not moved: no twist yet", a.teams.every(tm => ta.twistFlag(tm) === false));
+  a.g.tick(start + 95000);
+  const movesA = a.teams.map((tm, i) => targetDiffs(beforeA[i], ta.targetsFor(tm)));
+  expect("tick(start + 95 s) fires the twist once per team", a.teams.every(tm => ta.twistFlag(tm) === true) && movesA.every(m => m.length === 1), movesA.map(m => m.length).join(","));
+  const afterA = a.teams.map(tm => ta.targetsFor(tm));
+  a.g.tick(start + 120000);
+  expect("A later tick does not fire it again", a.teams.every((tm, i) => targetDiffs(afterA[i], ta.targetsFor(tm)).length === 0));
+
+  // Three games, same seed: ticked by tick time, slept in one tick, and closed late by hand.
+  const ticked = mkGame(59, []), tt = openTrial(ticked.g), atsT = spy(tt), end = ticked.g.timer.deadline;
+  for (let s = 5; s <= 160; s += 5) ticked.g.tick(ticked.clock.now + s * 1000);
+  const slept = mkGame(59, []), ts = openTrial(slept.g), atsS = spy(ts);
+  slept.clock.now += 200000; slept.g.tick(slept.clock.now);
+  const late = mkGame(59, []), tl = openTrial(late.g), atsL = spy(tl);
+  late.clock.now += 200000; late.g.closeTimer(late.clock.now);
+  expect("The trial deadline (endsAt) is the timer deadline, start + 150 s", end === tt.endsAt && end === ticked.clock.now + BLIND_BUILD.TRIAL_SECONDS * 1000, end);
+  expect("Ticked by tick time: no bot action after the deadline", atsT.length > 0 && atsT.every(x => x <= end), atsT.length + " actions, last at +" + (Math.max(...atsT) - (end - 150000)) / 1000 + " s");
+  expect("Slept past the deadline: no bot action after the deadline", atsS.length > 0 && atsS.every(x => x <= end), atsS.length + " actions, last at +" + (Math.max(...atsS) - (end - 150000)) / 1000 + " s");
+  expect("Closed by hand after the deadline: no bot action after the deadline", atsL.length > 0 && atsL.every(x => x <= end), atsL.length + " actions, last at +" + (Math.max(...atsL) - (end - 150000)) / 1000 + " s");
+  expect("No hint in any feed after the deadline", [[ts, slept], [tt, ticked], [tl, late]].every(([t, x]) => x.teams.every(tm => t.feedFor(tm).every(f => f.at <= end))));
+  expect("Ticked and slept games end with identical values, targets and feed", full(tt, ticked.teams) === full(ts, slept.teams));
+  expect("Ticked and slept games end with an identical ranking", rankOf(tt) === rankOf(ts));
+  expect("A late hand close ends the same as the slept game", full(tl, late.teams) === full(ts, slept.teams) && rankOf(tl) === rankOf(ts));
+}
+
 console.log("-- 5. Scoring curve and live team score");
 {
   const s = BlindBuildTrial.scoreSlider;

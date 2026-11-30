@@ -61,6 +61,18 @@ PASS  No hooks: after one 200 s tick the twist fired exactly once per team
 PASS  No hooks: the long tick also closed the trial
 PASS  Hooks: a slept game matches a ticked game exactly (values and targets)
 PASS  Hooks: a slept game matches a ticked game exactly (ranking)
+-- 4b. The tick time drives the clock; nothing happens after the deadline
+PASS  tick(start + 89 s) with the clock not moved: no twist yet
+PASS  tick(start + 95 s) fires the twist once per team  -> 1,1,1,1
+PASS  A later tick does not fire it again
+PASS  The trial deadline (endsAt) is the timer deadline, start + 150 s  -> 1150000
+PASS  Ticked by tick time: no bot action after the deadline  -> 401 actions, last at +150 s
+PASS  Slept past the deadline: no bot action after the deadline  -> 401 actions, last at +150 s
+PASS  Closed by hand after the deadline: no bot action after the deadline  -> 401 actions, last at +150 s
+PASS  No hint in any feed after the deadline
+PASS  Ticked and slept games end with identical values, targets and feed
+PASS  Ticked and slept games end with an identical ranking
+PASS  A late hand close ends the same as the slept game
 -- 5. Scoring curve and live team score
 PASS  Distance 0 scores 100
 PASS  Distance 25 scores 100
@@ -125,4 +137,4 @@ PASS  Level 6 is unchanged (judged, composure, cost 5)
 PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
 PASS  Level 5 ran to a close on the way (wins recorded)  -> true,true,false,false
 
-114 passed, 0 failed
+125 passed, 0 failed
