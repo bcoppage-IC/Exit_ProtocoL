@@ -641,5 +641,30 @@ console.log("-- 7. Mid-round save/reload preserves round details and anomalies (
   );
 }
 
+/* ----- 8. Ready Check ----- */
+/* A save taken mid-check loads back with the same ready set and the step still waiting.
+   Saves from before the Ready Check (no ready field) load with an empty set and re-open the check. */
+console.log("-- 8. Ready Check survives a save mid-check");
+{
+  const T = { now: 1e9 };
+  const g = newGame(777, T);
+  const me = g.players[HUMANS[0]];
+  const v = g.readyView(me);
+  ok("a ready check is open before Level 1 (bots already ready)", v && v.step === "intermission" && v.readyCount === 14 && v.total === 16, JSON.stringify(v));
+  g.markReady(me);   // 15/16: the step waits
+  const text = save(g);
+  const back = load(text, T, { tick: false });
+  const v2 = back.readyView(back.players[HUMANS[0]]);
+  ok("the ready set survives a save mid-check", v2 && v2.step === "intermission" && v2.iAmReady === true && v2.readyCount === 15 && v2.total === 16, JSON.stringify(v2));
+  ok("the step still waits after loading", back.step === "intermission" && back.level === 0);
+  const r = back.markReady(back.players[HUMANS[1]]);
+  ok("the last Ready after loading starts Level 1", r.ok && r.advanced === true && back.level === 1 && back.step === "briefing");
+  const old = JSON.parse(text);
+  delete old.ready;   // a save from before the Ready Check
+  const back2 = load(JSON.stringify(old), T, { tick: false });
+  const v3 = back2.readyView(back2.players[HUMANS[0]]);
+  ok("an old save loads with an empty ready set (bots re-ready)", v3 && v3.step === "intermission" && v3.readyCount === 14 && v3.iAmReady === false, JSON.stringify(v3));
+}
+
 console.log("\n" + pass + " passed, " + fail + " failed  (" + ((Date.now() - t0) / 1000).toFixed(1) + " s)");
 process.exit(fail ? 1 : 0);

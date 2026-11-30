@@ -39,6 +39,9 @@ const w = dom.window, d = w.document;
 const $ = s => d.querySelector(s), $$ = s => [...d.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const next = () => $("#navNext").click();
+/* Untimed one-click steps open the Ready Check popup: navNext/#nextLevel/#runAuto opens it, #readyGo clicks Ready.
+   Bots ready at once, so one click finishes the step in the solo test game. */
+const ready = () => { const b = $("#readyGo"); if (b && !b.disabled) b.click(); };
 const finishTimedStep = expectedName => {
   w.eval(`(() => {
     if (!G || !G.timer) return;
@@ -87,14 +90,16 @@ async function creation(type = "coop") {
   for (let i = 0; i < 40 && !/Start Level 1/.test($("#navNext").textContent); i++) { next(); await sleep(200); }
 }
 async function level1(trialWait) {
-  next(); await sleep(50);   // > briefing
-  next(); await sleep(50);   // > open floor
+  next(); await sleep(30);   // Start Level 1: ready check opens
+  check("ready check popup shows, bots already ready", !!$("#readyPop") && !$("#readyPop").hidden && /Waiting for players: 15\/16/.test($("#readyCt").textContent), $("#readyCt") ? $("#readyCt").textContent : "no popup");
+  ready(); await sleep(50);   // > briefing
+  next(); ready(); await sleep(50);   // > open floor (ready check)
   finishTimedStep("openFloor"); await sleep(50);   // > trial
   if (trialWait) { log("waiting " + trialWait / 1000 + " s in the trial"); await sleep(trialWait); }
   for (let i = 0; i < 6; i++) { const c = $("[data-pile]"); if (c) { c.click(); await sleep(5); } }
   $("#check").click(); await sleep(50);
   finishTimedStep("sop"); await sleep(50);
-  next(); await sleep(50);   // > glitch report
+  next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
   $("#skipAcc").click(); await sleep(50);
   finishTimedStep("glitchReport"); await sleep(50);
   log("gift window open, timer " + ($("#tmr") ? $("#tmr").textContent : "?"));
@@ -118,7 +123,7 @@ async function fullSevenLevelGame() {
   const hudAttrs = $$("#hud .attr .top span:first-child").map(el => el.textContent.trim());
   check("HUD lists attributes in standard order", JSON.stringify(hudAttrs) === JSON.stringify(ATTR_ORDER), hudAttrs.join(", "));
   let anyOkFlag = !noOkFlags();
-  next(); await sleep(30); // -> Level 1 Briefing
+  next(); ready(); await sleep(30); // -> Level 1 Briefing (ready check)
 
   const seenBriefings = [];
   let level1HintsOk = false;
@@ -174,7 +179,7 @@ async function fullSevenLevelGame() {
       check("Level 3 Briefing host script is hidden from non-host players and shows exact approved line to host", briefHostOk && hostRehiddenAtBrief);
     }
 
-    next(); await sleep(30); // -> Open Floor (1-6) or Graduation (7)
+    next(); ready(); await sleep(30); // -> Open Floor (1-6) or Graduation (7) (ready check)
 
     if (lv === 3) {
       const expUser = "The doors closed with one of us still outside. They don't wait for stragglers. Neither does the client.";
@@ -636,7 +641,7 @@ async function fullSevenLevelGame() {
     }
 
     check("Level " + lv + " (" + kind + ") trial completes and enables All-hands", !$("#navNext").disabled);
-    next(); await sleep(30); // -> Glitch Report
+    next(); ready(); await sleep(30); // -> Glitch Report (ready check)
     if (lv === 2) {
       const reportText = ($(".report") || {}).textContent || "";
       check("Level 2 All-Hands shows no Level 1 anomaly lines", $$(".report .clue").length === 0 && !/spelled wrong|badge flickered|SOP/i.test(reportText));
@@ -687,7 +692,9 @@ async function fullSevenLevelGame() {
       check("Idle player shows Idle (not Active) on Sprint 1 Complete screen", idleText.includes("Idle") && !/\bActive\b/.test(idleText));
       w.eval("ME.idle = false; render();");
       if (!noOkFlags()) anyOkFlag = true;
-      $("#nextLevel").click(); await sleep(30); // -> Level 3 Briefing
+      $("#nextLevel").click();
+      check("Start Level 3 button opens Ready Check popup", !!$("#readyPop") && !$("#readyPop").hidden && /Waiting for players: 15\/16/.test($("#readyCt").textContent));
+      ready(); await sleep(30); // -> Level 3 Briefing (ready check)
       check("Start Level 3 button moves into Level 3 Briefing", w.eval('G.level === 3 && G.step === "briefing" && S.step === 5'));
     } else if (lv === 3) {
       const p3 = w.eval('({ teams: G.teams.map(t => t.name), myTeam: MYTEAM.name, wins: MYTEAM.trialWins, trialResults: G.teamTrialResults(MYTEAM), standings: G.teamStandings().map(s => ({ name: s.team.name, wins: s.wins })), hearts: ME.hearts.count, glitches: ME.glitches, status: ME.boardStatus(), attrs: ["focus","collab","initiative","grit","composure"].map(k => ME.attrs[k]), total: ME.total() })');
@@ -732,11 +739,11 @@ async function fullSevenLevelGame() {
       check("Idle player shows Idle (not Active) on Presentation Day Complete screen", idleText.includes("Idle") && !/\bActive\b/.test(idleText));
       w.eval("ME.idle = false; render();");
       if (!noOkFlags()) anyOkFlag = true;
-      w.eval("startNextLevel()"); await sleep(30); // -> Level 4 Briefing
+      $("#nextLevel").click(); ready(); await sleep(30); // -> Level 4 Briefing (ready check)
     } else {
       if (!noOkFlags()) anyOkFlag = true;
       check("Level " + lv + " unlocks Level " + (lv + 1), new RegExp("Start Level " + (lv + 1)).test($("#navNext").textContent) && !$("#navNext").disabled);
-      next(); await sleep(30); // -> Level lv+1 Briefing
+      next(); ready(); await sleep(30); // -> Level lv+1 Briefing (ready check)
     }
   }
   if (!noOkFlags()) anyOkFlag = true;
@@ -763,8 +770,8 @@ async function walk(k, until) {   // hold a key until the condition holds, or th
   key("keyup", k); await sleep(40);
 }
 async function breakoutLabel() {
-  next(); await sleep(50);   // > briefing
-  next(); await sleep(100);  // > open floor (map)
+  next(); ready(); await sleep(50);   // > briefing (ready check)
+  next(); ready(); await sleep(100);  // > open floor (map, ready check)
   /* Stop random ghost hops so a ghost near the Breakout Room table cannot flip USE from "Sabotage" to "Listen". */
   w.eval("W.ghostT = Infinity; W.near = -1; W.ghostPos.forEach(p => { p.on = false; p.x = -9999; p.y = -9999; });");
   await walk("s");                       // down to the elevator wall
@@ -2617,7 +2624,7 @@ async function mirrorStep6dCases() {
             !/bot/i.test(trialEndText);
 
           // Complete Level 3 Glitch Report -> Gift Window -> Stats Update -> Intermission
-          goForward(); // -> Glitch Report (step 8)
+          goForward(); document.querySelector("#readyGo").click(); // -> Glitch Report (step 8)
           const skipBtn = document.querySelector("#skipAcc");
           if (skipBtn) skipBtn.click();
           if (G.timer && G.timer.name === "glitchReport") {
@@ -3163,7 +3170,7 @@ async function devJumpCases() {
       }
 
       if (lv < 7) {
-        next(); await sleep(15); // -> Open Floor
+        next(); ready(); await sleep(15); // -> Open Floor (ready check)
         const ofStep = w.eval('({ gStep: G.step, sStep: S.step, hasWorld: !!document.querySelector("#world") })');
         finishTimedStep("openFloor"); await sleep(15); // -> Trial
         const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), sub5: G.board().submissions.some(s => s.level === 5) })');
@@ -3189,7 +3196,7 @@ async function devJumpCases() {
           if (!tr.judged || !tr.sub5) { allSevenWorked = false; sevenDetail += " judged6"; }
         }
       } else {
-        next(); await sleep(15); // -> Graduation
+        next(); ready(); await sleep(15); // -> Graduation (ready check)
         const gradOk = w.eval('G.step === "graduation" && S.step === 9 && document.querySelector("#stage").textContent.includes("Final Performance Review")');
         for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(x => !x.disabled); if (!b) break; b.click(); await sleep(2); }
         next(); await sleep(15);
@@ -3211,7 +3218,7 @@ async function devJumpCases() {
     w.eval('window._djG1 = G; window._djMe1 = ME; G.recordAnomaly(ME, "L");');
     sendJump(3); await sleep(15);
     const fwd13 = w.eval('({ sameGame: G === window._djG1, sameMe: ME === window._djMe1, level: G.level, step: G.step, keptClue: G.anomaliesFor(ME).includes("L"), res1: typeof G.teamTrialResults(MYTEAM)[1] === "boolean", res2: typeof G.teamTrialResults(MYTEAM)[2] === "boolean" })');
-    next(); await sleep(15); // Open Floor
+    next(); ready(); await sleep(15); // Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(15); // Mirror Lobby
     // Connect bots + human cleanly into Mirror Showtime via rules clock, then forward-jump to Level 5
     w.eval('(() => { const t0 = G.timer.deadline - 30000; G.tick(t0 + 16000); G.mirrorConnect(ME.id); if (G.timer && G.timer.name === "mirrorReveal") afterClose(G.tick(G.timer.deadline)); else render(); })()');
@@ -3260,7 +3267,7 @@ async function devJumpCases() {
       render();
       return { stateOk };
     })()`);
-    next(); await sleep(15); // Open Floor
+    next(); ready(); await sleep(15); // Open Floor (ready check)
     const afterLoadOf = w.eval('G.step === "openFloor" && G.timer && G.timer.name === "openFloor"');
     finishTimedStep("openFloor"); await sleep(15); // Mirror Lobby
     const afterLoadMir = w.eval('G.step === "trial" && G.mirrorPhase() === "lobby" && !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd")');
@@ -3301,7 +3308,7 @@ async function devJumpCases() {
     check("With DEV_JUMP flag off, Ctrl+Shift+1..7 keys do nothing", offOk);
 
     // 7. Attendance popup swallows Ctrl+Shift+N while open (no sleep before keydown so 1s ATT.tick cannot close it first)
-    next(); await sleep(10); // -> Open Floor (unpaused step)
+    next(); ready(); await sleep(10); // -> Open Floor (unpaused step, ready check)
     w.eval('ATT.show("popup", "<h2>Still there?</h2><p>Test</p>");');
     const attBefore = w.eval('ATT.isOpen()');
     const attKey = sendJump(4);
@@ -3574,7 +3581,7 @@ async function mirrorStep8Cases() {
         !document.querySelector("#navNext").disabled &&
         stageClean();
 
-      goForward(); // -> Glitch Report (step 8)
+      goForward(); document.querySelector("#readyGo").click(); // -> Glitch Report (step 8)
       document.querySelector("#skipAcc").click();
       if (G.timer && G.timer.name === "glitchReport") {
         tNow = G.timer.deadline;
@@ -3746,7 +3753,7 @@ async function mirrorStep8Cases() {
         !document.querySelector("#navNext").disabled &&
         /All-hands/.test(document.querySelector("#navNext").textContent) &&
         stageClean();
-      goForward();
+      goForward(); document.querySelector("#readyGo").click();
       const lobbyFailAdvancesOk = lobbyFailStageOk && G.step === "glitchReport" && S.step === 8;
 
       // 8. Backward and same-level dev jump from mid-Level 3 Dance Showtime cleans up loop and starts fresh Game
@@ -3997,6 +4004,7 @@ async function timerBannerAndSyncCases() {
 
       // Clicking Start Level 1 starts the game clock and enters Briefing (untimed)
       goForward();
+      document.querySelector("#readyGo").click();
       const startLevelStartsClockOk = S.step === 5 && G.level === 1 && G.step === "briefing" &&
         G.running === true &&
         G.timerView() === null &&
@@ -4005,7 +4013,8 @@ async function timerBannerAndSyncCases() {
       let simNow = 20000000;
       G._timer.clock = () => simNow;
 
-      goForward(); // -> Open Floor (90s)
+      goForward();
+      document.querySelector("#readyGo").click(); // -> Open Floor (90s)
       const tvOpen = G.timerView();
       const openFloorBannerOk = S.step === 6 && G.step === "openFloor" &&
         !!tvOpen && tvOpen.name === "openFloor" && tvOpen.secondsLeft === 90 &&
@@ -4022,7 +4031,8 @@ async function timerBannerAndSyncCases() {
       simNow = G.timer.deadline;
       afterClose(G.tick());
       G.activity(ME);
-      goForward(); // -> Glitch Report (30s)
+      goForward();
+      document.querySelector("#readyGo").click(); // -> Glitch Report (30s)
 
       const tvGlitch0 = G.timerView();
       const glitchStartBannerOk = S.step === 8 && G.step === "glitchReport" &&
@@ -4560,8 +4570,8 @@ async function step5CleanupCases() {
   const gameSrc = fs.readFileSync(path.join(repo, "game.js"), "utf8");
   const noDirectBotAnswer = !/\bBots\.answer\b/.test(gameSrc);
   const closeTimerLines = gameSrc.split(/\r?\n/).filter(l => /\bcloseTimer\b/.test(l));
-  const onlyStartLevelClosesTimer = closeTimerLines.length === 1 && /function startLevel/.test(closeTimerLines[0]);
-  check("game.js has no EP.Bots.answer call and calls closeTimer only in startLevel()", noDirectBotAnswer && onlyStartLevelClosesTimer);
+  const noCloseTimerInGame = closeTimerLines.length === 0;
+  check("game.js has no EP.Bots.answer or closeTimer calls", noDirectBotAnswer && noCloseTimerInGame);
 
   const res = w.eval(`(() => {
     try {
@@ -4588,6 +4598,7 @@ async function step5CleanupCases() {
 
       // Start Level 1 (starts game clock) -> Briefing (step 5)
       goForward();
+      document.querySelector("#readyGo").click();
       let simNow = 60000000;
       G._timer.clock = () => simNow;
       G.activity(ME);
@@ -4603,7 +4614,8 @@ async function step5CleanupCases() {
       const back5Ok = checkBackBlocked(5);
 
       // 2. Open Floor (timed 90s): Back off, Forward disabled and does not close step until timer runs out
-      goForward(); // -> Open Floor (step 6)
+      goForward();
+      document.querySelector("#readyGo").click(); // -> Open Floor (step 6)
       const back6Ok = checkBackBlocked(6);
       const ofWaitBtn = document.querySelector("#navNext");
       const ofClicksBlocked = G.step === "openFloor" && ofWaitBtn.disabled && !fwd().ok;
@@ -4634,7 +4646,8 @@ async function step5CleanupCases() {
       const sopClosedOnTimer = G.didRun("runTrial");
 
       // Advance untimed trial result -> Glitch Report (timed 30s)
-      goForward(); // -> step 8
+      goForward();
+      document.querySelector("#readyGo").click(); // -> step 8
       const back8Ok = checkBackBlocked(8);
 
       // 4. Glitch Report: Skip saves choice + shows waiting state without closing timer
@@ -4687,10 +4700,12 @@ async function step5CleanupCases() {
       devJump(1);
       G._timer.clock = () => simNow;
       G.activity(ME);
-      goForward(); // -> openFloor
+      goForward();
+      document.querySelector("#readyGo").click(); // -> openFloor
       simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // -> trial
       simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close sop
-      goForward(); // -> glitchReport
+      goForward();
+      document.querySelector("#readyGo").click(); // -> glitchReport
       G.activity(ME);
       render();
       const mateOpt = document.querySelector("#accSel option[value]:not([value=''])") || [...document.querySelectorAll("#accSel option")].find(o => o.textContent && !o.textContent.includes("Choose"));
@@ -4704,7 +4719,8 @@ async function step5CleanupCases() {
       devJump(7);
       G._timer.clock = () => simNow;
       G.activity(ME);
-      goForward(); // -> graduation
+      goForward();
+      document.querySelector("#readyGo").click(); // -> graduation
       G.activity(ME);
       const backGradOk = checkBackBlocked(9);
       for (let i = 0; i < 20; i++) {
@@ -4985,11 +5001,13 @@ async function step8PlayerReadsCases() {
       devJump(1);
       G._timer.clock = () => simNow;
       G.activity(ME);
-      goForward(); // -> openFloor
+      goForward();
+      document.querySelector("#readyGo").click(); // -> openFloor
       simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // -> sop
       simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close sop (timed out)
       const sopTimedOutSummary = G.roundSummary(ME).sopTimedOut === true;
-      goForward(); // -> glitchReport (pays trial costs)
+      goForward();
+      document.querySelector("#readyGo").click(); // -> glitchReport (pays trial costs)
       G.activity(ME);
       const paymentPreReload = G.roundSummary(ME).trialPayment;
       const mateTarget = MYTEAM.mates(ME)[0];
@@ -5144,8 +5162,8 @@ async function step9AnomaliesCases() {
     const hud1 = hudAnomText();
 
     // Advance to Level 1 Open Floor and check in at Reception twice -> WATCHER ("id") added once only
-    next(); await sleep(10); // -> Briefing
-    next(); await sleep(10); // -> Open Floor
+    next(); ready(); await sleep(10); // -> Briefing (ready check)
+    next(); ready(); await sleep(10); // -> Open Floor (ready check)
     w.eval('S.wroom = "reception"; doUse(); doUse();'); await sleep(10);
     const afterReceptionTwice = w.eval('({ list: G.anomaliesFor(ME), hudCount: anomaliesFound() })');
     const hud2 = hudAnomText();
@@ -5160,7 +5178,7 @@ async function step9AnomaliesCases() {
     finishTimedStep("sop"); await sleep(20);
     const afterSop = w.eval('({ list: G.anomaliesFor(ME), hudCount: anomaliesFound() })');
     const hud3 = hudAnomText();
-    next(); await sleep(20); // -> Glitch Report
+    next(); ready(); await sleep(20); // -> Glitch Report (ready check)
     const foundTags = $$(".report .clue .tag.s").map(el => el.textContent.trim());
     const hud3Report = hudAnomText();
 
@@ -5211,7 +5229,7 @@ async function step10RuleChecksCases() {
   try {
     // 1. Level 1 SOP: Submit disabled on empty board, Game.submitSop rejects [], closeSop scores 0 with endlessOut false
     w.eval('devJump(1);'); await sleep(20);
-    next(); await sleep(10); // -> Open Floor
+    next(); ready(); await sleep(10); // -> Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(20); // -> Level 1 SOP Trial
     const sopEmptyDisabled = !!$("#check") && $("#check").disabled === true;
     const sopRejects = w.eval(`(() => {
@@ -5232,7 +5250,7 @@ async function step10RuleChecksCases() {
 
     // 2. Level 2 Split Brief: #splitLockBtn disabled on empty board, 1 task enables it, Bug 1 3rd note focus fix
     w.eval('devJump(2);'); await sleep(20);
-    next(); await sleep(10); // -> Open Floor
+    next(); ready(); await sleep(10); // -> Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(20); // -> Level 2 Split Brief Trial
     const sbEmptyDisabled = !!$("#splitLockBtn") && $("#splitLockBtn").disabled === true;
     const sbEmptyRejected = w.eval('(() => { const r = G.splitBriefLockIn(ME); return !r.ok && !!r.reason && !G.splitBriefView(ME).locked; })()');
@@ -5258,7 +5276,7 @@ async function step10RuleChecksCases() {
 
     // Fresh Split Brief with 2 tasks already on board -> post 3rd note -> focus moves to #splitBoardHead (not #splitLockBtn)
     w.eval('devJump(2);'); await sleep(20);
-    next(); await sleep(10);
+    next(); ready(); await sleep(10);
     finishTimedStep("openFloor"); await sleep(20);
     $('[data-sb-add="A"]').click(); await sleep(5);
     $('[data-sb-add="B"]').click(); await sleep(5);
@@ -5315,7 +5333,7 @@ async function step11ScoringAndStandingsCases() {
   try {
     // 1. Level 1 SOP result view + Glitch Report & Gift Window stat tie-order hints
     w.eval('devJump(1);'); await sleep(20);
-    next(); await sleep(10); // -> Open Floor
+    next(); ready(); await sleep(10); // -> Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(20); // -> SOP Trial
     w.eval(`(() => {
       const steps = EP.Trial.SopTrial.STEPS;
@@ -5336,7 +5354,7 @@ async function step11ScoringAndStandingsCases() {
     })()`);
     if (cleanTextRe.test(sopCheck.text)) noLeakWordsOk = false;
 
-    next(); await sleep(15); // -> Glitch Report
+    next(); ready(); await sleep(15); // -> Glitch Report (ready check)
     const tieLabel = w.eval('({ inst: G.statTieOrderLabel(), stat: EP.Game.statTieOrderLabel() })');
     const expectedOrder = "Focus, Collaboration, Initiative, Grit, Composure";
     tieLabelOk = tieLabel.inst === expectedOrder && tieLabel.stat === expectedOrder;
@@ -5351,7 +5369,7 @@ async function step11ScoringAndStandingsCases() {
 
     // 2. Level 2 Split Brief result view + Sprint 1 Complete shared places
     w.eval('devJump(2);'); await sleep(20);
-    next(); await sleep(10); // -> Open Floor
+    next(); ready(); await sleep(10); // -> Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(20); // -> Split Brief
     w.eval('G.closeSplitBrief(); render();'); await sleep(15);
     const sbCheck = w.eval('({ sb: G.splitBriefView(ME), text: document.querySelector("#stage").textContent })');
@@ -5389,7 +5407,7 @@ async function step11ScoringAndStandingsCases() {
 
     // 3. Level 3 result view + Presentation Day Complete shared places
     w.eval('devJump(3);'); await sleep(20);
-    next(); await sleep(10); // -> Open Floor
+    next(); ready(); await sleep(10); // -> Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(20); // -> Mirror Lobby
     const l3ResCheck = w.eval(`(() => {
       G.closeMirrorLobby();
@@ -5411,7 +5429,7 @@ async function step11ScoringAndStandingsCases() {
 
     // 4. Level 4 Geek Week pre-run and result view (the trial closes only at the 120 s timer)
     w.eval('devJump(4);'); await sleep(20);
-    next(); await sleep(10); // -> Open Floor
+    next(); ready(); await sleep(10); // -> Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(20); // -> Geek Week trial
     const autoPreText = $("#stage").textContent;
     if (cleanTextRe.test(autoPreText)) noLeakWordsOk = false;
@@ -5481,7 +5499,7 @@ async function step12CleanupCases() {
   let nameStoreOk = false;
   try {
     w.eval('devJump(1);'); await sleep(20);
-    next(); await sleep(15); // Open Floor
+    next(); ready(); await sleep(15); // Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(15); // -> SOP Trial
     const sopCheck = w.eval(`(() => {
       const r0 = G.rng.getState();
@@ -5526,6 +5544,50 @@ async function step12CleanupCases() {
   check("Step 12: game.js has no Math.random in SOP pile code and G.sopOrder() is deterministic with 0 Rng draws", noSopRandom && sopDeterminismOk);
   check("Step 12: localStorage appears only in protoNameStore (with prototype-only comment) and preserves display name", lsOnlyInProto && nameStoreOk);
   check("Step 12: dev jump to Level 2 works via Bots.devBuild and dead ghostHop interval is removed from world-map.js", noTypicalSpendInGame && devJump2Ok && noGhostHop, JSON.stringify({ noTypicalSpendInGame, devJump2Ok, noGhostHop }));
+}
+
+/* Ready Check port: #runAuto check, Level 7 Briefing -> Graduation check, and devJump/endSession popup cleanup. */
+async function readyCheckCases() {
+  let res = null;
+  try {
+    // 1. AutoTrial (#runAuto) opens trialRun check, then All-hands opens trialPay check
+    w.eval('devJump(2);'); await sleep(20);
+    next(); ready(); await sleep(15); // -> Open Floor
+    finishTimedStep("openFloor"); await sleep(15); // -> Trial
+    w.eval('G.setTrialForTest(new EP.Trial.AutoTrial(G.rng)); render();'); await sleep(15);
+    $("#runAuto").click(); await sleep(15);
+    const autoOpenOk = !!$("#readyPop") && !$("#readyPop").hidden && /15\/16/.test($("#readyCt").textContent);
+    ready(); await sleep(15);
+    const autoDoneOk = w.eval('G.didRun("runTrial")') && $("#readyPop").hidden && !$("#navNext").disabled;
+    next(); await sleep(15);
+    const payOpenOk = !!$("#readyPop") && !$("#readyPop").hidden && /15\/16/.test($("#readyCt").textContent);
+    ready(); await sleep(15);
+    const payDoneOk = w.eval('G.step === "glitchReport" && S.step === 8') && $("#readyPop").hidden;
+
+    // 2. Level 7 Briefing Ready Check navigates to Graduation (S.step === 9)
+    w.eval('devJump(7);'); await sleep(20);
+    next(); await sleep(15);
+    const lv7OpenOk = !!$("#readyPop") && !$("#readyPop").hidden;
+    ready(); await sleep(15);
+    const lv7GradOk = w.eval('G.step === "graduation" && S.step === 9') && $("#readyPop").hidden;
+
+    // 3. devJump() and endSession() clear readyFor and hide #readyPop
+    w.eval('devJump(1);'); await sleep(20);
+    next(); await sleep(15);
+    const beforeJumpOpen = !$("#readyPop").hidden && w.eval('readyFor === "briefing"');
+    w.eval('devJump(2);'); await sleep(20);
+    const afterJumpClean = $("#readyPop").hidden && w.eval('readyFor === null');
+    next(); await sleep(15);
+    const beforeEndOpen = !$("#readyPop").hidden && w.eval('readyFor === "briefing"');
+    w.eval('endSession();'); await sleep(15);
+    const afterEndClean = $("#readyPop").hidden && w.eval('readyFor === null');
+
+    res = { autoOpenOk, autoDoneOk, payOpenOk, payDoneOk, lv7OpenOk, lv7GradOk, beforeJumpOpen, afterJumpClean, beforeEndOpen, afterEndClean };
+  } finally {
+    w.eval('elevTimers.forEach(clearTimeout); elevTimers = []; endSession(); S = fresh(); render();');
+  }
+  check("Ready Check: #runAuto and All-hands gate AutoTrial via Ready Check", !!res && res.autoOpenOk && res.autoDoneOk && res.payOpenOk && res.payDoneOk, JSON.stringify(res));
+  check("Ready Check: Level 7 Briefing Ready Check advances to Graduation and devJump/endSession clear popup", !!res && res.lv7OpenOk && res.lv7GradOk && res.beforeJumpOpen && res.afterJumpClean && res.beforeEndOpen && res.afterEndClean, JSON.stringify(res));
 }
 
 w.addEventListener("load", async () => {
@@ -5595,6 +5657,8 @@ w.addEventListener("load", async () => {
     await step11ScoringAndStandingsCases();
     log("run 25: Step 12 SOP pile order, protoNameStore, Bots.devBuild, and ghostHop cleanup");
     await step12CleanupCases();
+    log("run 26: Ready Check popup, #runAuto, Level 7 Graduation, and popup cleanup");
+    await readyCheckCases();
   } catch (e) { errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

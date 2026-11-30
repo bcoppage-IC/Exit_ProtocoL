@@ -512,13 +512,13 @@ console.log("-- 7. Idle human on auto-pilot (pre-lobby, mid-lobby, Attendance mi
   // Create a fresh game where human is idle BEFORE MirrorTrial starts
   const TPre = { now: 10000 };
   const teamsPre = makeMirrorTeams({ humanTeams: 1, totalTeams: 2, teamSize: 4, humansPerMixed: 1 });
-  teamsPre[0].members[0].idle = true;
   const gPre = new Game({ teams: teamsPre, rng: Rng.seeded(702), clock: () => TPre.now, hooks: Bots.hooks });
   gPre.start();
   gPre.startNextRound();
   gPre.advance();
   const trPre = new MirrorTrial(gPre.rng);
   gPre.setTrialForTest(trPre);
+  teamsPre[0].members[0].idle = true;
   gPre.advance();
   const preIdleExcluded = !trPre.lobbyPlayerState(teamsPre[0].members[0].id);
   for (let s = 1; s <= 60 && !gPre.didRun("runTrial"); s++) {
