@@ -4953,6 +4953,7 @@ async function level5BlindBuildCases() {
   const res = $("#stage").innerHTML;
   check("Blind Build result shows a rounded score, the ranking, and the design next to the team page",
     /Team (WIN|LOSS)\. Score \d+ of 100/.test(res) && /Client's design/.test(res) && /Your team's page/.test(res) && $$("#stage .bb-resultpages .bb-page").length === 2);
+  check("Blind Build trial result does not show the standings tie line", !res.includes("Tied teams share a place."));
   check("Level 5 trial cost is Composure 4", w.eval('R().attr === "composure" && R().cost === 4'));
 }
 
@@ -5522,6 +5523,7 @@ async function step11ScoringAndStandingsCases() {
     finishTimedStep("geekWeek"); await sleep(15);
     const autoRes = w.eval('({ tv: G.trialResultView(MYTEAM), text: document.querySelector("#stage").textContent })');
     if (cleanTextRe.test(autoRes.text)) noLeakWordsOk = false;
+    check("Geek Week trial result does not show the standings tie line", !autoRes.text.includes("Tied teams share a place."));
     sopAndAutoOk = sopCheck.ok && !!autoRes.tv && autoRes.tv.done &&
       autoRes.text.includes("Score " + autoRes.tv.shownScore + " of " + autoRes.tv.maxScore);
 

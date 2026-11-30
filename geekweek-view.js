@@ -25,7 +25,7 @@
       const won = view.teamWon;
       const myScore = mine ? mine.shownScore : view.teamScore;
       const hint = opts.costHint ? `<span class="hint">${opts.costHint()}</span>` : "";
-      const html = `${hdr}<div class="result"><b style="color:${won ? "var(--ok)" : "var(--bad)"}">Team ${won ? "WIN" : "LOSS"}. Score ${myScore} of ${view.maxScore}.</b><span class="hint">Your puzzles: ${view.solved} solved, ${view.mistakes} mistake${view.mistakes === 1 ? "" : "s"}. Top ${view.winnersCount} of ${rank.length} teams win. Tied teams share a place.</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Score</th><th>Result</th></tr></thead><tbody>${rank.map(r => `<tr><td class="n">${r.place}</td><td>${esc(r.teamName)}${r.isMine ? " (you)" : ""}</td><td class="n">${r.shownScore} / ${view.maxScore}</td><td>${r.won ? "Win" : "Loss"}</td></tr>`).join("")}</tbody></table>${hint}</div>`;
+      const html = `${hdr}<div class="result"><b style="color:${won ? "var(--ok)" : "var(--bad)"}">Team ${won ? "WIN" : "LOSS"}. Score ${myScore} of ${view.maxScore}.</b><span class="hint">Your puzzles: ${view.solved} solved, ${view.mistakes} mistake${view.mistakes === 1 ? "" : "s"}. Top ${view.winnersCount} of ${rank.length} teams win.</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Score</th><th>Result</th></tr></thead><tbody>${rank.map(r => `<tr><td class="n">${r.place}</td><td>${esc(r.teamName)}${r.isMine ? " (you)" : ""}</td><td class="n">${r.shownScore} / ${view.maxScore}</td><td>${r.won ? "Win" : "Loss"}</td></tr>`).join("")}</tbody></table>${hint}</div>`;
       return { html, bind: null, tick: null, waitHint: "Wait for the Geek Week trial to finish" };
     }
 
