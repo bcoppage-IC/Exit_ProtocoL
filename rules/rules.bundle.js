@@ -6016,8 +6016,8 @@ const BLIND_BUILD = {
   MIN_TARGET_GAP: 35,          // every target starts at least this far from the start value
   HINT_WORDS: [[3, "correct"], [50, "very close"], [81, "close"], [119, "off"], [169, "far"], [Infinity, "way off"]],   // distance limit -> word
   COOLDOWN_SECONDS: 2,         // the client sends at most one hint per this many seconds
-  SCORE_FULL_WITHIN: 25,       // distance up to this scores 100
-  SCORE_ZERO_AT: 150,          // distance from here up scores 0 (even drop between)
+  SCORE_FULL_WITHIN: 3,        // distance up to this (the "correct" hint band) scores 100
+  SCORE_ZERO_AT: 50,           // distance from here up scores 0 (even drop between)
   SECTIONS: ["header", "hero", "form", "footer"],
   SETTINGS: ["color", "align", "size"],   // "align" was "font" before; old saves are mapped on load
   BOT_DELAY_MIN_MS: 2000,      // a bot builder answers a hint after a seeded 2 to 5 s
@@ -6039,7 +6039,7 @@ const BlindBuildTrial = (() => {
    The client may also ask for a trend on a hinted slider ("closer", "further", "steady"), which
    the trial computes against that slider's distance at its last hint; it still never says which
    way to move. At 90 s the client changes their mind: one target jumps at least 60, once per team.
-   Team score = average slider score (full within 25, zero at 150, even drop between) across the
+   Team score = average slider score (full within 3, zero at 50, even drop between) across the
    team's sections and settings, plus light influence; ties break random. The trial runs the full
    150 s and never closes early. Bots act through Bots.hooks only; bot pacing and mistakes come
    from a pure hash of the saved seed, so they cost zero Rng draws (the twist draw excepted).

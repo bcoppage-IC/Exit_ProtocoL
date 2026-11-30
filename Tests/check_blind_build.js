@@ -368,11 +368,12 @@ console.log("-- 4b. The tick time drives the clock; nothing happens after the de
 console.log("-- 5. Scoring curve and live team score");
 {
   const s = BlindBuildTrial.scoreSlider;
+  expect("Scoring constants are 3 and 50", BLIND_BUILD.SCORE_FULL_WITHIN === 3 && BLIND_BUILD.SCORE_ZERO_AT === 50);
   expect("Distance 0 scores 100", s(50, 50) === 100);
-  expect("Distance 25 scores 100", s(25, 50) === 100);
-  expect("Distance 26 scores 99", s(24, 50) === 99, s(24, 50));
-  expect("Distance 87 scores 50", s(137, 50) === 50, s(137, 50));
-  expect("Distance 150 scores 0", s(200, 50) === 0);
+  expect("Distance 3 scores 100", s(47, 50) === 100);
+  expect("Distance 4 scores 98", s(46, 50) === 98, s(46, 50));
+  expect("Distance 25 scores 53", s(25, 50) === 53, s(25, 50));
+  expect("Distance 50 scores 0", s(100, 50) === 0);
   expect("Distance 200 scores 0", s(250, 50) === 0);
   expect("wordFor boundaries (3 is correct, 4 is very close)", BlindBuildTrial.wordFor(0) === "correct" && BlindBuildTrial.wordFor(3) === "correct" && BlindBuildTrial.wordFor(4) === "very close" &&
     BlindBuildTrial.wordFor(25) === "very close" && BlindBuildTrial.wordFor(26) === "very close" &&
@@ -387,6 +388,46 @@ console.log("-- 5. Scoring curve and live team score");
   let sum = 0, n = 0;
   for (const sec of Object.keys(targets)) for (const st of Object.keys(targets[sec])) { sum += s(BLIND_BUILD.SLIDER_START, targets[sec][st]); n += 1; }
   expect("Team score is the average slider score as a percent", Math.abs(t.teamScore(teams[0]) - sum / n) < 1e-9, t.teamScore(teams[0]).toFixed(2));
+
+  /* Page-level checks with symmetric teams (zero Composure influence difference):
+     all settings within 3 scores 100; one setting 25 units off scores below 100. */
+  const mkSymPage = seed => {
+    const types = ["coop", "indep", "contra", "coop"];
+    const ps = Array.from({ length: 16 }, (_, i) => Bots.makePlayer(600 + i, "SP" + i, types[i % 4]));
+    for (let i = 0; i < 4; i++) ps[i].isBot = false;
+    const tms = Array.from({ length: 4 }, (_, i) => new Team({ id: "spT" + i, name: "SP Team " + i, members: ps.slice(i * 4, (i + 1) * 4) }));
+    const clk = { now: 1000000 };
+    const gm = new Game({ teams: tms, rng: Rng.seeded(seed), clock: () => clk.now, hooks: Bots.hooks });
+    const tr = openTrial(gm);
+    return { gm, tms, tr };
+  };
+  const shiftFrom = (tv, d) => (tv - d >= BLIND_BUILD.SLIDER_MIN ? tv - d : tv + d);
+
+  const p100 = mkSymPage(64);
+  const tg100 = p100.tr.targetsFor(p100.tms[0]);
+  for (const b of buildersOn(p100.tr, p100.tms[0])) {
+    const sec = p100.tr.sectionOf(b).id;
+    for (const st of BLIND_BUILD.SETTINGS) p100.gm.blindBuildSetSlider(b, st, shiftFrom(tg100[sec][st], 3));
+  }
+  const raw100 = p100.tr.teamScore(p100.tms[0]);
+  p100.gm.closeBlindBuild();
+  const shown100 = p100.gm.blindBuildView(clientOn(p100.tr, p100.tms[0])).mine.shownScore;
+  expect("Page with all settings within 3 scores 100", raw100 === 100 && shown100 === 100, "teamScore=" + raw100 + " shown=" + shown100);
+
+  const p25 = mkSymPage(65);
+  const tg25 = p25.tr.targetsFor(p25.tms[0]);
+  const b25 = buildersOn(p25.tr, p25.tms[0]);
+  b25.forEach((b, idx) => {
+    const sec = p25.tr.sectionOf(b).id;
+    for (const st of BLIND_BUILD.SETTINGS) {
+      const d = idx === 0 && st === "color" ? 25 : 0;
+      p25.gm.blindBuildSetSlider(b, st, shiftFrom(tg25[sec][st], d));
+    }
+  });
+  const raw25 = p25.tr.teamScore(p25.tms[0]);
+  p25.gm.closeBlindBuild();
+  const shown25 = p25.gm.blindBuildView(clientOn(p25.tr, p25.tms[0])).mine.shownScore;
+  expect("Page with one setting 25 units off scores below 100", raw25 < 100 && shown25 < 100, "teamScore=" + raw25.toFixed(2) + " shown=" + shown25);
 }
 
 console.log("-- 6. Idle and Stuck players cannot act");
@@ -629,6 +670,22 @@ console.log("-- 13. Large lobby (8 teams of 3) sleeps through full 160 s without
   expect("8 teams of 3 sleep 160 s through Blind Build without throwing", !threw, threw ? threw.message : "ok");
   expect("Trial closed and ranked all 8 teams", g.didRun("runTrial") && !!t.ranking && t.ranking.length === 8);
   expect("Every team fired the twist and got hints", teams.every(tm => t.twistFlag(tm) && t.feedFor(tm).length > 0));
+}
+
+console.log("-- 14. All-bot 4-team score spread across 20 seeds");
+{
+  let topTies = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const { g, ps, clock } = mkGame(seed, [], 4, 4);
+    openTrial(g);
+    clock.now += 160000;
+    g.tick(clock.now);
+    const scores = g.blindBuildView(ps[0]).ranking.map(r => r.shownScore);
+    const top = Math.max(...scores);
+    if (scores.filter(x => x === top).length >= 2) topTies++;
+  }
+  console.log("Top shown score ties over 20 seeds: " + topTies + " / 20");
+  expect("20 seeds all-bot 4-team: top shown score ties stay low", topTies <= 5, topTies + " / 20 seeds tied on top shown score");
 }
 
 console.log("\n" + pass + " passed, " + fail + " failed");

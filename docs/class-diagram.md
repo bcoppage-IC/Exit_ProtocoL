@@ -359,7 +359,7 @@ classDiagram
     +BLIND_BUILD  all constants: seconds, twist, sliders, hint words,
     cooldown, scoring, sections, settings, bot pacing
     +SETTINGS  color, align, size
-    +HINT_WORDS  correct within 3, scoring still full within 25
+    +HINT_WORDS  correct within 3; scoring full within 3, zero at 50
   }
   class Level4Data {
     <<data, level4Data.js>>

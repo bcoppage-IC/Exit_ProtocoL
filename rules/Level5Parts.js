@@ -6,7 +6,7 @@
    The client may also ask for a trend on a hinted slider ("closer", "further", "steady"), which
    the trial computes against that slider's distance at its last hint; it still never says which
    way to move. At 90 s the client changes their mind: one target jumps at least 60, once per team.
-   Team score = average slider score (full within 25, zero at 150, even drop between) across the
+   Team score = average slider score (full within 3, zero at 50, even drop between) across the
    team's sections and settings, plus light influence; ties break random. The trial runs the full
    150 s and never closes early. Bots act through Bots.hooks only; bot pacing and mistakes come
    from a pure hash of the saved seed, so they cost zero Rng draws (the twist draw excepted).

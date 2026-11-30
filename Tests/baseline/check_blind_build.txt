@@ -74,14 +74,17 @@ PASS  Ticked and slept games end with identical values, targets and feed
 PASS  Ticked and slept games end with an identical ranking
 PASS  A late hand close ends the same as the slept game
 -- 5. Scoring curve and live team score
+PASS  Scoring constants are 3 and 50
 PASS  Distance 0 scores 100
-PASS  Distance 25 scores 100
-PASS  Distance 26 scores 99  -> 99
-PASS  Distance 87 scores 50  -> 50
-PASS  Distance 150 scores 0
+PASS  Distance 3 scores 100
+PASS  Distance 4 scores 98  -> 98
+PASS  Distance 25 scores 53  -> 53
+PASS  Distance 50 scores 0
 PASS  Distance 200 scores 0
 PASS  wordFor boundaries (3 is correct, 4 is very close)
-PASS  Team score is the average slider score as a percent  -> 51.56
+PASS  Team score is the average slider score as a percent  -> 2.89
+PASS  Page with all settings within 3 scores 100  -> teamScore=100 shown=100
+PASS  Page with one setting 25 units off scores below 100  -> teamScore=94.78 shown=95
 -- 6. Idle and Stuck players cannot act
 PASS  Idle client cannot hint  -> Idle players cannot act.
 PASS  An idle client posts nothing
@@ -96,7 +99,7 @@ PASS  Bot play costs zero Rng draws
 PASS  Bot builders move after a hint
 PASS  Human client is never auto-played (no hints)
 PASS  The trial closes on the timer with bots playing
-PASS  All-bot teams land above 50  -> 100.0,100.0,100.0
+PASS  All-bot teams land above 50  -> 89.0,80.8,82.3
 PASS  Without hooks: no hints and no moves at 60 s (bots never act)
 PASS  Without hooks: the twist has not fired yet at 60 s
 PASS  Without hooks: the twist fired anyway (rule, not bots)
@@ -120,7 +123,7 @@ PASS  tick() reports the blindBuild close  -> blindBuild
 PASS  Top 2 of 4 teams win
 -- 10. blindBuildView privacy and shape
 PASS  Client view has targets, values, feed, cooldown, meter, twist
-PASS  The meter is rounded to steps of 10  -> 50
+PASS  The meter is rounded to steps of 10  -> 0
 PASS  Client view never exposes bot flags
 PASS  Client view has no hint math (words only in the feed)
 PASS  Builder view has own section and setting ids, values, feed, twist
@@ -147,5 +150,8 @@ PASS  When no active teammate exists, client pick falls back to team.members
 PASS  8 teams of 3 sleep 160 s through Blind Build without throwing  -> ok
 PASS  Trial closed and ranked all 8 teams
 PASS  Every team fired the twist and got hints
+-- 14. All-bot 4-team score spread across 20 seeds
+Top shown score ties over 20 seeds: 0 / 20
+PASS  20 seeds all-bot 4-team: top shown score ties stay low  -> 0 / 20 seeds tied on top shown score
 
-134 passed, 0 failed
+138 passed, 0 failed
