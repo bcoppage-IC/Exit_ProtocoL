@@ -106,7 +106,7 @@
       const pages = `<div class="bb-duo bb-resultpages">` +
         `<div class="bb-pane"><span class="label">Client's design</span><div class="bb-page">${pageHTML(view.targets)}</div></div>` +
         `<div class="bb-pane"><span class="label">Your team's page</span><div class="bb-page">${pageHTML(view.values)}</div></div></div>`;
-      const html = `${hdr}<div class="result"><b style="color:${won ? "var(--ok)" : "var(--bad)"}">Team ${won ? "WIN" : "LOSS"}. Score ${mine ? mine.shownScore : "?"} of ${view.maxScore}.</b><span class="hint">Top ${view.winnersCount} of ${rank.length} teams win. Tied teams share a place.</span>` +
+      const html = `${hdr}<div class="result"><b style="color:${won ? "var(--ok)" : "var(--bad)"}">Team ${won ? "WIN" : "LOSS"}. Score ${mine ? mine.shownScore : "?"} of ${view.maxScore}.</b><span class="hint">Top ${view.winnersCount} of ${rank.length} teams win.</span>` +
         `<table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Score</th><th>Result</th></tr></thead><tbody>${rank.map(r => `<tr><td class="n">${r.place}</td><td>${esc(r.teamName)}${r.isMine ? " (you)" : ""}</td><td class="n">${r.shownScore} / ${view.maxScore}</td><td>${r.won ? "Win" : "Loss"}</td></tr>`).join("")}</tbody></table>` +
         `${pages}${hint}</div>`;
       return { html, bind: null, tick: null, cleanup: null, waitHint: "Wait for the Blind Build trial to finish" };

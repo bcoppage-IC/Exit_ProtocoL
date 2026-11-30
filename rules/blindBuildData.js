@@ -17,8 +17,8 @@ const BLIND_BUILD = {
   MIN_TARGET_GAP: 35,          // every target starts at least this far from the start value
   HINT_WORDS: [[3, "correct"], [50, "very close"], [81, "close"], [119, "off"], [169, "far"], [Infinity, "way off"]],   // distance limit -> word
   COOLDOWN_SECONDS: 2,         // the client sends at most one hint per this many seconds
-  SCORE_FULL_WITHIN: 25,       // distance up to this scores 100
-  SCORE_ZERO_AT: 150,          // distance from here up scores 0 (even drop between)
+  SCORE_FULL_WITHIN: 3,        // distance up to this (the "correct" hint band) scores 100
+  SCORE_ZERO_AT: 50,           // distance from here up scores 0 (even drop between)
   SECTIONS: ["header", "hero", "form", "footer"],
   SETTINGS: ["color", "align", "size"],   // "align" was "font" before; old saves are mapped on load
   BOT_DELAY_MIN_MS: 2000,      // a bot builder answers a hint after a seeded 2 to 5 s
