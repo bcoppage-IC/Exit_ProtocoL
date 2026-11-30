@@ -1,0 +1,20 @@
+-- 1. exitOutcome follows the graduation checks
+PASS  total 25, every attribute 2 or more, not Stuck: win  -> 25
+PASS  one attribute below 2 (total still 24): lose  -> total 24
+PASS  total 23 (under 24): lose  -> 23
+PASS  graduating stats but Stuck: lose
+PASS  graduating stats but idle: lose (same as the idle ending rule)
+PASS  a completed second path wins even without graduating stats
+PASS  a player can be given by id
+PASS  an unknown player gives null
+PASS  the answer is always exactly win or lose for every player
+-- 2. exitOutcome only reads the game
+PASS  calling it never changes the saved game or the Rng
+PASS  same player, same answer every time
+-- 3. After results() the locked ending decides
+PASS  after results(), a later stat change does not change the outcome  -> win -> win
+PASS  exitOutcome matches the results() win flag for every player
+-- 4. The Host reference photo is never committed
+PASS  git ignores assets/ref/host-photo.jpg  -> check-ignore exit 0
+
+14 passed, 0 failed
