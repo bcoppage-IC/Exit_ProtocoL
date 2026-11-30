@@ -9843,9 +9843,10 @@ const Bots = {
   bugBash(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
     if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    const maxIter = Math.max(1000, game.players.length * 100);
     let guard = 0;
     for (;;) {
-      if (++guard > 1000) throw new Error("Bug Bash bot loop.");
+      if (++guard > maxIter) throw new Error("Bug Bash bot loop.");
       let best = null, bestAt = Infinity;
       for (const p of game.players) {
         if (!p.isBot || p.isStuck() || p.idle) continue;
