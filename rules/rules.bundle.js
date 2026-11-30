@@ -352,7 +352,7 @@ const BOOST = 2;           // type boost per bonus attribute
 const ABILITY = {
   focus:      { name: "Focus",         per: 0.10, what: "safe accusation" },
   collab:     { name: "Collaboration", per: 0.10, what: "gift costs 1 heart less (min 1)" },
-  initiative: { name: "Initiative",    per: 0,    what: "vote points (applies in Level 6)" },
+  initiative: { name: "Initiative",    per: 0,    what: "" },
   grit:       { name: "Grit",          per: 0.05, what: "extra heart at round end" },
   composure:  { name: "Composure",     per: 0.10, what: "sabotage drains only 1" },
 };
@@ -400,13 +400,14 @@ class Attributes {
     if (typeof rng !== "function") throw new Error("rollAbility needs the game's seeded rng.");
     return rng() < this.abilityChance(k);
   }
-  /* Lines for this player's own screen only. Never show them for other players. */
+  /* Lines for this player's own screen only. Never show them for other players.
+     voteWeight() is kept for retired JudgedTrial tests and is not shown to players. */
   abilityLines(draft = null) {
-    return KEYS.map(k => {
+    return KEYS.filter(k => ABILITY[k].per > 0).map(k => {
       const add = draft && typeof draft === "object" ? (draft[k] || 0) : 0;
       const v = Math.max(0, Math.min(10, this.#attrs[k] + add));
       const a = ABILITY[k];
-      const amount = k === "initiative" ? "x" + (1 + v / 10).toFixed(1) : Math.round(v * a.per * 100) + "%";
+      const amount = Math.round(v * a.per * 100) + "%";
       return { key: k, value: v, text: a.name + " " + v + ": " + amount + " " + a.what };
     });
   }

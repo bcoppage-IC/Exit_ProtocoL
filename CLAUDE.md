@@ -120,7 +120,7 @@ Hannah's file boundaries:
 
 ### Hearts and stat abilities
 - **Hearts:** Start 3, cap 3, +1 refill at end of round. Cover any attribute shortfall below 0 from any cause (trial, sabotage, wrong accusation): 1 heart/pt in a bonus stat, 2 hearts/pt in any other. Do not count toward graduation. Quiet heart buff: at round start, every non-Stuck player on a team with 3 or fewer active players gets +1 heart (capped at 3), hidden on screen, host log only.
-- **Stat abilities:** Formulas live in `rules/Attributes.js` (`ABILITY`, `abilityChance`, `voteWeight`, `abilityLines`), clamped 0 to 10, using seeded `Rng` (applied in `Accusation.js`, `Gift.js`, `Vote.js`, `Game.js`, `Sabotage.js`). Edge rules: Collaboration skips refused gifts, min gift cost 1 heart, overflow refund never exceeds paid; Grit fires after normal round-end refill (capped). Show each ability's chance on the player's own screen only; never show other players' chances.
+- **Stat abilities:** Formulas live in `rules/Attributes.js` (`ABILITY`, `abilityChance`, `abilityLines`), clamped 0 to 10, using seeded `Rng` (applied in `Accusation.js`, `Gift.js`, `Game.js`, `Sabotage.js`). Active stat abilities are Focus, Collaboration, Grit, and Composure; Initiative keeps its Level 4 cost and trial influence, with no active stat ability in normal play (`voteWeight` stays in `Attributes.js` and `Vote.js` for retired `JudgedTrial` tests). Edge rules: Collaboration skips refused gifts, min gift cost 1 heart, overflow refund never exceeds paid; Grit fires after normal round-end refill (capped). Show each ability's chance on the player's own screen only; never show other players' chances.
 
 ### Levels and trials (Package A order)
 | Lv | Name | Trial | Attr | Cost | Scored by |
