@@ -44,7 +44,7 @@ Hannah's file boundaries:
 ## Screen State Rule
 
 - Screens display data and pass player actions to `Game`. Screens never change game state. Screens call rules through `Game`, never the reverse.
-- Screen files: `game.js`, `world-map.js`, `pixel-art.js`, all view files (`board.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `judged-view.js`), `pages/vote-test.js`.
+- Screen files: `game.js`, `world-map.js`, `pixel-art.js`, `sound.js` (audio playback only, no game state), all view files (`board.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `judged-view.js`), `pages/vote-test.js`.
 - Game state: anything that affects the outcome or must match for every player (scores, hearts, attributes, points, glitches, anomalies, attendance, timers and deadlines, step changes, trial boards, notes, Lock In, votes, gifts, accusations, rankings, tie-breaks, clues found, random results, save data).
 - Rules own every deadline that changes game state, in every level, including Level 3 Q&A timeouts, deck reshuffles, mic flash hide, sound hold, and missed dance notes.
 - All rule math lives in `rules/`. Screen files only draw screens and call `Game`, with no screen variables duplicating `Game` state.
