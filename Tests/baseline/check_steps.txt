@@ -143,7 +143,7 @@ PASS  Status Idle  -> Idle
 PASS  Status updates live (At risk back to Active)  -> Active
 PASS  Level 6 submissions appear on the board with name and level  -> 11 entries
 PASS  Team wins update after every trial (2 winners each level)
-PASS  Team wins add up to 12 after 6 levels  -> Team B0:3 Team B1:6 Team B2:3
+PASS  Team wins add up to 12 after 6 levels  -> Team B0:4 Team B1:5 Team B2:3
 PASS  Only Level 6 leaves submissions on the board (Level 5 is Blind Build)  -> 11 entries
 PASS  No submissions on the board at the start
 PASS  Default settings: 60 s idle, 15 s popup, 1 per round  -> {"idleMs":60000,"popupMs":15000,"maxPerRound":1}
@@ -225,7 +225,7 @@ PASS  New game starts in intermission (covers the intro), paused
 PASS  Gift during the briefing is refused  -> Not allowed now. Gifts happen in Open Floor or the Gift window; the game is in Briefing.
 PASS  Check during the briefing: nothing, however long
 PASS  Leaving the briefing starts a fresh clock (resume time = Game's clock)  -> 2000 vs 2000
-PASS  Graduation: running for players with points to place, paused for players with 0  -> 3R 3R 3R 3R 3R 3R 3R 3R 3R 3R 3R 3R
+PASS  Graduation: running for players with points to place, paused for players with 0  -> 3R 3R 3R 3R 3R 3R 3R 3R 3R 3R 0P 3R
 PASS  Graduation: everyone paused once all points are placed
 PASS  Every step was visited, Levels 1 to 7  -> briefing,openFloor,trial,glitchReport,giftWindow,lockIn,statsUpdate,intermission,graduation
 PASS  Paused in every briefing, intermission, Glitch Report and Stats Update; running in every other step
@@ -301,6 +301,15 @@ PASS  Spend more than you have is refused  -> 3
 PASS  Refill and refund stop at the cap of 3  -> 3
 PASS  Lose never goes below 0
 PASS  Empty sets hearts to 0
+PASS  Bots.hooks.onGift answers human-to-bot gift at once  -> accepted
+PASS  Without onGift hook, human-to-bot gift stays pending  -> pending
+PASS  onGift uses g.rng in the same order as Bots.answer  -> accepted vs accepted
+PASS  Bots.hooks.onGift leaves a gift to a human pending  -> pending
+PASS  Human can answer the pending gift later  -> accepted
+PASS  submitSop saves board without closing SOP timer
+PASS  skipAccusation validates without closing Glitch Report timer
+PASS  lockPoints saves player picks without closing Stats Update timer
+PASS  lockPoints on Graduation saves final picks without closing Graduation timer
 PASS  Ready: a check opens at the first intermission  -> {"step":"intermission","readyCount":0,"total":16,"iAmReady":false}
 PASS  Ready: view is only step, counts and iAmReady
 PASS  Ready: view leaks no names, ids or bot flags
@@ -309,7 +318,7 @@ PASS  Ready: the step waits at 1/16
 PASS  Ready: count 1 of 16, iAmReady set  -> {"step":"intermission","readyCount":1,"total":16,"iAmReady":true}
 PASS  Ready: already ready  -> Already ready.
 PASS  Ready: the step waits at 15/16
-PASS  Ready: the last Ready starts Level 1
+PASS  Ready: the last Ready starts Level 1 and starts the game clock
 PASS  Ready: the briefing check opens next  -> {"step":"briefing","readyCount":0,"total":16,"iAmReady":false}
 PASS  Ready: idle player  -> Idle players cannot ready up.
 PASS  Ready: Stuck player  -> Stuck players cannot ready up.
@@ -321,11 +330,15 @@ PASS  Ready: the last waiting player goes idle, the step advances  -> briefing
 PASS  Ready: bots ready as soon as the check opens  -> {"step":"intermission","readyCount":14,"total":16,"iAmReady":false}
 PASS  Ready: the bot hook draws no random numbers
 PASS  Ready: SOP trials have no check
-PASS  Ready: Level 2 is a Run Trial level
-PASS  Ready: the Run Trial check opens before the run  -> {"step":"trialRun","readyCount":0,"total":16,"iAmReady":false}
+PASS  Ready: Split Brief has no trialRun check
+PASS  Ready: setTrialForTest(AutoTrial) opens trialRun check
 PASS  Ready: runTrial direct call still works
 PASS  Ready: the All-hands check opens after the run  -> {"step":"trialPay","readyCount":0,"total":16,"iAmReady":false}
 PASS  Ready: All-hands waits at 15/16
 PASS  Ready: the last Ready pays and moves to the Glitch Report  -> glitchReport
+PASS  Ready: jumpToLevel lands on briefing with bots ready and humans waiting  -> {"step":"briefing","readyCount":14,"total":16,"iAmReady":false}
+PASS  Ready: closeSplitBrief opens trialPay
+PASS  Ready: closeMirror opens trialPay
+PASS  Ready: closeGeekWeek opens trialPay
 
-329 passed, 0 failed
+342 passed, 0 failed

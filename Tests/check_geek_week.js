@@ -43,8 +43,8 @@ function mkGame(seed, humanIdx = [0], teamCount = 4) {
 /* Jump to Level 4 and open the trial step. */
 function openTrial(g) {
   g.jumpToLevel(4);
-  if (g.step === "briefing") g.advance(); // briefing -> openFloor
-  if (g.step === "openFloor") g.advance(); // openFloor -> trial (starts the puzzles and the 120 s timer)
+  g.advance(); // briefing -> openFloor
+  g.advance(); // openFloor -> trial (starts the puzzles and the 120 s timer)
   return g.round.trial;
 }
 
@@ -289,7 +289,7 @@ console.log("-- 7. Bots play on a seeded pace through hooks only");
   const teams2 = [0, 1, 2, 3].map(i => new Team({ id: "nhT" + i, name: "NH " + i, members: ps2.slice(i * 4, i * 4 + 4) }));
   const clock2 = { now: 0 };
   const g2 = new Game({ teams: teams2, rng: Rng.seeded(16), clock: () => clock2.now });
-  g2.jumpToLevel(4); if (g2.step === "briefing") g2.advance(); if (g2.step === "openFloor") g2.advance();
+  g2.jumpToLevel(4); g2.advance(); g2.advance();
   const t2 = g2.round.trial;
   g2.tick(60000);
   expect("Without hooks, bots stay at 0 solved", ps2.every(p => t2.stateFor(p).solved === 0));

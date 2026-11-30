@@ -68,12 +68,89 @@ function act(g, T, d) {
     if (t instanceof Trial.SopTrial && !g.didRun("runTrial")) {
       if (r < 0.5) {
         const all = [...Trial.SopTrial.STEPS, Trial.SopTrial.ENDLESS];
-        const board = all.filter(() => d() < 0.6);
-        // Fisher-Yates: a fixed number of draws on every Node version (a random sort comparator is not).
-        for (let k = board.length - 1; k > 0; k--) { const j = Math.floor(d() * (k + 1)); [board[k], board[j]] = [board[j], board[k]]; }
+        const board = all.filter(() => d() < 0.6).sort(() => d() - 0.5);
         return "board " + g.setSopBoard(h, board).ok;
       }
       if (r < 0.6) return "submit " + g.closeTimer(T.now);
+      return "wait";
+    }
+    if (t instanceof Trial.SplitBriefTrial && !g.didRun("runTrial")) {
+      if (r < 0.25) {
+        const ids = t.scenario.tasks.map(x => x.id);
+        const n = Math.floor(d() * 3);
+        const pool = ids.slice();
+        const board = [];
+        while (board.length < n && pool.length) board.push(pool.splice(Math.floor(d() * pool.length), 1)[0]);
+        return "splitBoard " + t.setBoard(h, board).ok;
+      }
+      if (r < 0.4) return "splitNote " + t.postNote(h, "Note " + Math.floor(d() * 100)).ok;
+      if (r < 0.48) {
+        if (!t.boardFor(team).length) {
+          const wrongTask = t.tasks.find(x => !t.postTwistAnswer.includes(x.id)).id;
+          t.setBoard(h, [wrongTask]); // Step 10: lockIn now needs at least 1 task; wrong task keeps score 0
+        }
+        return "splitLock " + t.lockIn(h).ok;
+      }
+      if (r < 0.52) return "close " + g.closeTimer(T.now);
+      return "wait";
+    }
+    if (t instanceof Trial.MirrorTrial && !g.didRun("runTrial")) {
+      if (t.phase === "lobby") {
+        if (r < 0.2) return "mirrorMiss " + g.mirrorMiss(h.id).ok;
+        if (r < 0.55) return "mirrorConnect " + g.mirrorConnect(h.id).ok;
+        if (r < 0.62) return "close " + g.closeTimer(T.now);
+        return "wait";
+      }
+      if (t.phase === "reveal") return "wait";
+      if (t.phase === "showtime") {
+        const role = t.roleOf(h.id);
+        if (role === "setup") {
+          if (t.isSetupTurn(h.id)) {
+            const st = t.setupTeamState(team);
+            const step = t.setupStep(team);
+            if (step === "cables" && st) {
+              const rem = EP.MirrorData.ports.filter(p => !st.cables.connected.includes(p));
+              if (rem.length) {
+                const port = rem[0];
+                const res = r < 0.25 ? g.mirrorCableMiss(h.id, port) : g.mirrorCableHit(h.id, port);
+                return "mirrorCable " + res.ok;
+              }
+            } else if (step === "sound") {
+              const res = r < 0.3 ? g.mirrorSoundFeedback(h.id) : g.mirrorSoundHeld(h.id);
+              return "mirrorSound " + res.ok;
+            } else if (step === "mic" && st && st.mic.sequence && st.mic.index < st.mic.sequence.length) {
+              const want = st.mic.sequence[st.mic.index];
+              const tap = r < 0.25 ? ((want % EP.MirrorData.mic.count) + 1) : want;
+              return "mirrorMic " + g.mirrorMicTap(h.id, tap).ok;
+            } else if (step === "deck") {
+              const wrongFiles = EP.MirrorData.files.map((f, i) => ({ f, i })).filter(x => !x.f.correct && !(st && st.deck.filesTried.includes(x.i)));
+              const res = r < 0.2 ? g.mirrorReshuffleDeck(team)
+                : (r < 0.4 && wrongFiles.length) ? g.mirrorPickFile(h.id, wrongFiles[0].f.name)
+                : g.mirrorPickFile(h.id, EP.MirrorData.files.find(f => f.correct).name);
+              return "mirrorDeck " + res.ok;
+            } else if (step === "qa") {
+              const qa = t.currentQaFor(team);
+              if (qa) {
+                const res = r < 0.2 ? g.mirrorTimeoutQa(h.id)
+                  : r < 0.4 ? g.mirrorAnswerQa(h.id, (qa.correctIndex + 1) % qa.options.length)
+                  : g.mirrorAnswerQa(h.id, qa.correctIndex);
+                return "mirrorQa " + res.ok;
+              }
+            } else if (step === "wrapUp") {
+              return "mirrorWrapUp " + g.mirrorWrapUp(h.id).ok;
+            }
+          }
+          return "wait";
+        }
+        if (role === "dance") {
+          if (r < 0.5) return "mirrorDanceHit " + g.mirrorDanceHit(h.id, r < 0.25 ? "perfect" : "good").ok;
+          if (r < 0.65) return "mirrorDanceMiss " + g.mirrorDanceMiss(h.id).ok;
+          if (r < 0.75) return "mirrorDanceStray " + g.mirrorDanceStray(h.id).ok;
+          return "wait";
+        }
+        if (r < 0.08) return "close " + g.closeTimer(T.now);
+        return "wait";
+      }
       return "wait";
     }
     if (t instanceof Trial.JudgedTrial && !g.didRun("runTrial")) {
@@ -83,7 +160,7 @@ function act(g, T, d) {
         return "wait";
       }
       if (!t.vote) { g.startVote(); return "startVote"; }
-      if (r < 0.5) { const c = t.vote.choicesFor(h).slice(); const rank = []; while (rank.length < t.vote.slotsFor(h) && c.length) rank.push(c.splice(Math.floor(d() * c.length), 1)[0]); return "vote " + t.vote.cast(h, rank).ok; }
+      if (r < 0.5) { const c = t.vote.choicesFor(h).slice(); const rank = []; while (rank.length < t.vote.slotsFor(h) && c.length) rank.push(c.splice(Math.floor(d() * c.length), 1)[0]); return "vote " + g.castVote(h, rank).ok; }
       Bots.vote(g, t.vote, g.rng); g.runTrial(); return "runTrial";
     }
     if (!g.didRun("runTrial")) { g.runTrial(); return "runTrial"; }
@@ -179,7 +256,11 @@ for (let seed = 1; seed <= GAMES; seed++) {
         (diffPath(JSON.parse(textA), data) || diffPath(data, JSON.parse(save(B))));
       break;
     }
-    if (B.timer && deadlineCases.filter(c => c.name === B.timer.name).length < 6 && sel() < 0.5) {
+    // Sample mirrorLobby only while an active human is still unconnected, because live bots close the lobby early once all humans connect.
+    const lobbyWaitHuman = B.timer && B.timer.name === "mirrorLobby"
+      ? humans(B).some(p => { const st = B.round.trial.lobbyPlayerState(p.id); return p.isActive() && st && !st.connected; })
+      : true;
+    if (B.timer && lobbyWaitHuman && deadlineCases.filter(c => c.name === B.timer.name).length < 6 && sel() < 0.5) {
       deadlineCases.push({ text, now: TB.now, deadline: B.timer.deadline, name: B.timer.name });
     }
   }
@@ -244,10 +325,326 @@ ok("no functions, Maps, class objects, undefined or circular links in any save",
   ok("random numbers continue the same sequence after loading", g2.rng() === next);
 }
 
-/* ----- 4. Ready Check ----- */
+/* ----- 4. fixed-seed full game through Level 3 Mirror and mid-Level 3 reload ----- */
+console.log("-- 4. Fixed-seed full game (Levels 1 to 7) with Level 3 Mirror and mid-Level 3 reload");
+{
+  const seed = 42;
+  const TA = { now: 1e9 };
+  const dA = Rng.seeded(seed + 5000);
+  const gA = newGame(seed, TA);
+  let snapText = null, snapNow = null, snapRngState = null;
+  let l3TrialKind = null, l3IsMirror = false, l3Attr = null, l3Cost = null, l3Results = null;
+
+  for (let i = 0; i < 5000 && !gA.over; i++) {
+    if (gA.level === 3 && gA.step === "trial") {
+      l3TrialKind = gA.round.trialKind;
+      l3IsMirror = gA.round.trial instanceof Trial.MirrorTrial;
+      l3Attr = gA.round.attr;
+      l3Cost = gA.round.cost;
+      if (gA.round.mirrorResults) l3Results = JSON.parse(JSON.stringify(gA.round.mirrorResults));
+      if (!snapText && l3IsMirror && gA.round.trial.phase === "showtime") {
+        snapText = save(gA);
+        snapNow = TA.now;
+        snapRngState = dA.getState();
+      }
+    }
+    if (act(gA, TA, dA) === null) break;
+    if (gA.level === 3 && gA.round && gA.round.mirrorResults) {
+      l3Results = JSON.parse(JSON.stringify(gA.round.mirrorResults));
+    }
+  }
+
+  let sameMidReload = false;
+  if (snapText) {
+    const TB = { now: snapNow };
+    const dB = Rng.seeded(0);
+    dB.setState(snapRngState);
+    const gB = load(snapText, TB);
+    for (let i = 0; i < 5000 && !gB.over; i++) {
+      if (act(gB, TB, dB) === null) break;
+    }
+    const endA = gA.results().map(r => r.player.id + ":" + r.ending).join();
+    const endB = gB.results().map(r => r.player.id + ":" + r.ending).join();
+    sameMidReload = gB.over && endA === endB && save(gA) === save(gB);
+  }
+
+  ok("fixed-seed full game plays Level 3 as Mirror (Focus, cost 3) and finishes",
+     gA.over && gA.results().length === 16 && l3TrialKind === "mirror" && l3IsMirror &&
+     l3Attr === "focus" && l3Cost === 3 && !!l3Results && Object.keys(l3Results).length === 4);
+  ok("save and load mid-Level 3 in a full game matches unbroken run", !!snapText && sameMidReload);
+}
+
+/* ----- 5. mid-Q&A, mid-Sound-hold, and mid-Mic-flash reload preserves exact deadline ----- */
+console.log("-- 5. Mid-Q&A, mid-Sound-hold, and mid-Mic-flash reload");
+{
+  const advanceToLv3Showtime = (seed, T, { team0Humans = false } = {}) => {
+    const g = newGame(seed, T);
+    for (let lv = 1; lv <= 2; lv++) {
+      g.startNextRound();
+      g.advance();
+      g.advance();
+      g.runTrial();
+      g.payTrialCosts();
+      g.advance();
+      g.closeGlitchReport();
+      g.closeGiftWindow();
+      g.placeAllRemaining();
+      g.finishRound();
+    }
+    if (team0Humans) {
+      for (const m of g.teams[0].members) m.isBot = false;
+    }
+    g.startNextRound();
+    g.advance();
+    g.advance();
+    for (const p of g.players) { if (!p.isBot) g.mirrorConnect(p.id); }
+    T.now += 16000;
+    g.tick(T.now);
+    T.now = g.timer.deadline;
+    g.tick(T.now);
+    return g;
+  };
+  const findSetupHumanGame = (seedStart, opts = {}) => {
+    for (let s = seedStart; s < seedStart + 50; s++) {
+      const T = { now: 1e9 };
+      const g = advanceToLv3Showtime(s, T, opts);
+      const t = g.teams[0];
+      const slots = g.mirrorSetupSlots(t);
+      if (slots.length >= 1 && !slots[0].isBot) return { g, T, team: t, pid: slots[0].playerId, seed: s };
+    }
+    throw new Error("Could not find setup human seed.");
+  };
+  const tickMs = EP.MirrorData.timers.tickMs;
+
+  // (a) Mid-Sound-hold save & reload
+  const { g: gSndA, T: TSndA, team: tSnd, pid: pSnd } = findSetupHumanGame(700);
+  for (const port of EP.MirrorData.ports) gSndA.mirrorCableHit(pSnd, port);
+  for (let i = 0; i < 6; i++) {
+    const lv = gSndA.mirrorSetupView(pSnd).sound.level;
+    if (lv < 74) gSndA.mirrorSoundAdjust(pSnd, lv <= 68 ? 10 : 5);
+    else if (lv > 85) gSndA.mirrorSoundAdjust(pSnd, -10);
+    TSndA.now += tickMs;
+    gSndA.tick(TSndA.now);
+  }
+  const sndSnap = save(gSndA);
+  const TSndB = { now: TSndA.now };
+  const gSndB = load(sndSnap, TSndB);
+  let lockedAtA = null, lockedAtB = null;
+  for (let i = 0; i < 60 && (lockedAtA === null || lockedAtB === null); i++) {
+    for (const [gx, Tx, setter] of [[gSndA, TSndA, v => { lockedAtA = v; }], [gSndB, TSndB, v => { lockedAtB = v; }]]) {
+      const sv = gx.mirrorSetupView(pSnd);
+      if (sv.currentStep === "sound") {
+        if (sv.sound.level < 74) gx.mirrorSoundAdjust(pSnd, sv.sound.level <= 68 ? 10 : 5);
+        else if (sv.sound.level > 85) gx.mirrorSoundAdjust(pSnd, -10);
+      }
+      Tx.now += tickMs;
+      gx.tick(Tx.now);
+      if (gx.mirrorSetupView(pSnd).sound.locked) setter(Tx.now);
+    }
+  }
+  ok("mid-Sound-hold save/reload locks sound at exact same timestamp", lockedAtA !== null && lockedAtA === lockedAtB && save(gSndA) === save(gSndB));
+
+  // (b) Mid-Mic-flash save & reload
+  const { g: gMicA, T: TMicA, pid: pMic } = findSetupHumanGame(720);
+  for (const port of EP.MirrorData.ports) gMicA.mirrorCableHit(pMic, port);
+  gMicA.mirrorSoundHeld(pMic);
+  const hideAt = gMicA.mirrorSetupView(pMic).mic.hideAt;
+  TMicA.now += tickMs * 2;
+  gMicA.tick(TMicA.now);
+  const micSnap = save(gMicA);
+  const TMicB = { now: TMicA.now };
+  const gMicB = load(micSnap, TMicB);
+  TMicA.now = hideAt - 1; gMicA.tick(TMicA.now);
+  TMicB.now = hideAt - 1; gMicB.tick(TMicB.now);
+  const stillFlashBoth = gMicA.mirrorSetupView(pMic).mic.flashing && gMicB.mirrorSetupView(pMic).mic.flashing;
+  TMicA.now = hideAt; gMicA.tick(TMicA.now);
+  TMicB.now = hideAt; gMicB.tick(TMicB.now);
+  ok("mid-Mic-flash save/reload hides sequence at exact same timestamp",
+    stillFlashBoth && !gMicA.mirrorSetupView(pMic).mic.flashing && !gMicB.mirrorSetupView(pMic).mic.flashing && save(gMicA) === save(gMicB));
+
+  // (c) Mid-Q&A save & reload
+  const { g: gQaA, T: TQaA, team: tQa } = findSetupHumanGame(740, { team0Humans: true });
+  const curPid = () => gQaA.round.trial.setupCurrentPlayerId(tQa);
+  for (const port of EP.MirrorData.ports) gQaA.mirrorCableHit(curPid(), port);
+  gQaA.mirrorSoundHeld(curPid());
+  for (let r = 0; r < EP.MirrorData.mic.roundLengths.length; r++) {
+    const mv = gQaA.mirrorSetupView(curPid());
+    if (mv.mic.flashing && mv.mic.hideAt !== null && TQaA.now < mv.mic.hideAt) {
+      TQaA.now = mv.mic.hideAt;
+      gQaA.tick(TQaA.now);
+    }
+    for (const n of gQaA.round.trial.micSequenceFor(tQa)) gQaA.mirrorMicTap(curPid(), n);
+  }
+  gQaA.mirrorPickFile(curPid(), EP.MirrorData.files.find(f => f.correct).name);
+  const qaOwnerId = curPid();
+  const qaDeadline = gQaA.mirrorSetupView(qaOwnerId).qa.itemDeadlineAt;
+  TQaA.now += 2000;
+  gQaA.tick(TQaA.now);
+  const qaSnap = save(gQaA);
+  const TQaB = { now: TQaA.now };
+  const gQaB = load(qaSnap, TQaB);
+  TQaA.now = qaDeadline - 1; gQaA.tick(TQaA.now);
+  TQaB.now = qaDeadline - 1; gQaB.tick(TQaB.now);
+  const preToBoth = gQaA.mirrorSetupView(qaOwnerId).qa.timeouts === 0 && gQaB.mirrorSetupView(qaOwnerId).qa.timeouts === 0;
+  TQaA.now = qaDeadline; gQaA.tick(TQaA.now);
+  TQaB.now = qaDeadline; gQaB.tick(TQaB.now);
+  ok("mid-Q&A save/reload times out at exact same timestamp",
+    preToBoth && gQaA.mirrorSetupView(qaOwnerId).qa.timeouts === 1 && gQaB.mirrorSetupView(qaOwnerId).qa.timeouts === 1 && save(gQaA) === save(gQaB));
+}
+
+/* ----- 6. Mid-dance save and load restores chart, counter, and tempo ----- */
+console.log("-- 6. Mid-dance save and load restores chart, counter, and tempo");
+{
+  const findDanceHumanGame = seedStart => {
+    for (let s = seedStart; s < seedStart + 50; s++) {
+      const T = { now: 1e9 };
+      const g = newGame(s, T);
+      for (let lv = 1; lv <= 2; lv++) {
+        g.startNextRound();
+        g.advance();
+        g.advance();
+        g.runTrial();
+        g.payTrialCosts();
+        g.advance();
+        g.closeGlitchReport();
+        g.closeGiftWindow();
+        g.placeAllRemaining();
+        g.finishRound();
+      }
+      for (const m of g.teams[0].members) m.isBot = false;
+      g.startNextRound();
+      g.advance();
+      g.advance();
+      for (const p of g.players) { if (!p.isBot) g.mirrorConnect(p.id); }
+      T.now += 16000;
+      g.tick(T.now);
+      T.now = g.timer.deadline;
+      g.tick(T.now);
+      const t = g.teams[0];
+      const dIds = g.round.trial.dancerIdsFor(t);
+      if (dIds.length >= 1) return { g, T, team: t, dancerId: dIds[0], seed: s };
+    }
+    throw new Error("Could not find dance human seed.");
+  };
+
+  const { g: gDA, T: TDA, dancerId } = findDanceHumanGame(800);
+  const tickMs = EP.MirrorData.timers.tickMs;
+  for (let i = 1; i <= 140 && !gDA.didRun("runTrial"); i++) {
+    TDA.now += tickMs;
+    gDA.tick(TDA.now);
+    const dv = gDA.mirrorDanceView(dancerId);
+    const perf = dv && dv.notes.find(n => n.zone === "perfect");
+    if (perf) gDA.mirrorDancePress(dancerId, perf.dir);
+  }
+  const preView = gDA.mirrorDanceView(dancerId);
+  const danceSnap = save(gDA);
+  const TDB = { now: TDA.now };
+  const gDB = load(danceSnap, TDB);
+  const relView = gDB.mirrorDanceView(dancerId);
+
+  for (let i = 1; i <= 20; i++) {
+    TDA.now += tickMs; gDA.tick(TDA.now);
+    TDB.now += tickMs; gDB.tick(TDB.now);
+  }
+  const afterViewA = gDA.mirrorDanceView(dancerId);
+  const afterViewB = gDB.mirrorDanceView(dancerId);
+  ok(
+    "mid-dance save/reload restores chart, spawnedCount, tempo gapTicks, and fires identical misses/spawns",
+    preView.spawnedCount > EP.MirrorData.dance.tempoRampMidNotes &&
+      preView.gapTicks === EP.MirrorData.dance.gapMidTicks &&
+      relView.spawnedCount === preView.spawnedCount &&
+      relView.gapTicks === preView.gapTicks &&
+      JSON.stringify(relView.notes) === JSON.stringify(preView.notes) &&
+      JSON.stringify(afterViewA) === JSON.stringify(afterViewB) &&
+      save(gDA) === save(gDB)
+  );
+}
+
+/* ----- 7. Mid-round save/reload preserves round details and anomalies (old saves default to []) ----- */
+console.log("-- 7. Mid-round save/reload preserves round details and anomalies (old saves default to [])");
+{
+  const T = { now: 1e9 };
+  const mkTeam = (id, name, base) => new EP.Team({
+    id,
+    name,
+    members: [0, 1, 2, 3].map(i => {
+      const p = Bots.makePlayer(base + i, name + "_" + i, "coop");
+      if (id === 0 && i === 0) p.isBot = false;
+      return p;
+    }),
+  });
+  const teams = [mkTeam(0, "Alpha", 10), mkTeam(1, "Beta", 20), mkTeam(2, "Gamma", 30)];
+  const g = new Game({ teams, rng: Rng.seeded(901), clock: () => T.now, hooks: {} });
+  const me = g.players[0];
+  const mate = g.players[1];
+
+  g.startNextRound(); // Level 1 briefing
+  g.advance();        // openFloor
+  g.advance();        // trial (SOP)
+
+  const rngBeforeOrder = g.rng.getState();
+  const sopOrderBefore = g.sopOrder();
+  const rngUnchangedByOrder = g.rng.getState() === rngBeforeOrder;
+  const expectedSopSet = [...Trial.SopTrial.STEPS, Trial.SopTrial.ENDLESS].sort();
+  const sopOrderValid = sopOrderBefore.length === expectedSopSet.length &&
+    JSON.stringify([...sopOrderBefore].sort()) === JSON.stringify(expectedSopSet);
+
+  const addL1 = g.recordAnomaly(me, "L");
+  const addL2 = g.recordAnomaly(me, "L");
+  const addId = g.recordAnomaly(me, "id");
+  const addBad = g.recordAnomaly(me, "bogus");
+
+  // Leave endless step out without calling submitSop, so closeSop sets sopTimedOut=true and records "loop" for team 0
+  g.setSopBoard(me, Trial.SopTrial.STEPS);
+  g.closeSop();
+  g.endTrial(); // pays trial costs -> glitchReport
+
+  me.setAttrsForTest({ focus: 10 }); // guarantees wrong accusation is safe via Focus
+  g.accuse(me, mate);
+
+  const snap = save(g);
+  const parsed = JSON.parse(snap);
+  const g2 = load(snap, T, { hooks: {}, tick: false });
+  const rng2BeforeOrder = g2.rng.getState();
+  const sopOrderAfter = g2.sopOrder();
+  const sopOrderMatchesAfterReload = rngUnchangedByOrder && sopOrderValid &&
+    g2.rng.getState() === rng2BeforeOrder &&
+    JSON.stringify(sopOrderAfter) === JSON.stringify(sopOrderBefore) &&
+    JSON.stringify(g.sopOrder()) === JSON.stringify(sopOrderBefore);
+  const me2 = g2.players.find(p => p.id === me.id);
+  const mate2 = g2.players.find(p => p.id === mate.id);
+
+  const listCopy = g2.anomaliesFor(me2);
+  listCopy.push("loop"); // mutating returned copy must not affect saved state
+  const acc1 = g.round.accusations[0];
+  const acc2 = g2.round.accusations[0];
+
+  const oldParsed = JSON.parse(snap);
+  for (const p of oldParsed.players) delete p.anomalies;
+  if (oldParsed.round && oldParsed.round.trialState) delete oldParsed.round.trialState.pileSeed;
+  const gOld = Game.fromJSON(oldParsed, { clock: () => T.now, hooks: {}, tick: false });
+
+  ok(
+    "mid-round save/reload keeps trialPayments, accusations[].safe, sopTimedOut, and anomalies (old saves default to [])",
+    addL1 === true && addL2 === false && addId === true && addBad === false &&
+      sopOrderMatchesAfterReload &&
+      gOld.sopOrder().length === expectedSopSet.length &&
+      g.round.sopTimedOut === true && g2.round.sopTimedOut === true &&
+      Object.keys(g.round.trialPayments).length > 0 &&
+      JSON.stringify(g2.round.trialPayments) === JSON.stringify(g.round.trialPayments) &&
+      !!acc1 && !!acc2 && acc1.safe === true && acc2.safe === true &&
+      JSON.stringify(g2.anomaliesFor(me2)) === '["L","id","loop"]' &&
+      JSON.stringify(g2.anomaliesFor(mate2)) === '["loop"]' &&
+      !JSON.stringify(g2.board()).includes("anomalies") &&
+      gOld.players.every(p => JSON.stringify(gOld.anomaliesFor(p)) === "[]") &&
+      !plainProblem(parsed) && save(g) === save(g2)
+  );
+}
+
+/* ----- 8. Ready Check ----- */
 /* A save taken mid-check loads back with the same ready set and the step still waiting.
    Saves from before the Ready Check (no ready field) load with an empty set and re-open the check. */
-console.log("-- 4. Ready Check survives a save mid-check");
+console.log("-- 8. Ready Check survives a save mid-check");
 {
   const T = { now: 1e9 };
   const g = newGame(777, T);
