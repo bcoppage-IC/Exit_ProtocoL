@@ -4988,6 +4988,7 @@ async function level6BugBashCases() {
   const res = $("#stage").innerHTML;
   check("Bug Bash result: rounded score, ranking, team count, why notes, All-hands enabled",
     /Team (WIN|LOSS)\. Score \d+ of 100/.test(res) && $$("#stage table.levels tbody tr").length === 4 && /Your team fixed \d+ of 20/.test(res) && $$(".bug-note").length === 5 && !$("#navNext").disabled);
+  check("Bug Bash trial result does not show the standings tie line", !res.includes("Tied teams share a place."));
 }
 
 /* Step 7: Level 6 writing/vote owned by Game, Bots.hooks, castVote close rules, judgedView privacy, and clean screens. */
