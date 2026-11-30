@@ -630,7 +630,7 @@ async function fullSevenLevelGame() {
       check("Level 5 renders the Blind Build page and a role", !!$("#bbPageLive") && /client|builder/.test(w.eval("G.blindBuildView(ME).role")));
       finishTimedStep("blindBuild"); await sleep(20);   // the trial runs its full 150 s, then ranks
     } else if (kind === "bugBash") {
-      check("Level 6 shows the Bug Bash placeholder with a timer", !!$("#bugBashPlaceholder") && /^\d+:\d\d$/.test(($("#bugTmr") || {}).textContent || ""));
+      check("Level 6 shows the Bug Bash screen: code, error message and timer", !!$("#bugCode") && !!$("#bugError") && /^\d+:\d\d$/.test(($("#bugTmr") || {}).textContent || ""));
       finishTimedStep("bugBash"); await sleep(20);   // the trial runs its full 150 s, then ranks
     } else if (kind === "judged") {
       if ($("#subDraft")) {
@@ -3167,7 +3167,7 @@ async function devJumpCases() {
         next(); ready(); await sleep(15); // -> Open Floor (ready check)
         const ofStep = w.eval('({ gStep: G.step, sStep: S.step, hasWorld: !!document.querySelector("#world") })');
         finishTimedStep("openFloor"); await sleep(15); // -> Trial
-        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), bug: !!document.querySelector("#bugBashPlaceholder"), sub5: G.board().submissions.some(s => s.level === 5) })');
+        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), bug: !!document.querySelector("#bugCode"), sub5: G.board().submissions.some(s => s.level === 5) })');
         if (!ofStep.hasWorld || ofStep.gStep !== "openFloor" || tr.gStep !== "trial" || tr.sStep !== 7 || !noScreenLeak(lv, tr.stage, tr.hud)) {
           allSevenWorked = false;
           sevenDetail += ` step${lv}`;
@@ -4947,6 +4947,48 @@ async function level5BlindBuildCases() {
   check("Level 5 trial cost is Composure 4", w.eval('R().attr === "composure" && R().cost === 4'));
 }
 
+/* Level 6 Bug Bash screen: find the bug, pick the fix, Skip, why notes, team count, and the
+   result. The test reads the answer from the bank (EP.BUG_BASH.PUZZLES); the screen never has it. */
+async function level6BugBashCases() {
+  w.eval('devJump(6);'); await sleep(30);
+  next(); ready(); await sleep(20);              // -> Open Floor (ready check)
+  finishTimedStep("openFloor"); await sleep(30); // -> Bug Bash trial
+  const puzzleNow = () => w.eval("(() => { const v = G.bugBashView(ME); if (!v.puzzle) return null; const code = v.puzzle.tokens.join(''); const p = EP.BUG_BASH.PUZZLES.find(x => x.tokens.join('') === code); return { bug: p.bug, label: p.choices[p.correct].label, why: p.why, step: v.puzzle.step, n: v.puzzleNumber }; })()");
+  check("Bug Bash screen: code pieces, error, status, Skip; no fixes before the bug is found",
+    !!$("#bugCode") && $$("[data-bug-tok]").length > 0 && !!$("#bugError") && !!$("#bugSkip") && !$("#bugFixes") && /Puzzle 1 of 5/.test($("#stage").textContent) && /Team fixed \d+ of \d+/.test($("#bugTeam").textContent));
+  check("the page never carries the answer (no bug index, no correct fix, no bot flags)",
+    !/data-bug-correct|data-correct|"correct"|isBot/.test($("#stage").innerHTML));
+  let pz = puzzleNow();
+  const wrongTok = $$("[data-bug-tok]").find(b => +b.dataset.bugTok !== pz.bug);
+  wrongTok.click(); await sleep(30);
+  check("a wrong piece counts one wrong try and says so", /One wrong try/.test(($("#bugMark") || {}).textContent || "") && w.eval("G.bugBashView(ME).puzzle.wrong") === 1);
+  $('[data-bug-tok="' + pz.bug + '"]').click(); await sleep(30);
+  check("the right piece opens step 2 with 3 fixes and highlights the piece", !!$("#bugFixes") && $$("[data-bug-fix]").length === 3 && !!$(".bug-tok.picked") && /Found it/.test($("#bugMark").textContent));
+  const wrongFix = $$("[data-bug-fix]").find(b => b.textContent.trim() !== pz.label);
+  wrongFix.click(); await sleep(30);
+  check("a wrong fix counts a wrong try and keeps step 2", /does not work/.test($("#bugMark").textContent) && w.eval("G.bugBashView(ME).puzzle.wrong") === 2 && $$("[data-bug-fix]").length === 3);
+  $$("[data-bug-fix]").find(b => b.textContent.trim() === pz.label).click(); await sleep(30);
+  check("the right fix moves to puzzle 2 and shows the why note", /Puzzle 2 of 5/.test($("#stage").textContent) && !!$("#bugNotes") && $("#bugNotes").textContent.includes(pz.why) && /Fixed 1 of 5 · Your score 14/.test($("#bugMine").textContent), $("#bugMine").textContent);
+  pz = puzzleNow();
+  $("#bugSkip").click(); await sleep(30);
+  check("Skip moves on and says the puzzle comes back", /Puzzle 3 of 5/.test($("#stage").textContent) && /comes back after the others/.test($("#bugMark").textContent));
+  for (let k = 0; k < 3; k++) {         // fix puzzles 3, 4, 5 cleanly
+    const p = puzzleNow();
+    $('[data-bug-tok="' + p.bug + '"]').click(); await sleep(20);
+    $$("[data-bug-fix]").find(b => b.textContent.trim() === p.label).click(); await sleep(20);
+  }
+  const back = puzzleNow();
+  check("the skipped puzzle 2 comes back last", back && back.n === 2 && /Puzzle 2 of 5/.test($("#stage").textContent));
+  check("Skip is off on the last unfixed puzzle", $("#bugSkip").disabled);
+  $('[data-bug-tok="' + back.bug + '"]').click(); await sleep(20);
+  $$("[data-bug-fix]").find(b => b.textContent.trim() === back.label).click(); await sleep(30);
+  check("all 5 fixed: the wait message and 5 why notes", !!$("#bugWait") && /fixed all 5/.test($("#bugWait").textContent) && $$(".bug-note").length === 5);
+  finishTimedStep("bugBash"); await sleep(40);
+  const res = $("#stage").innerHTML;
+  check("Bug Bash result: rounded score, ranking, team count, why notes, All-hands enabled",
+    /Team (WIN|LOSS)\. Score \d+ of 100/.test(res) && $$("#stage table.levels tbody tr").length === 4 && /Your team fixed \d+ of 20/.test(res) && $$(".bug-note").length === 5 && !$("#navNext").disabled);
+}
+
 /* Step 7: Level 6 writing/vote owned by Game, Bots.hooks, castVote close rules, judgedView privacy, and clean screens. */
 async function step7JudgedCleanupCases() {
   const res = w.eval(`(() => {
@@ -5741,6 +5783,8 @@ w.addEventListener("load", async () => {
     await readyCheckCases();
     log("run 27: Level 5 Blind Build screens (merged onto main)");
     await level5BlindBuildCases();
+    log("run 28: Level 6 Bug Bash screen");
+    await level6BugBashCases();
   } catch (e) { errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

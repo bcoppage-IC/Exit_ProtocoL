@@ -586,16 +586,15 @@ function trialBlindBuildScreen(){
   });
   return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};
 }
-/* Level 6 Bug Bash: placeholder until its screen is built. Rules run in Game; bots fix their
-   own puzzles; this screen shows the timer and, after close, the result. */
-function trialBugBashPlaceholder(){
-  const tv=G.trialResultView(MYTEAM);
-  const html=`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>
-${sabotageAlertHTML()}
-${trialDone()?trialResultHTML(tv,"")
-:`<div class="panel" id="bugBashPlaceholder"><div class="row" style="justify-content:space-between"><span class="label">Placeholder · Bug Bash screen coming soon</span><span class="label">Time left <span class="counter" id="bugTmr">${fmt(G.secondsLeft()||0)}</span></span></div><p>The Bug Bash puzzle screen is not built yet. Your teammates are fixing their puzzles. The trial ends when the timer runs out.</p></div>`}`;
-  const tick=(txt,low)=>{const el=document.querySelector("#bugTmr");if(el){el.textContent=txt;el.classList.toggle("low",!!low)}};
-  return {html,bind:null,tick,waitHint:"Wait for the Bug Bash timer to finish"};
+/* Level 6 Bug Bash: the puzzle screen lives in bugbash-view.js (tick and cleanup run through currentTrialView). */
+function trialBugBashScreen(){
+  const view=BugBashView.screen({
+    game:G,me:ME,state:S.trialUI,
+    header:()=>`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>${sabotageAlertHTML()}`,
+    costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
+    onRender:render,
+  });
+  return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};
 }
 function trialMirrorScreen(){
   const view=MirrorView.screen({
@@ -626,7 +625,7 @@ const TRIAL_SCREENS={
   mirror:trialMirrorScreen,
   geekWeek:trialGeekWeekScreen,
   blindBuild:trialBlindBuildScreen,
-  bugBash:trialBugBashPlaceholder,
+  bugBash:trialBugBashScreen,
   auto:trialAutoScreen,
   judged:trialJudgedScreen,
 };

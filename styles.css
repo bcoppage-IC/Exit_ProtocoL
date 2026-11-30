@@ -548,3 +548,23 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .bb-twist{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:rgba(7,10,16,.72)}
 .bb-twistbox{display:grid;gap:8px;max-width:min(420px,90vw);background:#1d232e;border:4px solid var(--red2);border-radius:16px;box-shadow:0 0 0 3px var(--frame3),0 18px 50px rgba(0,0,0,.5);padding:16px}
 .bb-twistbox p{margin:0}
+/* ---------- Level 6 Bug Bash (bug-) ---------- */
+.bug-panel{display:grid;gap:10px}
+.bug-code{margin:0;font-family:var(--mono);font-size:1.1rem;line-height:2.1;white-space:pre-wrap;overflow-wrap:anywhere;background:#0d1118;border:3px solid var(--edge);box-shadow:inset 0 0 0 2px var(--frame3);border-radius:12px;padding:12px 14px;color:var(--ink)}
+.bug-tok{font:inherit;color:var(--ink);background:#1a2130;border:2px solid var(--frame3);border-radius:6px;padding:0 4px;margin:0 1px;cursor:pointer;line-height:1.5}
+.bug-tok:hover:not(:disabled){border-color:var(--sky);background:#22304a}
+.bug-tok:focus-visible{outline:3px solid var(--sky);outline-offset:1px}
+.bug-tok:disabled{cursor:default;opacity:.75;border-color:transparent;background:transparent}
+.bug-tok.picked,.bug-tok.picked:disabled{opacity:1;border-color:var(--gold);background:#3a3112;color:var(--gold)}
+.bug-error{margin:0;font-family:var(--mono);font-size:.98rem;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;background:#1c1014;border:3px solid var(--red2);border-radius:12px;padding:10px 14px;color:#ffd7dc}
+.bug-fixes{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.bug-fix{border:3px solid var(--edge);border-radius:10px;background:var(--frame);color:var(--ink);padding:10px 8px;cursor:pointer;font-size:1.05rem}
+.bug-fix code{font-family:var(--mono)}
+.bug-fix:hover{border-color:var(--sky)}
+.bug-fix:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+.bug-mark{font-family:var(--mono);font-weight:700}
+.bug-mark.ok{color:var(--ok)}
+.bug-mark.bad{color:var(--bad)}
+.bug-notes{display:grid;gap:6px}
+.bug-note{display:grid;gap:2px;background:var(--frame);border:2px solid var(--edge);border-radius:8px;padding:6px 10px}
+.bug-lang{font-family:var(--mono);font-size:.85rem;color:var(--sky)}
