@@ -10,14 +10,14 @@
 
   const BB = root.EP && root.EP.BLIND_BUILD;
   const ORDER = BB ? BB.SECTIONS.slice() : ["header", "hero", "form", "footer"];
-  const SETTING_IDS = BB ? BB.SETTINGS.slice() : ["color", "font", "size"];
+  const SETTING_IDS = BB ? BB.SETTINGS.slice() : ["color", "align", "size"];
   const SLIDER_MIN = BB ? BB.SLIDER_MIN : 0;
   const SLIDER_MAX = BB ? BB.SLIDER_MAX : 200;
   const SLIDER_START = BB ? BB.SLIDER_START : 100;
   const COOLDOWN = BB ? BB.COOLDOWN_SECONDS : 4;
   const WORD_LADDER = (BB ? BB.HINT_WORDS.map(w => w[1]) : ["correct", "very close", "close", "off", "far", "way off"]).join(" · ");
   const SECTION_LABEL = { header: "Header", hero: "Hero", form: "Form", footer: "Footer" };
-  const SETTING_LABEL = { color: "Color", font: "Font", size: "Size" };
+  const SETTING_LABEL = { color: "Color", align: "Alignment", size: "Size" };
   /* The mock "Signal" landing page copy. Display text only, never rule data. */
   const SECTION_COPY = {
     header: "Signal · Care, coordinated",
@@ -27,9 +27,11 @@
   };
 
   /* One pure display function: a slider value (SLIDER_MIN to SLIDER_MAX) becomes a visual.
-     color -> hue (red, around the whole color wheel, back to red), font -> text size
-     (small to large), size -> section height and padding (compact to roomy).
-     Same value, same visual. */
+     color -> hue (red, around the whole color wheel, back to red), align -> where the text
+     block sits across the section (flush left at SLIDER_MIN, centered at SLIDER_START, flush
+     right at SLIDER_MAX, sliding smoothly between), size -> section height and padding
+     (compact to roomy). Text size is fixed in styles.css. Same value, same visual.
+     Align sets --bb-align (0 to 100); styles.css turns it into the text block's position. */
   function displayFor(setting, v) {
     const x = Math.max(0, Math.min(100, Math.round((Number(v) - SLIDER_MIN) * 100 / (SLIDER_MAX - SLIDER_MIN) || 0)));
     if (setting === "color") {
@@ -37,7 +39,10 @@
       const ink = hue >= 45 && hue <= 190 ? "#101826" : "#f4f8ff";   // dark ink reads better on bright hues
       return { background: "hsl(" + hue + ", 68%, 52%)", color: ink };
     }
-    if (setting === "font") return { fontSize: (11 + x * 0.17).toFixed(1) + "px" };   // 11 to 28 px
+    if (setting === "align") {   // 0 = flush left, 50 = centered, 100 = flush right (unrounded: smooth)
+      const p = Math.max(0, Math.min(100, ((Number(v) || 0) - SLIDER_MIN) * 100 / (SLIDER_MAX - SLIDER_MIN)));
+      return { "--bb-align": p.toFixed(2) };
+    }
     return { minHeight: (34 + x * 1.06).toFixed(1) + "px", padding: (4 + x * 0.16).toFixed(1) + "px" };   // compact to roomy
   }
 
@@ -46,7 +51,7 @@
     const parts = [];
     for (const s of SETTING_IDS) {
       const st = displayFor(s, vals ? vals[s] : SLIDER_START);
-      for (const k in st) parts.push(k + ":" + st[k]);
+      for (const k in st) parts.push(k.replace(/[A-Z]/g, c => "-" + c.toLowerCase()) + ":" + st[k]);   // minHeight -> min-height (CSS text needs dashes)
     }
     return parts.join(";");
   }
@@ -59,11 +64,11 @@
       const own = id === ownId;
       return `<div class="bb-sec${own ? " bb-own" : ""}" data-bb-secview="${id}" style="${sectionStyle(values[id])}">` +
         (own ? `<span class="bb-yoursec">Your section</span>` : "") +
-        `<span class="bb-secname">${SECTION_LABEL[id] || id}</span>` +
-        `<span class="bb-seccopy">${esc(SECTION_COPY[id] || "")}</span></div>`;
+        `<span class="bb-secbody"><span class="bb-secname">${SECTION_LABEL[id] || id}</span>` +
+        `<span class="bb-seccopy">${esc(SECTION_COPY[id] || "")}</span></span></div>`;
     }).join("");
     return `<div class="bb-chrome"><i></i><i></i><i></i><span>signal.example</span></div>` +
-      (body || `<div class="bb-sec" style="${sectionStyle(null)}"><span class="bb-secname">Signal</span><span class="bb-seccopy">The page is on its way.</span></div>`);
+      (body || `<div class="bb-sec" style="${sectionStyle(null)}"><span class="bb-secbody"><span class="bb-secname">Signal</span><span class="bb-seccopy">The page is on its way.</span></span></div>`);
   }
 
   /* Team feed, newest first: "Header · Color: close · closer" (the trend is optional).

@@ -167,8 +167,8 @@ console.log("-- 2. Builders move only their own section; values clamp");
   const r1 = g.blindBuildSetSlider(b, "color", 75);
   expect("Builder sets a slider on their own section", r1.ok && r1.value === 75 && t.valuesFor(team)[sec].color === 75);
   expect("Other sections are untouched", t.valuesFor(team)[otherSec].color === BLIND_BUILD.SLIDER_START);
-  const r2 = g.blindBuildSetSlider(b, "font", 500);
-  expect("Values clamp to 250", r2.ok && r2.value === BLIND_BUILD.SLIDER_MAX && t.valuesFor(team)[sec].font === BLIND_BUILD.SLIDER_MAX);
+  const r2 = g.blindBuildSetSlider(b, "align", 500);
+  expect("Values clamp to 250", r2.ok && r2.value === BLIND_BUILD.SLIDER_MAX && t.valuesFor(team)[sec].align === BLIND_BUILD.SLIDER_MAX);
   const r3 = g.blindBuildSetSlider(b, "size", -20);
   expect("Values clamp to 0", r3.ok && r3.value === 0 && t.valuesFor(team)[sec].size === 0);
   const r4 = g.blindBuildSetSlider(b, "nope", 10);
@@ -259,7 +259,7 @@ console.log("-- 3b. The optional trend tracks the distance since that slider's l
     feed.length === 5 && feed[1].trend === "closer" && feed[2].trend === "further" && feed[3].trend === "steady" && feed[4].trend === null,
     JSON.stringify(feed.map(f => f.trend)));
   cd();
-  const tr6 = g.blindBuildSendHint(c, sec, "font", true);
+  const tr6 = g.blindBuildSendHint(c, sec, "align", true);
   expect("The trend is tracked per slider (a new setting starts fresh)", tr6.ok && tr6.trend === null, JSON.stringify(tr6));
 }
 
@@ -505,6 +505,15 @@ console.log("-- 8. Save and load mid-trial");
   const b = finish(savedB);
   expect("Saved at 95 s (after the twist): reloaded state matches", b.mid.join("|") === snapB.join("|"));
   expect("Saved at 95 s: same finish after load (identical ranking)", b.rank === rank1);
+
+  /* A save made before the Alignment change stores the setting as "font" (values, targets, feed,
+     trend keys, bot moves, twist pick). Fake one from savedB and load it. */
+  const oldText = JSON.stringify(savedB).replace(/"align"/g, '"font"').replace(/\|align"/g, '|font"');
+  expect("The fake old save names font and never align", oldText.includes('"font"') && !oldText.includes("align"));
+  const o = finish(JSON.parse(oldText));
+  expect("Old save with font loads: font becomes align, state matches", o.mid.join("|") === snapB.join("|"));
+  expect("Old save with font: same finish after load (identical ranking)", o.rank === rank1);
+  expect("Old save with font: a reload saves align only", !JSON.stringify(o.t2.toJSON()).includes("font"));
 }
 
 console.log("-- 9. The trial closes only when the 150 s timer runs out");
@@ -539,7 +548,7 @@ console.log("-- 10. blindBuildView privacy and shape");
   const bv = g.blindBuildView(b);
   const bjson = JSON.stringify(bv);
   expect("Builder view has own section and setting ids, values, feed, twist",
-    bv && bv.section && typeof bv.section.id === "string" && bv.section.settings.join(",") === "color,font,size" && bv.values && Array.isArray(bv.feed) && typeof bv.twist === "boolean");
+    bv && bv.section && typeof bv.section.id === "string" && bv.section.settings.join(",") === "color,align,size" && bv.values && Array.isArray(bv.feed) && typeof bv.twist === "boolean");
   expect("Builder view never contains targets", !bjson.includes("targets"));
   expect("Builder view never contains the meter or exact scores", !bjson.includes("meter") && !bjson.includes('"score"') && !bjson.includes('"base"') && !bjson.includes('"influence"'));
   expect("Builder view never exposes the cooldown or bot flags", !bjson.includes("cooldownLeft") && !bjson.includes("isBot"));

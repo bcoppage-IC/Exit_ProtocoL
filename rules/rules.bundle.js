@@ -2011,7 +2011,7 @@ const BLIND_BUILD = (() => {
 
    The trial: one teammate is the client and sees the target page settings; every other teammate
    is a builder and owns one page section (header, hero, form, footer). Each section has a color,
-   font, and size slider (0 to 250, starting at 125). The client sends distance-word hints, with an
+   alignment, and size slider (0 to 250, starting at 125). The client sends distance-word hints, with an
    optional closer/further trend; the builders never see the targets. At 90 s the client changes
    their mind: one target jumps. */
 
@@ -2028,7 +2028,7 @@ const BLIND_BUILD = {
   SCORE_FULL_WITHIN: 25,       // distance up to this scores 100
   SCORE_ZERO_AT: 150,          // distance from here up scores 0 (even drop between)
   SECTIONS: ["header", "hero", "form", "footer"],
-  SETTINGS: ["color", "font", "size"],
+  SETTINGS: ["color", "align", "size"],   // "align" was "font" before; old saves are mapped on load
   BOT_DELAY_MIN_MS: 2000,      // a bot builder answers a hint after a seeded 2 to 5 s
   BOT_DELAY_MAX_MS: 5000,
   BOT_MOVE_MIN_FRAC: 0.4,      // and closes a seeded 40% to 80% of the gap
@@ -2042,7 +2042,7 @@ return BLIND_BUILD;
 const BlindBuildTrial = (() => {
 /* Level 5 Blind Build: one teammate is the client and sees the target page settings; the other
    teammates are builders and each own one page section (header, hero, form, footer). Every section
-   has a color, font, and size slider (0 to 250, starting at 125). The client never touches sliders;
+   has a color, alignment, and size slider (0 to 250, starting at 125). The client never touches sliders;
    they send distance-word hints ("correct", "very close", "close", "off", "far", "way off"), one
    per 2 s, that say how far a slider is from its target but never the direction or the target.
    The client may also ask for a trend on a hinted slider ("closer", "further", "steady"), which
@@ -2425,6 +2425,7 @@ class BlindBuildTrial extends Trial {
   }
 
   static fromJSON(data, { rng, teams, byId }) {
+    data = BlindBuildTrial.#upgradeSave(data);
     const t = new BlindBuildTrial(rng, { seed: Number.isInteger(data.seed) ? (data.seed >>> 0) : 0 });
     t.#started = !!data.started;
     t.#startNow = data.startNow || 0;
@@ -2454,6 +2455,33 @@ class BlindBuildTrial extends Trial {
       if (p) t.#moves.set(p, { at: mv.at == null ? Infinity : mv.at, setting: mv.setting == null ? null : mv.setting, count: mv.count || 0 });
     }
     return t;
+  }
+
+  /* Saves made before the Alignment change store the setting as "font". Rename it to "align"
+     everywhere a setting name appears (values, targets, feed, trend keys, bot moves, twist pick).
+     Returns a new object; the saved data is not changed. */
+  static #upgradeSave(data) {
+    const ren = s => (s === "font" ? "align" : s);
+    const renKeys = o => {
+      if (!o) return o;
+      const out = {};
+      for (const k of Object.keys(o)) out[ren(k)] = o[k];
+      return out;
+    };
+    return {
+      ...data,
+      teams: (data.teams || []).map(([tid, st]) => [tid, {
+        ...st,
+        sections: (st.sections || []).map(s => ({ ...s, values: renKeys(s.values), targets: renKeys(s.targets) })),
+        feed: (st.feed || []).map(f => ({ ...f, setting: ren(f.setting) })),
+        lastDist: (st.lastDist || []).map(([key, d]) => {
+          const [sec, set] = String(key).split("|");
+          return [sec + "|" + ren(set), d];
+        }),
+        twistPick: st.twistPick ? { ...st.twistPick, setting: ren(st.twistPick.setting) } : null,
+      }]),
+      moves: (data.moves || []).map(([pid, mv]) => [pid, { ...mv, setting: mv.setting == null ? mv.setting : ren(mv.setting) }]),
+    };
   }
 }
 

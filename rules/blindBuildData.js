@@ -3,7 +3,7 @@
 
    The trial: one teammate is the client and sees the target page settings; every other teammate
    is a builder and owns one page section (header, hero, form, footer). Each section has a color,
-   font, and size slider (0 to 250, starting at 125). The client sends distance-word hints, with an
+   alignment, and size slider (0 to 250, starting at 125). The client sends distance-word hints, with an
    optional closer/further trend; the builders never see the targets. At 90 s the client changes
    their mind: one target jumps. */
 
@@ -20,7 +20,7 @@ const BLIND_BUILD = {
   SCORE_FULL_WITHIN: 25,       // distance up to this scores 100
   SCORE_ZERO_AT: 150,          // distance from here up scores 0 (even drop between)
   SECTIONS: ["header", "hero", "form", "footer"],
-  SETTINGS: ["color", "font", "size"],
+  SETTINGS: ["color", "align", "size"],   // "align" was "font" before; old saves are mapped on load
   BOT_DELAY_MIN_MS: 2000,      // a bot builder answers a hint after a seeded 2 to 5 s
   BOT_DELAY_MAX_MS: 5000,
   BOT_MOVE_MIN_FRAC: 0.4,      // and closes a seeded 40% to 80% of the gap

@@ -503,12 +503,16 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .bb-chrome i{width:10px;height:10px;border-radius:50%;background:var(--edge);border:2px solid var(--frame3)}
 .bb-chrome i:first-child{background:var(--red2)}
 .bb-chrome span{font-family:var(--mono);font-size:.8rem;color:var(--muted);margin-left:6px}
-.bb-sec{position:relative;display:grid;gap:4px;align-content:center;border-bottom:3px solid var(--edge);overflow:hidden;transition:min-height .35s ease,padding .35s ease,background-color .35s ease,color .35s ease,font-size .35s ease}
+.bb-sec{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-content:center;font-size:19px;border-bottom:3px solid var(--edge);overflow:hidden;transition:min-height .35s ease,padding .35s ease,background-color .35s ease,color .35s ease}
 .bb-sec:last-child{border-bottom:0}
+/* Alignment: --bb-align 0 (flush left) to 100 (flush right). margin-left moves the block by p% of
+   the section width, translateX pulls it back by p% of its own width, so it always stays inside.
+   max-width keeps room to slide when the copy wraps on narrow windows. */
+.bb-secbody{--bb-p:calc(var(--bb-align,50) * 1%);display:grid;gap:4px;justify-self:start;width:max-content;max-width:72%;min-width:0;overflow-wrap:anywhere;margin-left:var(--bb-p);transform:translateX(calc(var(--bb-p) * -1));transition:margin-left .35s ease,transform .35s ease}
 .bb-secname{font-family:var(--px);font-size:.68em;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
 .bb-seccopy{font-weight:600;line-height:1.25}
 .bb-sec.bb-own{box-shadow:inset 0 0 0 3px var(--gold)}
-.bb-yoursec{position:absolute;top:6px;right:8px;font-family:var(--mono);font-size:.68rem;font-weight:700;color:#0b0e13;background:var(--gold);border:2px solid #0b0e13;border-radius:6px;padding:1px 6px}
+.bb-yoursec{justify-self:end;font-family:var(--mono);font-size:.68rem;font-weight:700;color:#0b0e13;background:var(--gold);border:2px solid #0b0e13;border-radius:6px;padding:1px 6px}
 .bb-match{margin:2px 0}
 .bb-bankrow{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;align-items:center}
 .bb-picks{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
@@ -523,7 +527,7 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .bb-feedwhat{color:var(--sky)}
 .bb-feedword{font-weight:700;color:var(--gold)}
 .bb-feedword.bb-feedtrend{font-weight:400;color:#e8edf5}
-.bb-slrow{display:grid;grid-template-columns:72px minmax(0,1fr) 40px;gap:10px;align-items:center}
+.bb-slrow{display:grid;grid-template-columns:96px minmax(0,1fr) 40px;gap:10px;align-items:center}
 .bb-slrow label{font-family:var(--mono);font-weight:700}
 .bb-slider{width:100%;accent-color:var(--red2);cursor:pointer}
 .bb-slider:focus-visible{outline:3px solid var(--sky);outline-offset:2px}

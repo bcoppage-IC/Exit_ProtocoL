@@ -358,6 +358,16 @@ async function bbAsBuilder() {
   const now = w.eval("G.blindBuildView(ME).values." + own + "." + setting);
   check("a slider release reaches Game", now === to, from + " -> " + now + " (wanted " + to + ")");
   check("builder screen: team feed shows", !!$("#bbFeed"));
+  const al = $("[data-bb-slider=align]");
+  check("builder screen: Alignment slider labeled like 'Header Alignment slider'", !!al && al.getAttribute("aria-label") === ownLabel + " Alignment slider" && /Alignment/.test(al.closest(".bb-slrow").textContent), al ? al.getAttribute("aria-label") : "none");
+  const alignAt = async v => {
+    al.value = v;
+    al.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(20);
+    al.dispatchEvent(new w.Event("change", { bubbles: true })); await sleep(40);
+    return $(".bb-sec.bb-own").style.getPropertyValue("--bb-align").trim();
+  };
+  const leftEnd = await alignAt(0), mid = await alignAt(125), rightEnd = await alignAt(250);
+  check("Alignment: 0 is flush left, 125 centered, 250 flush right", leftEnd === "0.00" && mid === "50.00" && rightEnd === "100.00", [leftEnd, mid, rightEnd].join(" / "));
 }
 async function level5() {
   next(); ready(); await sleep(50);   // start Level 5 (ready check) > briefing
@@ -368,6 +378,10 @@ async function level5() {
   check("Blind Build deals you a role", role === "client" || role === "builder", role);
   check("the timer shows in the trial", !!$("#bbTmr") && /^\d+:\d\d$/.test($("#bbTmr").textContent), $("#bbTmr") ? $("#bbTmr").textContent : "none");
   if (role === "client") await bbAsClient(); else await bbAsBuilder();
+  const secs = $$("#bbPageLive .bb-sec");
+  check("live page: every section has a text block, an alignment and a height, no text-size style",
+    secs.length >= 2 && secs.every(s => !!s.querySelector(".bb-secbody") && s.style.getPropertyValue("--bb-align") !== "" && s.style.minHeight !== "" && s.style.fontSize === ""),
+    secs.map(s => s.getAttribute("style")).join(" | ").slice(0, 120));
   w.eval("G.tick(G.round.trial.endsAt - 55000)");   // tick at start + 95 s: past the 90 s change of mind, the game clock untouched
   let popup = false;
   for (let i = 0; i < 20 && !popup; i++) { await sleep(150); popup = !!$(".bb-twist"); }
@@ -375,7 +389,7 @@ async function level5() {
   if (popup) {
     const txt = $(".bb-twist").textContent;
     check("the twist popup says the client changed their mind", /Client changed their mind/.test(txt), txt.trim().slice(0, 60));
-    check("the twist popup names no section or setting", !/header|hero|form|footer|color|font|size/i.test(txt), txt.trim().slice(0, 60));
+    check("the twist popup names no section or setting", !/header|hero|form|footer|color|align|font|size/i.test(txt), txt.trim().slice(0, 60));
     await sleep(600);
     check("the twist popup shows once", $$(".bb-twist").length === 1, $$(".bb-twist").length);
     $("#bbTwistOk").click(); await sleep(100);
@@ -433,13 +447,13 @@ async function bbOtherRole(firstRole) {
     return;
   }
   const stubOk = w.eval(`(() => {
-    const values = { header: { color: 50, font: 50, size: 50 } };
+    const values = { header: { color: 50, align: 50, size: 50 } };
     const base = { done: false, kind: "blindBuild", level: 5, secondsLeft: 120, timeSeconds: 150, maxScore: 100,
       teamWon: false, winnersCount: 0, ranking: null, mine: null, values, feed: [], twist: false };
     const want = ${JSON.stringify(want)};
     const view = want === "client"
-      ? Object.assign({}, base, { role: "client", targets: { header: { color: 20, font: 80, size: 35 } }, cooldownLeft: 0, meter: 50 })
-      : Object.assign({}, base, { role: "builder", section: { id: "header", settings: ["color", "font", "size"] } });
+      ? Object.assign({}, base, { role: "client", targets: { header: { color: 20, align: 80, size: 35 } }, cooldownLeft: 0, meter: 50 })
+      : Object.assign({}, base, { role: "builder", section: { id: "header", settings: ["color", "align", "size"] } });
     const G2 = { level: 5, blindBuildView: () => view, blindBuildSetSlider: () => ({ ok: true }), blindBuildSendHint: () => ({ ok: true }) };
     const scr = BlindBuildView.screen({ game: G2, me: {}, state: {}, onRender: () => {}, header: () => "", costHint: () => "" });
     const div = document.createElement("div"); div.innerHTML = scr.html; document.body.appendChild(div);

@@ -43,7 +43,7 @@ PASS  Trend says further after a move away from the target  -> {"ok":true,"secti
 PASS  Trend says steady when nothing moved  -> {"ok":true,"sectionId":"header","setting":"color","word":"close","trend":"steady"}
 PASS  No flag, no trend, even after earlier trend hints  -> {"ok":true,"sectionId":"header","setting":"color","word":"close","trend":null}
 PASS  The feed carries the trend with each hint  -> [null,"closer","further","steady",null]
-PASS  The trend is tracked per slider (a new setting starts fresh)  -> {"ok":true,"sectionId":"header","setting":"font","word":"close","trend":null}
+PASS  The trend is tracked per slider (a new setting starts fresh)  -> {"ok":true,"sectionId":"header","setting":"align","word":"close","trend":null}
 -- 4. The twist fires once at 90 s, survives a long tick gap, and stays private
 PASS  At 89 s the twist has not fired
 PASS  Targets are unchanged before 90 s
@@ -107,6 +107,10 @@ PASS  Saved at 30 s: same finish after load (identical ranking)
 PASS  Reloaded trial keeps the saved seed
 PASS  Saved at 95 s (after the twist): reloaded state matches
 PASS  Saved at 95 s: same finish after load (identical ranking)
+PASS  The fake old save names font and never align
+PASS  Old save with font loads: font becomes align, state matches
+PASS  Old save with font: same finish after load (identical ranking)
+PASS  Old save with font: a reload saves align only
 -- 9. The trial closes only when the 150 s timer runs out
 PASS  Timer is blindBuild with 150 s  -> 150
 PASS  Mid-trial tick does not close the trial
@@ -137,4 +141,4 @@ PASS  Level 6 is unchanged (judged, composure, cost 5)
 PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
 PASS  Level 5 ran to a close on the way (wins recorded)  -> true,true,false,false
 
-125 passed, 0 failed
+129 passed, 0 failed
