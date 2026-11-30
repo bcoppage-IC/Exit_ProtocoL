@@ -2576,7 +2576,7 @@ async function mirrorStep6dCases() {
             [...document.querySelectorAll("#stage .flag")].every(el => el.textContent.trim() !== "OK");
 
           // Attendance popup open: arrow key closes popup and never hits dance lane
-          const attOv = [...document.querySelectorAll(".board-ov")].pop();
+          const attOv = [...document.querySelectorAll(".board-ov")].filter(el => el.id !== "readyPop").pop();
           const straysBeforePopup = G.mirrorDanceTeam(MYTEAM).dancers.find(d => d.playerId === ME.id).strays;
           if (attOv) attOv.hidden = false;
           window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
@@ -5554,7 +5554,7 @@ async function readyCheckCases() {
     w.eval('devJump(2);'); await sleep(20);
     next(); ready(); await sleep(15); // -> Open Floor
     finishTimedStep("openFloor"); await sleep(15); // -> Trial
-    w.eval('G.setTrialForTest(new EP.Trial.AutoTrial(G.rng)); render();'); await sleep(15);
+    w.eval('G.setTrialForTest(new EP.Trial.AutoTrial(G.rng)); G.round.trialKind = "auto"; render();'); await sleep(15);
     $("#runAuto").click(); await sleep(15);
     const autoOpenOk = !!$("#readyPop") && !$("#readyPop").hidden && /15\/16/.test($("#readyCt").textContent);
     ready(); await sleep(15);
