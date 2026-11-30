@@ -333,7 +333,28 @@ function afterClose(closed){
   else render();
   if(G&&ATT)ATT.sync(G.pollAttendance());
 }
-setInterval(()=>{if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop()},250);
+setInterval(()=>{soundSync();if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop()},250);
+
+/* ---------- sound (sound.js) ----------
+   Which music plays comes from the screen you are on. Main theme: sign-in to work style.
+   Floor 60: the lobby after you spawn, the briefing and Open Floor. Trial: once, no loop.
+   All Hands: the Glitch Report and gift window. Stats Update: until your points are placed.
+   Silence: the elevator intro, Stats Update after the level is done, and Level 7 Final Results. */
+function sndCall(fn,...args){if(typeof SOUND!=="undefined"&&SOUND&&typeof SOUND[fn]==="function"){try{return SOUND[fn](...args)}catch(e){}}}
+function musicNow(){
+  if(S.step<=3)return "main";
+  if(S.step===4)return S.arrived?"floor":null;
+  if(S.step===5||S.step===6)return "floor";
+  if(S.step===7)return "trial";
+  if(S.step===8)return "allhands";
+  if(S.step===9)return (roundDone()||(G&&G.over))?null:"stats";
+  return null}
+function soundSync(){
+  sndCall("music",musicNow());
+  if(S.step!==4||S.arrived||S.doorsDone)sndCall("elevator",false);
+  const ps=G&&ME?G.playerState(ME):null;
+  const hearts=ps&&typeof ps.hearts==="number"?ps.hearts:null;
+  sndCall("heart",S.step>=4&&!(S.step===4&&!S.arrived)&&hearts===1)}   /* heartbeat loops while you have exactly 1 heart */
 
 /* ---------- navigation ---------- */
 function canBack(){if(S.step===0||S.step>=5)return false;if(S.maxStep>=5)return false;if(G&&G.over)return false;return true}
@@ -808,15 +829,16 @@ function roleBrief(){const rb=ROLE_BRIEF[S.type],d=DIALOGS[rb.lead],t=T();
   const dossier=`<div class="dossier"><span><b>Strengths</b>${rb.face}</span><span><b>Weakness</b>${rb.weak}</span><span><b>Gifts</b>${giftCostText(t.ct)}</span><span><b>Secret path</b>${t.path}</span><span class="w"><b>Watch for</b>${rb.watch}</span></div>`;
   return vnBox(d.who,t.n+" briefing",`<div class="vnportrait">${d.draw("talk")}</div>`,rb.lines[S.arrLine],S.arrLine,rb.lines.length,S.arrLine===rb.lines.length-1?dossier:"")}
 /* Skip intro skips the elevator and ADMIN_0 only. The work-style briefing is never skippable. */
-function skipArrival(){elevTimers.forEach(clearTimeout);elevTimers=[];S.doorsDone=true;S.arr="role";S.arrLine=0;render()}
+/* Sounds: a new character's text box opening = swoop. Every other Continue in a conversation = text advance. */
+function skipArrival(){elevTimers.forEach(clearTimeout);elevTimers=[];S.doorsDone=true;sndCall("elevator",false);S.arr="role";S.arrLine=0;sndCall("sfx","swoop");render()}
 function arrivalAdvance(){
-  if(S.arr==="elev"){S.arr="admin";S.arrLine=0;render();return}
-  if(S.arr==="admin"){if(S.arrLine<ADMIN_LINES.length-1)S.arrLine++;else{S.arr="role";S.arrLine=0}render();return}
-  if(S.arr==="role"){const n=ROLE_BRIEF[S.type].lines.length;if(S.arrLine<n-1)S.arrLine++;else{S.arr="spawn";render();setTimeout(()=>{if(S.arr==="spawn"){S.arrived=true;render()}},1800);return}render();return}
+  if(S.arr==="elev"){S.arr="admin";S.arrLine=0;sndCall("sfx","swoop");render();return}
+  if(S.arr==="admin"){if(S.arrLine<ADMIN_LINES.length-1){S.arrLine++;sndCall("sfx","advance")}else{S.arr="role";S.arrLine=0;sndCall("sfx","swoop")}render();return}
+  if(S.arr==="role"){const n=ROLE_BRIEF[S.type].lines.length;sndCall("sfx","advance");if(S.arrLine<n-1)S.arrLine++;else{S.arr="spawn";render();setTimeout(()=>{if(S.arr==="spawn"){S.arrived=true;render()}},1800);return}render();return}
   if(S.arr==="spawn"){S.arrived=true;render()}
 }
 let elevTimers=[];
-function runElevator(){elevTimers.forEach(clearTimeout);elevTimers=[];let f=1;const el=()=>$("#flr");
+function runElevator(){elevTimers.forEach(clearTimeout);elevTimers=[];sndCall("elevator",true);let f=1;const el=()=>$("#flr");
   const stepF=()=>{f+=Math.max(1,Math.round((60-f)/6));if(f>60)f=60;if(el())el().textContent="▲ "+String(f).padStart(2,"0");if(f<60)elevTimers.push(setTimeout(stepF,90));else elevTimers.push(setTimeout(()=>{if(S.step===4&&S.arr==="elev")arrivalAdvance()},700))};
   elevTimers.push(setTimeout(stepF,500))}
 
@@ -835,12 +857,15 @@ function render(){
    else if(hud.parentNode!==wrap){wrap.insertBefore(top,wrap.firstChild);wrap.insertBefore(hud,$("#steps"))}}
   if($("#world")){fitWorld();initWorld()}else W.fitFor=null;
   if(S.step===4&&!S.arrived&&S.arr==="elev")runElevator();
-  if(S.step===4&&!S.arrived&&S.arr==="admin"&&!S.doorsDone)setTimeout(()=>{S.doorsDone=true},1600);
+  if(S.step===4&&!S.arrived&&S.arr==="admin"&&!S.doorsDone)setTimeout(()=>{S.doorsDone=true;sndCall("elevator",false)},1600);   /* elevator sound ends when the doors finish opening */
+  soundSync();
 }
 const on=(sel,fn)=>{const e=$(sel);if(e)e.onclick=fn};
 function bind(){
   if(S.step===0){
     on("#theL",()=>{if(G&&ME){G.recordAnomaly(ME,"L");S.pendingL=false}else{S.pendingL=true}render()});
+    /* one quick keystroke sound per key press in the sign-in boxes */
+    ["#em","#jc"].forEach(s=>{const el=$(s);if(el)el.addEventListener("keydown",e=>{if(e.key.length===1||e.key==="Backspace"||e.key==="Delete")sndCall("sfx","key")})});
     $("#signForm").onsubmit=e=>{e.preventDefault();const emChk=EP.Game.checkEmail($("#em").value),jcChk=EP.Game.checkJoinCode($("#jc").value);S.email=emChk.value;S.code=jcChk.value;
       if(!emChk.ok){$("#signErr").textContent=emChk.reason;return}
       if(!jcChk.ok){$("#signErr").textContent=jcChk.reason;return}
@@ -919,6 +944,20 @@ document.addEventListener("pointerdown",()=>{if(!document.body.classList.contain
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("button");if(b&&document.body.classList.contains("menucur")){b.classList.add("btngl");setTimeout(()=>b.classList.remove("btngl"),220)}});
 $("#navBack").onclick=()=>{if(!canBack())return;if(S.step===1&&S.menu!=="map"){S.menu="map";render();return}if(S.step===1){signOut();return}go(S.step-1)};
 $("#navNext").onclick=goForward;
+/* Select sound: any mouse click on a button or a ghost. Not in conversations: the elevator intro's
+   Continue and Skip intro, and Talk to Rook, use the text box sounds instead (game.js arrivalAdvance, world-map.js doUse).
+   Sound-only listeners below: never call preventDefault, stopPropagation, or return false. */
+document.addEventListener("click",e=>{if(!e.detail)return;   /* mouse only: keyboard presses report detail 0 */
+  const b=e.target.closest&&e.target.closest("button,.gwalk");if(!b||b.disabled)return;
+  if(S.step===4&&!S.arrived&&(b.id==="navNext"||b.id==="skipIntro"))return;
+  if(b.id==="usebtn"&&typeof useAction==="function"&&useAction().act==="npc")return;
+  sndCall("sfx","select")},true);
+/* Error sound: pressing any greyed-out button (Settings "Coming soon", a locked level, a gift you can't afford).
+   Sound-only listener: no preventDefault, no stopPropagation, no return false. */
+document.addEventListener("pointerdown",e=>{const b=e.target.closest&&e.target.closest("button");if(b&&b.disabled)sndCall("sfx","error")},true);
+/* Mute button: turns all sound on or off. Kept in memory for this session only. */
+function drawSndBtn(){const b=$("#sndBtn");if(!b)return;const m=!!sndCall("isMuted");b.textContent=m?"🔇 Muted":"🔊 Sound on";b.setAttribute("aria-pressed",String(m))}
+if($("#sndBtn")){$("#sndBtn").onclick=()=>{sndCall("setMuted",!sndCall("isMuted"));drawSndBtn()};drawSndBtn()}
 /* Progress board: read-only, open at any time in the game. Data comes only from Game.board(). */
 const BOARD=BoardView.mount(()=>G?G.board():null);
 $("#boardBtn").onclick=()=>BOARD.open();
