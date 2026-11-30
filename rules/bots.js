@@ -366,6 +366,7 @@ const Bots = {
      onVoteStart: bots cast their ballots when Levels 5-6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
      onGift: bot receiver answers an incoming gift immediately using game.rng.
+     onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
   hooks: {
     beforeClose(game, name) {
@@ -399,6 +400,12 @@ const Bots = {
       if (phase === "writing") Bots.submit(game);
       else if (phase === "vote") Bots.vote(game, game.round.trial.vote, game.rng);
       else if (phase === "openFloor" || phase === "giftWindow") Bots.answerAll(game, game.rng);
+    },
+    /* A Ready Check opened: every bot clicks Ready at once. No random draws.
+       Skip pure bot-only games (0 humans) so bot-only test harnesses stay in intermission until driven. */
+    onReadyCheck(game) {
+      if (!game.players.some(p => !p.isBot)) return;
+      for (const p of game.players) if (p.isBot) game.markReady(p);
     },
   },
 

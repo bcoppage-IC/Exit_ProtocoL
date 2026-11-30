@@ -148,6 +148,7 @@ Hannah's file boundaries:
   5. **Lock-in:** any player still below 0, or with an unsaved missed check-in, glitches -> Reboot -> Empathy.
   6. **Stats Update (30 s, starts when gift window closes, countdown):** earn/place points, +1 heart refill; unplaced points auto-place by bot rule while player-placed points stay.
 - **Timed steps:** first Intermission 90 s, Open Floor 90 s, L1 SOP 60 s, L2 Split Brief 180 s (twist at 90 s), L3 Mirror 30 s lobby / 1 s reveal / 75 s showtime, L4 Geek Week 180 s, L5-6 writing 180 s, Glitch Report 30 s, Gift window 30 s, Stats Update 30 s, Graduation 60 s. **Untimed:** Briefing, L5-6 vote, Intermission after L1.
+- **Ready Check (decided):** untimed one-click steps use a Ready Check. These are: Start Level / Next Level (Intermission), the Briefing's Open the floor / Go to Graduation, Run Trial on stand-in trial levels, and the All-hands that pays trial costs. Every active player must click Ready. Bots ready at once. Idle players are not counted. Timed steps are unchanged.
 
 ### Glitch, reboot, Stuck, Attendance, and idle
 - **Glitching:** any stat below 0 (0 is safe) or pending missed Attendance check-in before gift window closes. A gift bringing the stat to 0+ (or any accepted gift-window gift for attendance) cancels it and counts for Lifeline.

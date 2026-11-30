@@ -25,9 +25,10 @@ classDiagram
     +Attendance attendance
     +Economy economy
     -Timer _timer
+    -ReadyCheck _ready
     +rng  function from Rng.seeded
     +bool host
-    +hooks  onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward
+    +hooks  onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward, onReadyCheck
     +log, prompts, submissions
     +step  current step, read-only
     +over  results ran, read-only
@@ -49,6 +50,14 @@ classDiagram
     +board() public view
     +results() endings
     +checkEmail(email)$, checkJoinCode(code, expected)$
+    +markReady(), readyView() ready check
+    +toJSON(), fromJSON()$
+  }
+
+  class ReadyCheck {
+    +key  step the check is for, or none
+    +ids  players who clicked Ready
+    +openFor(key), clear(), has(id), add(id)
     +toJSON(), fromJSON()$
   }
 
@@ -211,13 +220,14 @@ classDiagram
   class Bots {
     <<plain object, not a class>>
     +SETTINGS  rates from sim_v2.py
-    +hooks  onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward
+    +hooks  onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward, onReadyCheck
     +soloGame(...), typicalSpend(type), devBuild(type, spend), makePlayer(id, name, type)
     +openFloor(), trial(), splitBrief(), mirror(), submit(), accusations(), gifts(), answer(), statsUpdate(), graduation(), vote()
     +allocate(p, n, final)
   }
 
   Game "1" *-- "1" Timer : _timer
+  Game "1" *-- "1" ReadyCheck : _ready
   Game "1" *-- "1" Economy : economy
   Game "1" *-- "1" Attendance : attendance
   Game "1" *-- "0..1" Round : current round
@@ -239,7 +249,7 @@ classDiagram
 
   Economy ..> Player : reads and updates
   Attendance ..> Player : reads and sets times
-  Bots ..> Game : connects only via hooks (onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward)
+  Bots ..> Game : connects only via hooks (onStart, onVoteStart, onTick, beforeClose, onGift, onFastForward, onReadyCheck)
   Bots ..> Economy : allocate
   Bots ..> Player : makePlayer
   Bots ..> Team : soloGame
@@ -467,5 +477,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `screen-state-cleanup` (Step 12, from commit `34bfb8e`).
+Made from the rules code on branch `ready-check-port` (from `backup/levels-4-6`, commit `78dd25d`).
 Update this diagram whenever a class in `rules/` changes.

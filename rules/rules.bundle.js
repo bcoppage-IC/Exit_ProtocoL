@@ -6287,6 +6287,35 @@ Economy.POINTS = POINTS;
 return Economy;
 })();
 
+/* ---------- rules/ReadyCheck.js ---------- */
+const ReadyCheck = (() => {
+/* Ready Check (Part 13): an untimed one-click step waits until every active player
+   (not Stuck, not idle) has clicked Ready. Bots answer at once through Bots.hooks.onReadyCheck.
+   Idle players drop out of the total, so a step never waits on someone who is away.
+   The screen reads counts only through Game.readyView(p): no names, no ids, no bot flags. */
+class ReadyCheck {
+  constructor() { this.key = null; this.ids = new Set(); }
+  /* Open the check for this step key. Same key: keep the ready set. New key (or none): reset. */
+  openFor(key) {
+    if (this.key === key) return false;
+    this.key = key;
+    this.ids = new Set();
+    return true;
+  }
+  clear() { this.key = null; this.ids = new Set(); }
+  has(id) { return this.ids.has(id); }
+  add(id) { this.ids.add(id); }
+  toJSON() { return this.key === null ? null : { key: this.key, ids: [...this.ids] }; }
+  /* Older saves have no ready field: they load with an empty set. */
+  static fromJSON(data) {
+    const r = new ReadyCheck();
+    if (data && data.key != null) { r.key = data.key; r.ids = new Set(data.ids); }
+    return r;
+  }
+}
+return ReadyCheck;
+})();
+
 /* ---------- rules/Game.js ---------- */
 const Game = (() => {
 /* Game: runs the rounds in step order and applies every rule.
@@ -6369,7 +6398,7 @@ class Game {
   /* attendance: Attendance settings (host dials): { idleMs, popupMs, maxPerRound }.
      clock: returns the time in ms. Times Attendance and the step timers. Tests pass a fake one.
      rng: the game's random numbers. Use Rng.seeded(seed) if the game will be saved (toJSON).
-     hooks (optional, not saved): { onStart(game, timerName), onVoteStart(game, vote), beforeClose(game, timerName), onTick(game, now), onGift(game, gift) }.
+     hooks (optional, not saved): { onStart(game, timerName), onVoteStart(game, vote), beforeClose(game, timerName), onTick(game, now), onGift(game, gift), onReadyCheck(game) }.
        The prototype passes Bots.hooks so bots act at the same moments as before. Base44 passes none. */
   constructor({ teams, rng = Math.random, host = false, attendance = {}, clock = () => Date.now(), hooks = {} }) {
     this.teams = teams;
@@ -6385,8 +6414,11 @@ class Game {
     this.economy = new Economy();
     this.hooks = hooks;
     this._closingPhase = null;
+    this._fastForwarding = false;
     this._timer = this._makeTimer(clock);
+    this._ready = new ReadyCheck();
     this.syncAttendance();   // starts in intermission: paused
+    this._syncReady();
   }
 
   _makeTimer(clock) {
@@ -6492,6 +6524,7 @@ class Game {
       if (this._advanceMirrorShowtime(now) && hadShowtimeTimer) closed.push("mirrorShowtime");
     }
     if (this._maybeCloseVote()) closed.push("vote");
+    this._recheckReady();
     return closed;
   }
   closeTimer(now) { return this._timer.close(now); }
@@ -6557,6 +6590,7 @@ class Game {
       }
       if (r.state === "popup" || r.state === "missed") out.push({ player: p, ...r });
     }
+    this._recheckReady();
     return out;
   }
   /* Server-ready attendance check on Game's own clock (this.now()). Checks every human player so
@@ -6616,6 +6650,73 @@ class Game {
     this.round.completed.add(action);
   }
 
+  /* ----- Ready Check (untimed one-click steps) ----- */
+  /* The current step's ready key, or null while no check is open. Only untimed one-click steps
+     have a key: intermission (Start Level / Next Level), briefing (Open the floor / Graduation),
+     a Run Trial level before runTrial (trialRun), and any trial level after the run, before
+     All-hands pays the costs (trialPay). */
+  _readyKey() {
+    const s = this.step;
+    if (s === "intermission") return this.level < 7 ? "intermission" : null;
+    if (s === "briefing") return "briefing";
+    if (s === "trial") {
+      if (this.didRun("runTrial")) return this.didRun("payTrialCosts") ? null : "trialPay";
+      return this.round.trial instanceof Trial.AutoTrial ? "trialRun" : null;
+    }
+    return null;
+  }
+  /* The click the ready check stands in for: the same call the screen used to make. */
+  _readyAdvance(key) {
+    if (key === "intermission") {
+      if (this.timer) { this.closeTimer(); return null; }
+      const round = this.startNextRound();
+      if (!this.running) this.start();
+      return round;
+    }
+    if (key === "briefing") { this.advance(); return null; }
+    if (key === "trialRun") return this.runTrial();
+    if (key === "trialPay") return this.endTrial();
+    return null;
+  }
+  /* Re-sync the check with the current step. Fires the bot hook only when a new check opens. */
+  _syncReady() {
+    if (this._fastForwarding) { this._ready.clear(); return; }
+    const key = this._readyKey();
+    if (this._ready.openFor(key) && key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+  }
+  _readyActive() { return this.players.filter(p => p.isActive()); }
+  /* Every active player ready (0 active: advance at once). Runs the step's normal advance. */
+  _recheckReady() {
+    const key = this._ready.key;
+    if (!key) return null;
+    if (this._readyActive().some(p => !this._ready.has(p.id))) return null;
+    this._ready.clear();
+    const result = this._readyAdvance(key);
+    return { key, result };
+  }
+  /* A player clicks Ready. Refused when no check is open, or the player is Stuck, idle, or already ready. */
+  markReady(p) {
+    if (!this._ready.key) return { ok: false, reason: "No ready check is open." };
+    if (!this.players.includes(p)) return { ok: false, reason: "Not a player in this game." };
+    if (p.isStuck()) return { ok: false, reason: "Stuck players cannot ready up." };
+    if (p.idle) return { ok: false, reason: "Idle players cannot ready up." };
+    if (this._ready.has(p.id)) return { ok: false, reason: "Already ready." };
+    this._ready.add(p.id);
+    const done = this._recheckReady();
+    return { ok: true, advanced: !!done, result: done ? done.result : null };
+  }
+  /* All the screen may see: the step, the counts, and whether this player is ready. No names or ids. */
+  readyView(p) {
+    if (!this._ready.key) return null;
+    const active = this._readyActive();
+    return {
+      step: this._ready.key,
+      readyCount: active.filter(q => this._ready.has(q.id)).length,
+      total: active.length,
+      iAmReady: !!p && this._ready.has(p.id),
+    };
+  }
+
   /* Move to the next step. Refused if the current step is not finished. */
   advance() {
     if (this.step === "intermission") throw new Error("Intermission. Call startNextRound.");
@@ -6640,6 +6741,7 @@ class Game {
     }
     this.syncAttendance();
     this.refreshTimer();
+    this._syncReady();
     return step;
   }
   setTrialForTest(trial) {
@@ -6658,6 +6760,7 @@ class Game {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
+    this._syncReady();
   }
 
   startNextRound() {
@@ -6674,6 +6777,7 @@ class Game {
     this.quietHeartBuff();
     this.syncAttendance();   // briefing: paused
     this.refreshTimer();
+    this._syncReady();
     return this.round;
   }
 
@@ -6708,6 +6812,8 @@ class Game {
     const timerIs = name => !!(this._timer.current && this._timer.current.name === name);
 
     try {
+      this._fastForwarding = true;
+      this._ready.clear();
       setBotPilot(true);
       let guard = 0;
       while (!(this.level === targetLevel && this.step === "briefing")) {
@@ -6823,6 +6929,8 @@ class Game {
       }
       this.syncAttendance(now);
       this.refreshTimer();
+      this._fastForwarding = false;
+      this._syncReady();
     }
     return this.round;
   }
@@ -6887,6 +6995,7 @@ class Game {
   scoreSop(team, built, steps, endless) {
     const out = this.sop().scoreSop(team, built, steps, endless, this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
     return out;
   }
   /* The team's shared SOP board (Level 1): the steps in board order. Any active teammate can edit it. */
@@ -6933,6 +7042,7 @@ class Game {
       }
     }
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   splitBrief() {
@@ -6943,6 +7053,7 @@ class Game {
   closeSplitBrief() {
     const ranking = this.splitBrief().closeSplitBrief(this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   _splitBriefWhy() {
@@ -7012,6 +7123,7 @@ class Game {
   closeGeekWeek() {
     const ranking = this.geekWeek().close(this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   _geekWeekWhy() {
@@ -7329,6 +7441,7 @@ class Game {
       : this.mirrorShowtimeSecondsLeft(this.now());
     const ranking = t.closeMirror(this.round, this.teams, { showtimeSecondsLeft: sec });
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   mirrorConnect(playerOrId) {
@@ -7604,13 +7717,16 @@ class Game {
     this.mustBe("trial");
     const ranking = this.round.trial.runTrial(this.round, this.teams);
     this.refreshTimer();
+    this._syncReady();
     return ranking;
   }
   payTrialCosts() {
     this.mustBe("trial");
     if (!this.didRun("runTrial")) throw new Error("Run the trial first (runTrial).");
     this.once("payTrialCosts");
-    return this.economy.payTrialCosts(this.players, this.round);
+    const out = this.economy.payTrialCosts(this.players, this.round);
+    this._syncReady();
+    return out;
   }
   /* Trial over: pay the cost (the trial must have run), then move to the Glitch Report. Returns the payments. */
   endTrial() {
@@ -7754,6 +7870,7 @@ class Game {
     }
     this.round.gritBonus = gritBonus;
     this.refreshTimer();
+    this._syncReady();
     return gritBonus;
   }
 
@@ -7775,6 +7892,7 @@ class Game {
       submissions: clone(this.submissions),
       attendance: { ...this.attendance.settings },
       rng: this.rng.getState(),
+      ready: this._ready.toJSON(),
       ...this._timer.toJSON(),
     };
   }
@@ -7791,14 +7909,16 @@ class Game {
     Object.assign(g, {
       teams, players, rng, host: data.host, level: data.level, round: null,
       log: data.log.map(x => ({ ...x })), prompts: data.prompts.map(x => ({ ...x })), submissions: data.submissions.map(x => ({ ...x })),
-      attendance: new Attendance(data.attendance), economy: new Economy(), hooks, _closingPhase: null,
+      attendance: new Attendance(data.attendance), economy: new Economy(), hooks, _closingPhase: null, _fastForwarding: false,
     });
+    g._ready = ReadyCheck.fromJSON(data.ready);
     g._timer = g._makeTimer(clock);
     g._timer.restore({ running: data.running, timer: data.timer });
     if (data.round) {
       g.round = Round.fromJSON(data.round, { byId, trialFromJSON: d => Trial.fromJSON(d, { rng, teams, byId }) });
       if (g.round.trial instanceof Trial.SplitBriefTrial) g._wireSplitBrief(g.round.trial);
     }
+    g._syncReady();
     if (tick) g.tick();
     return g;
   }
@@ -8407,6 +8527,7 @@ const Bots = {
      onVoteStart: bots cast their ballots when Levels 5-6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
      onGift: bot receiver answers an incoming gift immediately using game.rng.
+     onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
   hooks: {
     beforeClose(game, name) {
@@ -8441,6 +8562,12 @@ const Bots = {
       else if (phase === "vote") Bots.vote(game, game.round.trial.vote, game.rng);
       else if (phase === "openFloor" || phase === "giftWindow") Bots.answerAll(game, game.rng);
     },
+    /* A Ready Check opened: every bot clicks Ready at once. No random draws.
+       Skip pure bot-only games (0 humans) so bot-only test harnesses stay in intermission until driven. */
+    onReadyCheck(game) {
+      if (!game.players.some(p => !p.isBot)) return;
+      for (const p of game.players) if (p.isBot) game.markReady(p);
+    },
   },
 
   /* Level 4 Geek Week bots: solve their own puzzle queue on a seeded pace (all times and mistakes
@@ -8473,5 +8600,5 @@ const Bots = {
 return Bots;
 })();
 
-globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Level4Data, GeekWeekTrial, Attendance, Timer, Economy, Game, Bots });
+globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Level4Data, GeekWeekTrial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
 })();

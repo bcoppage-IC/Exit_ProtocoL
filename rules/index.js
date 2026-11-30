@@ -25,5 +25,6 @@ export { GeekWeekTrial } from "./Level4Parts.js";
 export { Attendance } from "./Attendance.js";
 export { Timer } from "./Timer.js";
 export { Economy } from "./Economy.js";
+export { ReadyCheck } from "./ReadyCheck.js";
 export { Game } from "./Game.js";
 export { Bots } from "./bots.js";
