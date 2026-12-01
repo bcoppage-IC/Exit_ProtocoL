@@ -32,6 +32,7 @@ const TESTS = [
   "check_bug_bash_bank",
   "check_level7",
   "check_gauntlet",
+  "check_gauntlet_puzzles",
   "check_screen_rules",
   "check_rules_guard",
 ];

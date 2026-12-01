@@ -37,14 +37,25 @@ function openGauntlet(x) {
   return x.g.round.trial;
 }
 const stateOf = (t, p) => t.toJSON().players.find(([id]) => id === p.id)[1];
-const answerOf = (t, p) => stateOf(t, p).puzzles[stateOf(t, p).cur].correct;
+/* The real room puzzles: a test plays the puzzle's own bot inputs (rebuilt from the saved state,
+   never from a player view) through Game, like a player would. miss = one more mistake; hit = solve. */
+const pzOf = (t, p) => { const st = stateOf(t, p); return EP.GauntletPuzzles.fromJSON(st.puzzles[st.cur]); };
+function miss(g, t, p) {
+  const before = stateOf(t, p).rooms[stateOf(t, p).cur].mistakes;
+  for (let k = 0; k < 30; k++) { const r = g.gauntletAnswer(p, pzOf(t, p).botMove(true)); if (!r.ok || r.mistakes > before) return r; }
+  return { ok: false, reason: "no mistake" };
+}
+function hit(g, t, p) {
+  for (let k = 0; k < 60; k++) { const r = g.gauntletAnswer(p, pzOf(t, p).botMove(false)); if (!r.ok || r.correct) return r; }
+  return { ok: false, reason: "not solved" };
+}
 const setAll = (p, v) => { for (const k of KEYS) p.setAttrsForTest({ [k]: Math.min(v, p.max(k)) }); };
 /* Solve the current room with `wrong` mistakes, then settle (pay and reward as given). */
 function solveRoom(g, t, p, wrong = 0, pay = null, reward = null) {
-  const st = stateOf(t, p), idx = st.cur, ans = st.puzzles[idx].correct;
+  const idx = stateOf(t, p).cur;
   g.gauntletOpenRoom(p, GAUNTLET.ROOMS[idx].id);
-  for (let k = 0; k < wrong; k++) g.gauntletAnswer(p, (ans + 1) % GAUNTLET.PLACEHOLDER_OPTIONS.length);
-  g.gauntletAnswer(p, ans);
+  for (let k = 0; k < wrong; k++) miss(g, t, p);
+  hit(g, t, p);
   const payStat = pay || KEYS.reduce((m, k) => (p.attr(k) > p.attr(m) ? k : m), KEYS[0]);
   const rewardStat = reward || KEYS.find(k => p.max(k) - p.attr(k) >= 3) || KEYS[0];
   return g.gauntletSettle(p, payStat, rewardStat);
@@ -80,7 +91,7 @@ console.log("-- 2. Rooms open only in order");
   expect("a room that is not current is refused", !r1.ok && /current room/.test(r1.reason), r1.reason);
   expect("an unknown room is refused", !x.g.gauntletOpenRoom(me, "basement").ok);
   expect("the current room opens", x.g.gauntletOpenRoom(me, "allskate").ok && x.g.gauntletView(me).roomOpen && !!x.g.gauntletView(me).puzzle);
-  x.g.gauntletAnswer(me, answerOf(t, me));
+  hit(x.g, t, me);
   const r2 = x.g.gauntletOpenRoom(me, "reception");
   expect("the next room stays shut until this one is settled", !r2.ok && /Settle/.test(r2.reason), r2.reason);
   x.g.gauntletSettle(me, "grit", "focus");
@@ -102,7 +113,7 @@ console.log("-- 3. Settle: cost from the stat you pick, reward to the stat you p
   /* Paying: only a stat that stays at 0 or more after hearts cover it. */
   const y = mkGame(5, [0]); const ty = openGauntlet(y); const p = y.ps[0];
   setAll(p, 3); p.setAttrsForTest({ composure: 0 }); while (p.heartCount() > 0) p.hearts.spend(1);
-  y.g.gauntletOpenRoom(p, "allskate"); y.g.gauntletAnswer(p, answerOf(ty, p));
+  y.g.gauntletOpenRoom(p, "allskate"); hit(y.g, ty, p);
   const bad = y.g.gauntletSettle(p, "composure", "focus");
   expect("a stat at 0 with no hearts cannot pay: refused", !bad.ok && /cannot pay/.test(bad.reason), bad.reason);
   const ok = y.g.gauntletSettle(p, "grit", "focus");
@@ -110,7 +121,7 @@ console.log("-- 3. Settle: cost from the stat you pick, reward to the stat you p
   const z = mkGame(6, [0]); const tz = openGauntlet(z); const q = z.ps[0];
   setAll(q, 9);
   for (const k of KEYS) q.setAttrsForTest({ [k]: q.max(k) });
-  z.g.gauntletOpenRoom(q, "allskate"); z.g.gauntletAnswer(q, answerOf(tz, q));
+  z.g.gauntletOpenRoom(q, "allskate"); hit(z.g, tz, q);
   const full = z.g.gauntletSettle(q, "grit", "grit");
   expect("a full stat can take the reward once the cost is paid from it (room after paying)", full.ok && full.placed === 1, JSON.stringify(full));
 }
@@ -120,11 +131,10 @@ console.log("-- 4. Skip only after 5 mistakes, no reward; High Tea still gives t
   const x = mkGame(7, [0]); const t = openGauntlet(x); const me = x.ps[0];
   setAll(me, 4);
   x.g.gauntletOpenRoom(me, "allskate");
-  const ans = answerOf(t, me), wrong = (ans + 1) % 4;
-  for (let k = 0; k < 4; k++) x.g.gauntletAnswer(me, wrong);
+  for (let k = 0; k < 4; k++) miss(x.g, t, me);
   const s4 = x.g.gauntletSkip(me, "grit");
   expect("4 mistakes: skip refused", !s4.ok && /5 mistakes/.test(s4.reason) && !x.g.gauntletView(me).canSkip, s4.reason);
-  x.g.gauntletAnswer(me, wrong);
+  miss(x.g, t, me);
   const before = KEYS.reduce((s, k) => s + me.attr(k), 0);
   const s5 = x.g.gauntletSkip(me, "grit");
   const after = KEYS.reduce((s, k) => s + me.attr(k), 0);
@@ -132,8 +142,7 @@ console.log("-- 4. Skip only after 5 mistakes, no reward; High Tea still gives t
   for (let i = 0; i < 4; i++) solveRoom(x.g, t, me, 0);           // reception .. wellness
   expect("now at High Tea, no keycard yet", x.g.gauntletView(me).currentRoom === "hightea" && !x.g.gauntletView(me).keycard);
   x.g.gauntletOpenRoom(me, "hightea");
-  const a2 = answerOf(t, me);
-  for (let k = 0; k < 5; k++) x.g.gauntletAnswer(me, (a2 + 1) % 4);
+  for (let k = 0; k < 5; k++) miss(x.g, t, me);
   x.g.gauntletSkip(me, "focus");
   expect("skipping High Tea still gives the keycard", x.g.gauntletView(me).keycard && x.g.gauntletView(me).currentRoom === "conf");
 }
@@ -155,9 +164,8 @@ console.log("-- 5. The buzzer and the outcome");
   expect("a finished player cannot press again", !x.g.gauntletPressBuzzer(me).ok);
   /* low: run all rooms paying from... keep the total under 24 and press: lose. */
   for (let i = 0; i < 6; i++) {
-    const st = stateOf(t, low), idx = st.cur, ans = st.puzzles[idx].correct;
-    x.g.gauntletOpenRoom(low, GAUNTLET.ROOMS[idx].id);
-    for (let k = 0; k < 5; k++) x.g.gauntletAnswer(low, (ans + 1) % 4);
+    x.g.gauntletOpenRoom(low, GAUNTLET.ROOMS[stateOf(t, low).cur].id);
+    for (let k = 0; k < 5; k++) miss(x.g, t, low);
     x.g.gauntletSkip(low, KEYS.reduce((m, k) => (low.attr(k) > low.attr(m) ? k : m), KEYS[0]));
   }
   x.g.gauntletOpenRoom(low, "conf");
@@ -277,8 +285,8 @@ console.log("-- 9. Save and load mid-trial match an uninterrupted run");
 {
   const script = [
     [5000, (g, me, t) => g.gauntletOpenRoom(me, "allskate")],
-    [9000, (g, me, t) => g.gauntletAnswer(me, (answerOf(t, me) + 1) % 4)],
-    [12000, (g, me, t) => g.gauntletAnswer(me, answerOf(t, me))],
+    [9000, (g, me, t) => miss(g, t, me)],
+    [12000, (g, me, t) => hit(g, t, me)],
     [20000, (g, me, t) => g.gauntletSettle(me, "grit", "focus")],
     [182000, (g, me, t) => { const st = stateOf(t, me); return g.gauntletClosePopup(me, st.trapId, st.wild.fakeTarget); }],
     [200000, (g, me, t) => { const st = stateOf(t, me); for (const p of g.gauntletView(me).popups) g.gauntletClosePopup(me, p.id, p.id === st.trapId ? GAUNTLET.POPUP_TARGETS.find(k => k !== st.wild.fakeTarget) : "x"); return true; }],
@@ -322,7 +330,9 @@ console.log("-- 10. Views never show answers, the trap, other players' stats or 
   expect("no stats in the view (own or others)", !/"attrs"|"focus"|"grit"|"composure"|"collab"|"initiative"/.test(v));
   const other = x.ps[1];
   expect("no other player's rooms or progress in the view", !v.includes(other.id) && !v.includes('"' + other.name + '"') || x.g.gauntletView(me).ghosts.some(gg => gg.name === other.name));
-  expect("the puzzle part never carries its answer", Object.keys(x.g.gauntletView(me).puzzle || {}).sort().join(",") === "kind,options,prompt,solved");
+  const pv = x.g.gauntletView(me).puzzle || {};
+  const order = pzOf(t, me).botMove(false).join("");
+  expect("the All Skate puzzle shows its statements, never the finish order (more in check_gauntlet_puzzles.js)", pv.kind === "finishLine" && pv.statements.length === 4 && !JSON.stringify(pv).includes(order) && !/"answer"|"t":|"truth"/.test(JSON.stringify(pv)));
   expect("the view is null for someone not in the game", x.g.gauntletView(Bots.makePlayer(999, "Outsider", "coop")) === null);
 }
 

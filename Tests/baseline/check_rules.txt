@@ -4,8 +4,8 @@ Overall graduation:  98.2%   target about 59% (16 players, Part 4b)
 Stuck:               1.5%
 
 Type          Win      Graduate   Second path
-Cooperative  98.7%    98.4%      57.0%
-Independent  98.4%    97.5%      16.2%
-Contrarian   99.1%    98.8%      14.0%
+Cooperative  98.8%    98.5%      56.7%
+Independent  98.0%    97.1%      15.7%
+Contrarian   99.2%    99.0%      13.3%
 
-Gap between types: 0.7 points  (target: 1 to 3)
+Gap between types: 1.2 points  (target: 1 to 3)

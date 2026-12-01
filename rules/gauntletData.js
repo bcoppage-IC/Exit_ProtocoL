@@ -17,6 +17,7 @@ const GAUNTLET = {
   JV_AT_SECONDS: 180,          // wild card JV: the pop-up storm
   B_AT_SECONDS: 360,           // wild card B: scatter, then the coin flip
   COIN_POINTS: 2,              // the coin flip gives +2 or -2 to a stat the player picks
+  FLASH_MS: 1500,              // Kitchen (Eavesdrop): each word shows this long, one at a time
   POPUPS: [                    // the 5 JV pop-ups; one of them is a trap
     { kind: "replyAll", title: "Reply All storm" },
     { kind: "sessionExpired", title: "Session expired" },
@@ -39,7 +40,8 @@ const GAUNTLET = {
     { id: "conf", name: "Conference Room", buzzer: true },
   ],
 
-  /* Placeholder puzzle (until the six real puzzles arrive): pick the right one of 4 symbols. */
+  /* Placeholder puzzle (kept so older saves still load): pick the right one of 4 symbols.
+     The six real puzzles and their banks live in Level7Puzzles.js and gauntletBanks.js. */
   PLACEHOLDER_OPTIONS: ["triangle", "circle", "square", "diamond"],
 
   /* Bots (seeded, zero Rng draws): seconds per room, the chance of each mistake in a room (repeats

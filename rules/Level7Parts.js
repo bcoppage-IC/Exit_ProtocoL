@@ -1,4 +1,4 @@
-/* Level 7 Graduation Gauntlet (rules framework; the six real room puzzles come next session).
+/* Level 7 Graduation Gauntlet (rules framework; the six room puzzles live in Level7Puzzles.js).
    Every player runs the rooms alone, in order, at their own pace: Host intro (no puzzle), All Skate,
    Reception, Kitchen, Breakout Room, Wellness Room, High Tea (gives the keycard), Conference Room
    (the buzzer). Only the current room can be opened. A solved room must be settled: pay ROOM_COST
@@ -15,6 +15,7 @@
    All random draws happen at start() from the seeded Rng; bots pace themselves from a pure hash
    of the saved seed (zero Rng draws). Rule code only. No screen code. Browser and Node. */
 import { GAUNTLET } from "./gauntletData.js";
+import { GauntletPuzzles } from "./Level7Puzzles.js";
 import { Player } from "./Player.js";
 import { Rng } from "./Rng.js";
 import { Trial } from "./Trial.js";
@@ -43,14 +44,18 @@ const KEYS = Player.KEYS;
 /* ----- the puzzle interface -----
    A room puzzle is a small class registered by kind. Each one:
      static create(rng, { roomId })  draws everything it needs from the seeded Rng (at trial start)
-     view()                          player-scoped view: never the answer
-     answer(input, now)              -> { ok, correct } (ok false = refused, costs nothing)
-     botSolve()                      marks it solved (bots play through the trial, not the screen)
+     open(now)                       optional: the room was opened (the Kitchen starts its flash)
+     view(now)                       player-scoped view: never the answer
+     answer(input, now)              -> { ok, correct, mistake } (ok false = refused, costs nothing;
+                                     mistake false = a step forward that is not a mistake)
+     botMove(wrong)                  internal rules path for bots: the next wrong or right input
+     note()                          optional: the clue shown once solved
+     botSolve()                      marks it solved (the placeholder's bot path)
      nextDeadline()                  its own next deadline on Game's clock, or null (optional)
      tick(now)                       reacts to its deadlines (optional)
      get solved
      toJSON(), static fromJSON(data)
-   ROOM_PUZZLES maps each puzzle room to its kind; the real puzzles replace "placeholder" there. */
+   ROOM_PUZZLES maps each puzzle room to its kind. The placeholder stays registered for older saves. */
 class PlaceholderPuzzle {
   #correct = 0;
   #solved = false;
@@ -84,8 +89,8 @@ class PlaceholderPuzzle {
     return p;
   }
 }
-const PUZZLE_KINDS = { placeholder: PlaceholderPuzzle };
-const ROOM_PUZZLES = { allskate: "placeholder", reception: "placeholder", kitchen: "placeholder", breakout: "placeholder", wellness: "placeholder", hightea: "placeholder" };
+const PUZZLE_KINDS = { placeholder: PlaceholderPuzzle, ...GauntletPuzzles.KINDS };
+const ROOM_PUZZLES = { ...GauntletPuzzles.ROOMS };
 const puzzleFromJSON = d => (PUZZLE_KINDS[d && d.kind] || PlaceholderPuzzle).fromJSON(d || {});
 
 class GauntletTrial extends Trial {
@@ -215,6 +220,8 @@ class GauntletTrial extends Trial {
     if (idx !== st.cur) return { ok: false, reason: "Only your current room can be opened: " + ROOMS[st.cur].name + "." };
     st.rooms[idx].opened = true;
     if (st.rooms[idx].status === "available") st.rooms[idx].status = "open";
+    const pz = st.puzzles[idx];
+    if (pz && pz.open && st.pending == null) pz.open(now);
     return { ok: true, roomId, buzzer: !!ROOMS[idx].buzzer };
   }
   answer(player, input, now = null) {
@@ -227,9 +234,11 @@ class GauntletTrial extends Trial {
     if (st.pending != null) return { ok: false, reason: "Settle this room first." };
     const r = puzzle.answer(input, now);
     if (!r.ok) return r;
+    const mistake = !r.correct && r.mistake !== false;
     if (r.correct) { room.status = "solved"; st.pending = st.cur; }
-    else room.mistakes += 1;
-    return { ok: true, correct: r.correct, mistakes: room.mistakes, canSkip: !r.correct && room.mistakes >= GAUNTLET.SKIP_AFTER_MISTAKES };
+    else if (mistake) room.mistakes += 1;
+    const { ok, correct, mistake: _m, ...more } = r;
+    return { ...more, ok: true, correct: r.correct, mistake, mistakes: room.mistakes, canSkip: !r.correct && room.mistakes >= GAUNTLET.SKIP_AFTER_MISTAKES };
   }
   settle(player, payStat, rewardStat, now = null) {
     const st = this.#st(player);
@@ -402,8 +411,10 @@ class GauntletTrial extends Trial {
     return out;
   }
 
-  /* Player-scoped view: only this player's own progress. Never answers, the trap, or bot flags. */
-  viewFor(player) {
+  /* Player-scoped view: only this player's own progress. Never answers, the trap, or bot flags.
+     now: Game's clock (the Kitchen shows only the word flashing right now). notes: the clues of
+     solved rooms (the Watcher's message, the sharpened board note). */
+  viewFor(player, now = null) {
     const st = this.#state.get(player);
     if (!st) return null;
     const idx = st.cur, room = st.rooms[idx];
@@ -414,7 +425,8 @@ class GauntletTrial extends Trial {
       currentRoomName: ROOMS[idx].name,
       rooms: ROOMS.map((r, i) => ({ id: r.id, name: r.name, status: st.rooms[i].status, mistakes: st.rooms[i].mistakes })),
       roomOpen: room.opened,
-      puzzle: room.opened && puzzle && st.pending == null && !st.finished ? puzzle.view() : null,
+      puzzle: room.opened && puzzle && st.pending == null && !st.finished ? puzzle.view(now) : null,
+      notes: ROOMS.map((r, i) => (st.puzzles[i] && st.puzzles[i].solved && st.puzzles[i].note ? { roomId: r.id, ...st.puzzles[i].note() } : null)).filter(Boolean),
       mistakes: room.mistakes,
       canSkip: !!puzzle && st.pending == null && room.mistakes >= GAUNTLET.SKIP_AFTER_MISTAKES,
       pendingSettle: pendingRoom ? { roomId: ROOMS[st.pending].id, cost: GAUNTLET.ROOM_COST, reward: GauntletTrial.reward(pendingRoom.mistakes) } : null,
@@ -495,13 +507,11 @@ class GauntletTrial extends Trial {
     const room = st.rooms[idx];
     let r;
     if (m >= GAUNTLET.SKIP_AFTER_MISTAKES && this.#pct(player, "skip", idx) < pr.skipPercent) {
-      room.mistakes = GAUNTLET.SKIP_AFTER_MISTAKES;
+      while (room.mistakes < GAUNTLET.SKIP_AFTER_MISTAKES && this.#botTry(player, st, idx, true, at)) { /* wrong attempts */ }
       r = this.skip(player, this.#botPayStat(player), at);
     } else {
-      room.mistakes = m;
-      st.puzzles[idx].botSolve();
-      room.status = "solved";
-      st.pending = idx;
+      while (room.mistakes < m && this.#botTry(player, st, idx, true, at)) { /* wrong attempts */ }
+      for (let g = 0; g < 60 && st.pending == null; g++) if (!this.#botTry(player, st, idx, false, at)) break;
       r = this.settle(player, this.#botPayStat(player), this.#botRewardStat(player, GauntletTrial.reward(m)), at);
       if (!r.ok) {   // the picks did not fit: try every pay and reward stat in order
         outer: for (const a of KEYS) for (const b of KEYS) { r = this.settle(player, a, b, at); if (r.ok) break outer; }
@@ -509,6 +519,22 @@ class GauntletTrial extends Trial {
     }
     st.bot.at = at + this.#roomMs(player, st.cur);
     return r;
+  }
+
+  /* One bot attempt through the same answer path players use. A wrong attempt plays inputs until
+     the room counts one more mistake (High Tea: down a wrong branch until it loops); a right one
+     plays the next correct input. The input comes from the puzzle's internal rules path (botMove),
+     never from a player view. Returns false if the puzzle refused (stop). */
+  #botTry(player, st, idx, wrong, at) {
+    const pz = st.puzzles[idx], room = st.rooms[idx];
+    if (!pz.botMove) { if (!wrong) { pz.botSolve(); room.status = "solved"; st.pending = idx; } else room.mistakes += 1; return true; }
+    const before = room.mistakes;
+    for (let g = 0; g < 30; g++) {
+      const r = this.answer(player, pz.botMove(wrong), at);
+      if (!r.ok) return false;
+      if (wrong ? room.mistakes > before : true) return true;
+    }
+    return false;
   }
 
   /* No team ranking: the Gauntlet decides each player's outcome. */

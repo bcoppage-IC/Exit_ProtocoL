@@ -1300,7 +1300,7 @@ class Game {
       isStuck: pl.isStuck(),
     };
     if (!g.started) return { ...base, ghosts: [] };
-    return { ...base, ...g.viewFor(pl), ghosts: g.ghosts() };
+    return { ...base, ...g.viewFor(pl, this.now()), ghosts: g.ghosts() };
   }
   _mirrorWhy() {
     return this.wrongStep("trial") || (!(this.round.trial instanceof Trial.MirrorTrial) ? "This level has no Mirror trial." : null);

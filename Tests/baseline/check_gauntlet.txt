@@ -44,9 +44,9 @@ PASS  while a pop-up is open, other actions are refused
 PASS  the trap's fake close spawns 2 more pop-ups (the trap stays)  -> {"ok":true,"closed":false,"spawned":2,"open":7}
 PASS  every pop-up closes; actions work again
 PASS  JV fires only once
-PASS  at 360 s B: scattered to another room, the open puzzle closes (progress kept), a coin to place  -> reception / 2
+PASS  at 360 s B: scattered to another room, the open puzzle closes (progress kept), a coin to place  -> kitchen / -2
 PASS  while the coin is pending, other actions are refused
-PASS  placing the coin applies it to the stat you pick  -> {"ok":true,"stat":"focus","applied":2}
+PASS  placing the coin applies it to the stat you pick  -> {"ok":true,"stat":"focus","applied":-2}
 PASS  one long sleep: JV and B each fired once for the idle-handed human (5 pop-ups spawned, coin drawn)  -> {"jv":true,"b":true,"seq":5}
 PASS  the bot hook never got a time past the deadline  -> 0
 PASS  the trial closed at the deadline
@@ -60,7 +60,7 @@ PASS  Stuck players cannot act  -> Stuck players cannot act.
 PASS  at the timeout the idle player becomes a ghost with a halo
 -- 8. Bots: seeded, zero Rng draws, every action before the deadline
 PASS  bot play costs zero Rng draws
-PASS  no bot action after the deadline  -> 203 actions
+PASS  no bot action after the deadline  -> 215 actions
 PASS  typical bots reach the buzzer in time  -> 15 of 15
 PASS  ticked, slept, and results() fast-forward give identical runs and endings
 -- 9. Save and load mid-trial match an uninterrupted run
@@ -71,7 +71,7 @@ PASS  and its results() ends the old way (no Gauntlet)
 PASS  no answer, trap id, fake button, wild-card draws or bot flags in the view
 PASS  no stats in the view (own or others)
 PASS  no other player's rooms or progress in the view
-PASS  the puzzle part never carries its answer
+PASS  the All Skate puzzle shows its statements, never the finish order (more in check_gauntlet_puzzles.js)
 PASS  the view is null for someone not in the game
 
 65 passed, 0 failed

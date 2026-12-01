@@ -1,0 +1,87 @@
+-- A1. All Skate (Finish Line): exactly one order gives every team exactly one true statement
+PASS  at least 6 puzzles; each team says exactly 2 things  -> 7 puzzles
+PASS  all 24 orders tested: exactly one order works for every puzzle  -> CADB BCAD CDAB DCAB BDCA ACDB CBDA
+PASS  the answers differ across the bank and none is A, B, C, D
+PASS  in the answer, each team has one true and one false statement
+-- A2. Reception (Badge Barcode): unique patterns per key, and the barcode decodes to the word
+PASS  at least 6 words, 4 to 6 letters, all capitals  -> KETTLE,SNACK,COFFEE,TOAST,SPOON,FRIDGE,BAGEL,SINK
+PASS  300 seeded keys: 10 letters, every letter's pattern unique, the barcode decodes to the word  -> ok
+PASS  every word in the bank comes up  -> 8 of 8
+-- A3. Kitchen (Eavesdrop): at least 16 distinct beginner words; sets of 4 distinct words
+PASS  at least 16 distinct single words  -> 20 words
+PASS  every set has 4 distinct bank words (50 seeds x 6 sets)
+PASS  FLASH_MS starts at 1500 ms; the Watcher (NULL) points to the Breakout Room
+-- A4. Breakout Room (Wiped Board): each hint fits exactly one label; no decoy fits any hint
+PASS  at least 3 flows, each 6 boxes and 2 decoys  -> 4 flows
+PASS  every hint fits exactly its own label, no decoy fits any hint, decoys share a first letter with a real label  -> Sprint board:true Bug fix:true New feature:true First week:true
+PASS  every sharpened note points to the Wellness Room
+-- A5. Wellness Room (Soften the Message): exactly 3 harsh phrases, each with exactly 1 right replacement
+PASS  at least 3 messages  -> 4
+PASS  each message: 3 harsh phrases, 3 distinct choices each, the bank's first is the one right choice, some calm phrases
+PASS  no profanity or insults anywhere in the bank
+PASS  the sign-off is exactly 'See you at 4. The guest holds the key.'
+-- A6. High Tea (Escape the Loop): one loop-free path to Done; every wrong branch loops back
+PASS  at least 3 flowcharts; the sponsor's opening is exact
+PASS  8 to 10 boxes, 3 decisions, a 2 or 3 sentence story; only the facts reach Done (all 8 choices tried); every wrong branch loops to an earlier box, one after 2 steps  -> s>d1>d2>b>d3>done  |  s>d1>d2>b>d3>done  |  s>d1>d2>a>d3>done
+-- B1. Every room has its real puzzle; the same seed gives the same puzzles
+PASS  rooms 1 to 6: finishLine, badgeBarcode, eavesdrop, wipedBoard, softenMessage, escapeLoop  -> finishLine,badgeBarcode,eavesdrop,wipedBoard,softenMessage,escapeLoop
+PASS  same seed, same puzzles for every player
+PASS  another seed, different puzzles
+PASS  each player gets their own draw
+-- B2. All Skate: wrong order is one mistake; incomplete is refused; right order solves
+PASS  view: 4 teams with 2 statements each in plain words  -> We finished ahead of Team D. / Team C finished ahead of us.
+PASS  view never holds the order, raw statements or true/false flags
+PASS  three teams: refused, no mistake
+PASS  wrong order: one mistake
+PASS  right order: solved
+-- B3. Reception: capitals and spaces do not matter; a wrong word is one mistake
+PASS  view: a 10-letter key card and the badge barcode
+PASS  view never holds the word
+PASS  empty: refused, no mistake
+PASS  wrong word: one mistake
+PASS  the word in small letters with spaces: solved  -> " s n a c k "
+-- B4. Kitchen: one word at a time on Game's clock; a wrong try is a mistake and a new set flashes
+PASS  the flash starts when the room opens; each word shows for FLASH_MS, only the current one in the view  -> DATA,WIFI,LAPTOP,SERVER
+PASS  after the flash: no words in the view, type now
+PASS  reload mid-flash: the same word at the same time, same start  -> WIFI
+PASS  reopening never restarts the flash
+PASS  empty: refused, no mistake
+PASS  three of the four words: one mistake, and a new seeded set flashes from now
+PASS  the new set differs from the first  -> FOLDER,BUG,EMAIL,SERVER
+PASS  all four in any order, any capitals, extra spaces: solved
+PASS  once solved, the Watcher (NULL) says: Someone keeps slipping in and out of the Breakout Room.
+-- B5. Breakout Room: every box needs a label; a wrong check is one mistake; the note sharpens
+PASS  view: 6 boxes with hints, 8 labels, a faded note
+PASS  view never says which label goes where or which are decoys
+PASS  five labels: refused, no mistake
+PASS  the same label twice: refused
+PASS  a wrong board: one mistake
+PASS  the right board: solved, and the note sharpens toward the Wellness Room
+-- B6. Wellness Room: click a harsh phrase, then pick; a wrong click and a wrong pick are one mistake each
+PASS  view: the message in phrases, the fixed sign-off, no choices yet
+PASS  view never marks the harsh phrases or holds the right replacements
+PASS  pick before a click: refused
+PASS  clicking a calm phrase: one mistake
+PASS  clicking a harsh phrase: no mistake, 3 choices appear (never marked)
+PASS  a wrong pick: one mistake, the phrase stays selected
+PASS  the right pick softens the phrase
+PASS  clicking a softened phrase: refused
+PASS  all three softened: solved with 2 mistakes
+-- B7. High Tea: one connected box at a time; a wrong branch looks like progress, then loops back
+PASS  view: the sponsor's opening, the story, every box, only the current box's exits
+PASS  view never holds the decision answers or the other boxes' arrows
+PASS  a box that is not connected: refused, no mistake
+PASS  the wrong branch's first 2 boxes count as progress (no mistake)
+PASS  save and load mid-path keeps the path
+PASS  then it loops: one mistake, back to the last decision box  -> d2
+PASS  following the story's facts reaches Done: solved
+PASS  reaching Done gives the keycard
+-- B8. Save and load mid-puzzle for all six: the reloaded game ends the same as the uninterrupted one
+PASS  All Skate, Reception, Kitchen (mid-flash), Breakout, Wellness (mid-message), High Tea (mid-path): same view after reload, same finish  -> allskate:true reception:true kitchen:true breakout:true wellness:true hightea:true
+-- B9. Bots finish rooms with the real puzzles (through the answer path), and only before the deadline
+PASS  every settled room's real puzzle is solved; every skipped one is not (5+ mistakes)  -> 96 settled, 0 skipped
+PASS  bot mistakes went through the real puzzles (Kitchen: one new set per mistake; High Tea ends at Done)
+PASS  bots draw nothing from the Rng after the start
+PASS  every bot finished by the buzzer before the deadline  -> 16 of 16 by buzzer
+
+70 passed, 0 failed

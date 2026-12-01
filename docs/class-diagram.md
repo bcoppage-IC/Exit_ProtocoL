@@ -392,19 +392,62 @@ classDiagram
     +fireWild(at)  JV pop-ups at 180 s, B scatter and coin at 360 s, once each
     +closePopup(), applyCoin(), ghostRoom(), close(now)
     +outcomeFor(), finished(), byBuzzer(), ghosts()  crown or halo
-    +viewFor(player)  own run only, no answers, no trap
+    +viewFor(player, now)  own run only, no answers, no trap; notes of solved rooms
     +setBotProfile(name), botDueAt(player), botAct(player, at)
     +rank() returns []  (no team ranking)
     +toJSON(), fromJSON(data, opts)$
   }
   class PlaceholderPuzzle {
-    Level7Parts.js, until the room puzzles are built
+    Level7Parts.js, kept so older saves load
     -int #correct
     -bool #solved
   }
+  class GauntletPuzzles {
+    <<Level7Puzzles.js>>
+    +KINDS, ROOMS  room -> puzzle kind
+    +fromJSON(d)
+    each puzzle: create(rng)$, open(now), view(now), answer(input, now) -> ok, correct, mistake, botMove(wrong), note(), toJSON(), fromJSON(d)$
+  }
+  class FinishLinePuzzle {
+    All Skate
+    -int #bank
+    +solutions(entry)$, truth(s, order)$
+  }
+  class BadgeBarcodePuzzle {
+    Reception
+    -int #word
+    -array #key  seeded letter -> bars
+  }
+  class EavesdropPuzzle {
+    Kitchen
+    -int #setSeed, #setIndex
+    -int #flashStart  Game clock, saved
+    +wordsFor(seed, k)$
+  }
+  class WipedBoardPuzzle {
+    Breakout Room
+    -int #flow
+    -array #labels  seeded order
+    +fits(label, hint)$
+  }
+  class SoftenMessagePuzzle {
+    Wellness Room
+    -int #msg
+    -map #orders, #fixed, #selected
+  }
+  class EscapeLoopPuzzle {
+    High Tea
+    -int #chart
+    -array #path
+    +exits(box)$
+  }
+  class GauntletBanks {
+    <<data, gauntletBanks.js>>
+    +GAUNTLET_BANKS  allskate, reception, kitchen, breakout, wellness, hightea
+  }
   class GauntletData {
     <<data, gauntletData.js>>
-    +GAUNTLET  LEVEL_SECONDS, ROOM_COST, REWARD_BASE, REWARD_PER_MISTAKE, SKIP_AFTER_MISTAKES, JV_AT_SECONDS, B_AT_SECONDS, COIN_POINTS, POPUPS, ROOMS, BOT_PROFILES
+    +GAUNTLET  LEVEL_SECONDS, FLASH_MS, ROOM_COST, REWARD_BASE, REWARD_PER_MISTAKE, SKIP_AFTER_MISTAKES, JV_AT_SECONDS, B_AT_SECONDS, COIN_POINTS, POPUPS, ROOMS, BOT_PROFILES
   }
   class BugBashData {
     <<data, bugBashData.js>>
@@ -523,7 +566,15 @@ classDiagram
   BlindBuildTrial ..> BlindBuildData : reads constants
   BugBashTrial ..> BugBashData : reads constants and puzzles
   GauntletTrial ..> GauntletData : reads constants and rooms
-  GauntletTrial *-- PlaceholderPuzzle : one per room (plug-in)
+  GauntletTrial *-- PlaceholderPuzzle : older saves
+  GauntletTrial ..> GauntletPuzzles : one real puzzle per room (plug-in)
+  GauntletPuzzles *-- FinishLinePuzzle
+  GauntletPuzzles *-- BadgeBarcodePuzzle
+  GauntletPuzzles *-- EavesdropPuzzle
+  GauntletPuzzles *-- WipedBoardPuzzle
+  GauntletPuzzles *-- SoftenMessagePuzzle
+  GauntletPuzzles *-- EscapeLoopPuzzle
+  GauntletPuzzles ..> GauntletBanks : reads banks
   SplitBriefTrial ..> Scenarios : reads scenario data
   MirrorTrial "1" *-- "1" MirrorLobby : #lobby
   MirrorTrial "1" *-- "1" SetupCrew : #setup

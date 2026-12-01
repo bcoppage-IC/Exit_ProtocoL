@@ -6972,6 +6972,7 @@ const GAUNTLET = {
   JV_AT_SECONDS: 180,          // wild card JV: the pop-up storm
   B_AT_SECONDS: 360,           // wild card B: scatter, then the coin flip
   COIN_POINTS: 2,              // the coin flip gives +2 or -2 to a stat the player picks
+  FLASH_MS: 1500,              // Kitchen (Eavesdrop): each word shows this long, one at a time
   POPUPS: [                    // the 5 JV pop-ups; one of them is a trap
     { kind: "replyAll", title: "Reply All storm" },
     { kind: "sessionExpired", title: "Session expired" },
@@ -6994,7 +6995,8 @@ const GAUNTLET = {
     { id: "conf", name: "Conference Room", buzzer: true },
   ],
 
-  /* Placeholder puzzle (until the six real puzzles arrive): pick the right one of 4 symbols. */
+  /* Placeholder puzzle (kept so older saves still load): pick the right one of 4 symbols.
+     The six real puzzles and their banks live in Level7Puzzles.js and gauntletBanks.js. */
   PLACEHOLDER_OPTIONS: ["triangle", "circle", "square", "diamond"],
 
   /* Bots (seeded, zero Rng draws): seconds per room, the chance of each mistake in a room (repeats
@@ -7012,9 +7014,599 @@ const GAUNTLET = {
 return GAUNTLET;
 })();
 
+/* ---------- rules/gauntletBanks.js ---------- */
+const GAUNTLET_BANKS = (() => {
+/* Level 7 Graduation Gauntlet puzzle banks: the content for the six room puzzles. Pure data.
+   No Rng draws, no timers, no DOM (Screen State Rule). The puzzle classes in Level7Puzzles.js
+   pick from these banks with the seeded Rng at trial start. Every entry is proven by
+   Tests/check_gauntlet_puzzles.js (unique answers, hints, loops). Beginner words only, work-appropriate,
+   no real people or company data. Answers never reach a player view.
+
+   allskate   Finish Line: each team (A to D) makes 2 statements about the finish order; for every team
+              exactly one is true. Statement kinds: { t: "pos", team, n } "<team> finished nth" and
+              { t: "before", a, b } "<a> finished ahead of <b>". The comment shows the one valid order.
+   reception  Badge Barcode: 4 to 6 letter words that point to the Kitchen. Each puzzle gets its own
+              seeded key (letter -> 4-bar pattern of thick "1" and thin "0" bars) with decoy letters.
+   kitchen    Eavesdrop: single beginner tech words; 4 at a time flash for GAUNTLET.FLASH_MS each.
+   breakout   Wiped Board: 6 boxes in a flow, each with a faint hint ("_" is a wiped letter; the hint
+              keeps the label's length and spaces), plus 2 decoy labels that fit no hint. A note
+              sharpens when the board is right and points to the Wellness Room.
+   wellness   Soften the Message: phrases of a stressed message; 3 are harsh, each with 3 replacements
+              (the first listed is the right one; the puzzle shuffles them). The sign-off is fixed.
+   hightea    Escape the Loop: the sponsor's opening, a short story with facts, and a flowchart from
+              Start to Done with 3 yes-or-no decision boxes ("answer" is what the story's facts decide).
+              A wrong branch runs through 1 or 2 steps, then its arrow points back to an earlier box. */
+
+const GAUNTLET_BANKS = {
+  allskate: {
+    title: "Finish Line",
+    prompt: "Four teams raced at All Skate. Each team said two things about the finish order: one is true and one is false. Put the teams in finish order.",
+    puzzles: [
+      { A: [{ t: "pos", team: "B", n: 1 }, { t: "pos", team: "B", n: 4 }],
+        B: [{ t: "before", a: "A", b: "D" }, { t: "pos", team: "D", n: 4 }],
+        C: [{ t: "pos", team: "C", n: 4 }, { t: "before", a: "C", b: "A" }],
+        D: [{ t: "pos", team: "C", n: 3 }, { t: "before", a: "A", b: "B" }] },   // CADB
+      { A: [{ t: "before", a: "D", b: "A" }, { t: "before", a: "C", b: "A" }],
+        B: [{ t: "before", a: "B", b: "D" }, { t: "pos", team: "D", n: 3 }],
+        C: [{ t: "before", a: "B", b: "C" }, { t: "before", a: "D", b: "C" }],
+        D: [{ t: "pos", team: "D", n: 4 }, { t: "pos", team: "B", n: 3 }] },   // BCAD
+      { A: [{ t: "before", a: "A", b: "D" }, { t: "before", a: "C", b: "A" }],
+        B: [{ t: "pos", team: "C", n: 1 }, { t: "before", a: "B", b: "A" }],
+        C: [{ t: "before", a: "C", b: "D" }, { t: "pos", team: "A", n: 2 }],
+        D: [{ t: "pos", team: "B", n: 4 }, { t: "pos", team: "B", n: 2 }] },   // CDAB
+      { A: [{ t: "pos", team: "A", n: 4 }, { t: "before", a: "D", b: "B" }],
+        B: [{ t: "before", a: "A", b: "B" }, { t: "pos", team: "B", n: 1 }],
+        C: [{ t: "pos", team: "C", n: 2 }, { t: "before", a: "C", b: "D" }],
+        D: [{ t: "before", a: "B", b: "D" }, { t: "before", a: "D", b: "C" }] },   // DCAB
+      { A: [{ t: "before", a: "D", b: "B" }, { t: "before", a: "D", b: "C" }],
+        B: [{ t: "before", a: "D", b: "A" }, { t: "pos", team: "D", n: 1 }],
+        C: [{ t: "pos", team: "C", n: 1 }, { t: "before", a: "C", b: "A" }],
+        D: [{ t: "pos", team: "D", n: 2 }, { t: "pos", team: "B", n: 4 }] },   // BDCA
+      { A: [{ t: "pos", team: "D", n: 4 }, { t: "before", a: "A", b: "D" }],
+        B: [{ t: "pos", team: "C", n: 2 }, { t: "pos", team: "D", n: 1 }],
+        C: [{ t: "before", a: "C", b: "A" }, { t: "pos", team: "B", n: 4 }],
+        D: [{ t: "before", a: "B", b: "A" }, { t: "before", a: "D", b: "B" }] },   // ACDB
+      { A: [{ t: "pos", team: "C", n: 3 }, { t: "pos", team: "B", n: 2 }],
+        B: [{ t: "before", a: "C", b: "A" }, { t: "pos", team: "A", n: 1 }],
+        C: [{ t: "pos", team: "A", n: 4 }, { t: "pos", team: "B", n: 1 }],
+        D: [{ t: "before", a: "B", b: "C" }, { t: "before", a: "B", b: "D" }] },   // CBDA
+    ],
+  },
+
+  reception: {
+    title: "Badge Barcode",
+    prompt: "The key card shows which bar pattern stands for which letter. Read the badge barcode and type the word.",
+    words: ["KETTLE", "SNACK", "COFFEE", "TOAST", "SPOON", "FRIDGE", "BAGEL", "SINK"],
+    keyLetters: 10,          // letters on each key card: the word's letters plus decoys
+    bars: 4,                 // bars per letter (thick "1" or thin "0"): 16 possible patterns
+  },
+
+  kitchen: {
+    title: "Eavesdrop",
+    prompt: "Someone is talking in the Kitchen. Four tech words drift by, one at a time. Type all four (any order).",
+    words: ["SERVER", "BROWSER", "CODE", "BUG", "LAPTOP", "CLOUD", "PASSWORD", "MOUSE", "KEYBOARD", "PIXEL",
+            "EMAIL", "BACKUP", "LOGIN", "DATA", "WIFI", "FOLDER", "CURSOR", "SCREEN", "APP", "NETWORK"],
+    perSet: 4,
+    note: { from: "NULL", text: "Someone keeps slipping in and out of the Breakout Room." },
+  },
+
+  breakout: {
+    title: "Wiped Board",
+    prompt: "Someone wiped the sticky-note flow. Put the right label in each box. Two labels do not belong.",
+    flows: [
+      { name: "Sprint board",
+        boxes: [{ label: "Backlog", hint: "B__k___" }, { label: "Plan", hint: "_la_" }, { label: "Build", hint: "B___d" },
+                { label: "Test", hint: "T__t" }, { label: "Demo", hint: "D__o" }, { label: "Retro", hint: "R___o" }],
+        decoys: ["Budget", "Deploy"],
+        note: "Every sprint ends with rest. The Wellness Room is next." },
+      { name: "Bug fix",
+        boxes: [{ label: "Report", hint: "R_p_r_" }, { label: "Reproduce", hint: "R____d__e" }, { label: "Find cause", hint: "F___ c____" },
+                { label: "Fix", hint: "F_x" }, { label: "Retest", hint: "R_t___" }, { label: "Close", hint: "C___e" }],
+        decoys: ["Refactor", "Fix later"],
+        note: "After the fix, take a breath. The Wellness Room is the next stop." },
+      { name: "New feature",
+        boxes: [{ label: "Idea", hint: "I__a" }, { label: "Sketch", hint: "S__t_h" }, { label: "Code", hint: "C__e" },
+                { label: "Review", hint: "R____w" }, { label: "Merge", hint: "M___e" }, { label: "Release", hint: "R___a_e" }],
+        decoys: ["Rewrite", "Meeting"],
+        note: "Shipped it? Good. Now rest. The Wellness Room is waiting." },
+      { name: "First week",
+        boxes: [{ label: "Sign in", hint: "S___ _n" }, { label: "Read SOP", hint: "R___ S__" }, { label: "Meet team", hint: "M___ t___" },
+                { label: "Shadow", hint: "S_a___" }, { label: "Practice", hint: "P_____c_" }, { label: "Check in", hint: "C____ i_" }],
+        decoys: ["Sign out", "Skip lunch"],
+        note: "A good week ends with a pause. Find the Wellness Room." },
+    ],
+  },
+
+  wellness: {
+    title: "Soften the Message",
+    prompt: "This message was sent in a rush. Click each harsh phrase and pick a calmer way to say it.",
+    signOff: "See you at 4. The guest holds the key.",
+    messages: [
+      { to: "Jordan",
+        phrases: [
+          { text: "Jordan," },
+          { text: "your slides are a mess.", harsh: ["your slides need a little cleanup.", "your slides are not good enough.", "fix your slides already."] },
+          { text: "The demo is tomorrow at 10." },
+          { text: "Stop ignoring my messages.", harsh: ["Can we find 10 minutes to talk today?", "Answer my messages.", "I guess my messages don't matter."] },
+          { text: "I added notes in our team folder." },
+          { text: "Just get it done.", harsh: ["Let me know if you want help finishing it.", "Just do your part.", "Fine, I'll do it myself."] },
+        ] },
+      { to: "Riley",
+        phrases: [
+          { text: "Riley, the login page broke again." },
+          { text: "Why didn't you test it?", harsh: ["Can we walk through how it was tested?", "Did you even look at it?", "You never test anything."] },
+          { text: "The client checks it at 3." },
+          { text: "I can't keep cleaning up after you.", harsh: ["I'd like us to share the fixes.", "This is all on you.", "I'm tired of fixing your stuff."] },
+          { text: "I put the error log in our team chat." },
+          { text: "Fix it now.", harsh: ["Could you look at it before 2 so we have time to check?", "Fix it. No excuses.", "Fix it now or I'm telling our lead."] },
+        ] },
+      { to: "Casey",
+        phrases: [
+          { text: "Casey, quick note about standup." },
+          { text: "You keep showing up late.", harsh: ["I noticed you've joined late a few times.", "You're always late.", "Being late is rude."] },
+          { text: "Standup starts at 9." },
+          { text: "Everyone is annoyed with you.", harsh: ["The team misses your updates when you're not there.", "Nobody wants to wait for you.", "People are talking about it."] },
+          { text: "If mornings are hard, tell me." },
+          { text: "Don't let it happen again.", harsh: ["Can we figure out a plan that works for you?", "Last warning.", "Do better."] },
+        ] },
+      { to: "Morgan",
+        phrases: [
+          { text: "Morgan, I read your review." },
+          { text: "Your comments were rude.", harsh: ["Some of your comments felt sharp to me.", "Your comments were not okay.", "You were rude, period."] },
+          { text: "I fixed the spacing you mentioned." },
+          { text: "I don't need you telling me how to code.", harsh: ["Can we talk through the other changes together?", "I know how to code, thanks.", "Keep your opinions to yourself."] },
+          { text: "The branch is ready again." },
+          { text: "Approve it already.", harsh: ["Could you take another look today?", "Just approve it.", "Hurry up and approve it."] },
+        ] },
+    ],
+  },
+
+  hightea: {
+    title: "Escape the Loop",
+    opening: "When I wrote my first SOP, I put in a step that never ends. A good procedure has no step that sends you in circles. If a step never ends, it doesn't belong.",
+    prompt: "Follow the flowchart from Start to Done. Use the story's facts at every question.",
+    charts: [
+      { story: "The client meeting is at 2 in the Conference Room. The slides were approved this morning. The projector bulb burned out yesterday, and nobody has replaced it.",
+        start: "s",
+        boxes: [
+          { id: "s", kind: "start", text: "Start: get ready for the client meeting", next: "d1" },
+          { id: "d1", kind: "decision", text: "Are the slides approved?", yes: "d2", no: "w1", answer: "yes" },
+          { id: "w1", kind: "step", text: "Ask your lead to approve the slides", next: "d1" },
+          { id: "d2", kind: "decision", text: "Does the projector work?", yes: "w2", no: "b", answer: "no" },
+          { id: "w2", kind: "step", text: "Plug in the projector", next: "w3" },
+          { id: "w3", kind: "step", text: "Wait for the projector to warm up", next: "d1" },
+          { id: "b", kind: "step", text: "Borrow the portable screen from Reception", next: "d3" },
+          { id: "d3", kind: "decision", text: "Is the meeting before noon?", yes: "w4", no: "done", answer: "no" },
+          { id: "w4", kind: "step", text: "Set up right now, before lunch", next: "b" },
+          { id: "done", kind: "done", text: "Done: set up at 1:30 and greet the client" },
+        ] },
+      { story: "A teammate says the login page shows an error. You can make the same error happen on your laptop. The fix is one line, and your test passed on the first try.",
+        start: "s",
+        boxes: [
+          { id: "s", kind: "start", text: "Start: a bug report comes in", next: "d1" },
+          { id: "d1", kind: "decision", text: "Can you make the error happen again?", yes: "d2", no: "w1", answer: "yes" },
+          { id: "w1", kind: "step", text: "Ask the reporter for more details", next: "d1" },
+          { id: "d2", kind: "decision", text: "Is it a big change?", yes: "w2", no: "b", answer: "no" },
+          { id: "w2", kind: "step", text: "Plan a bigger rewrite", next: "w3" },
+          { id: "w3", kind: "step", text: "Wait for the next sprint", next: "d1" },
+          { id: "b", kind: "step", text: "Make the fix and run the test", next: "d3" },
+          { id: "d3", kind: "decision", text: "Did the test pass?", yes: "done", no: "w4", answer: "yes" },
+          { id: "w4", kind: "step", text: "Change the fix again", next: "b" },
+          { id: "done", kind: "done", text: "Done: send the fix for review" },
+        ] },
+      { story: "It is your first day on Floor 60. Your badge arrived last week, but IT is still setting up your laptop. Your buddy, Avery, is in the office today.",
+        start: "s",
+        boxes: [
+          { id: "s", kind: "start", text: "Start: your first day", next: "d1" },
+          { id: "d1", kind: "decision", text: "Did your badge arrive?", yes: "d2", no: "w1", answer: "yes" },
+          { id: "w1", kind: "step", text: "Wait at the front desk for a badge", next: "s" },
+          { id: "d2", kind: "decision", text: "Is your laptop ready?", yes: "w2", no: "a", answer: "no" },
+          { id: "w2", kind: "step", text: "Log in to your laptop", next: "w3" },
+          { id: "w3", kind: "step", text: "Install your tools", next: "d1" },
+          { id: "a", kind: "step", text: "Read the team SOP while IT finishes", next: "d3" },
+          { id: "d3", kind: "decision", text: "Is your buddy in today?", yes: "done", no: "w4", answer: "yes" },
+          { id: "w4", kind: "step", text: "Email your buddy and wait", next: "a" },
+          { id: "done", kind: "done", text: "Done: shadow Avery for the day" },
+        ] },
+    ],
+  },
+};
+return GAUNTLET_BANKS;
+})();
+
+/* ---------- rules/Level7Puzzles.js ---------- */
+const GauntletPuzzles = (() => {
+/* Level 7 Graduation Gauntlet: the six real room puzzles. Each one plugs into the puzzle interface in
+   Level7Parts.js and draws its content from its bank in gauntletBanks.js with the seeded Rng at trial
+   start (no later Rng draws). Rule code only. No screen code. Browser and Node.
+
+   Every puzzle:
+     static create(rng, { roomId })   picks its bank entry and any seeded order or key
+     open(now)                        optional: the room was opened (the Kitchen starts its flash)
+     view(now)                        player view: never the answer
+     answer(input, now)               -> { ok, correct, mistake }  ok false = refused (costs nothing);
+                                         correct = solved; mistake false = a step forward (no mistake)
+     botMove(wrong)                   internal rules path for bots: the next input (wrong or right)
+     note()                           optional: the clue shown once solved
+     get solved, toJSON(), static fromJSON(d)
+
+   Inputs (the answer input, extended where a puzzle needs it):
+     finishLine     ["C","A","D","B"]        the 4 teams, 1st to 4th
+     badgeBarcode   "kettle"                 the word (capitals and spaces ignored)
+     eavesdrop      "code bug pixel data"    the 4 words, or an array (order, capitals, spaces ignored)
+     wipedBoard     [3, 0, 5, 1, 7, 2]        a label index (from the view) for each of the 6 boxes
+     softenMessage  { click: i } then { pick: j }   click a phrase, then pick a replacement
+     escapeLoop     { box: "d2" }             click the next connected box */
+
+const B = GAUNTLET_BANKS;
+const TEAMS = ["A", "B", "C", "D"];
+const ORD = ["1st", "2nd", "3rd", "4th"];
+const refuse = reason => ({ ok: false, reason });
+const pick = (rng, n) => Math.min(n - 1, Math.floor(rng() * n));
+function shuffled(rng, arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = pick(rng, i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+/* Pure 32-bit hash (FNV-1a + Murmur3 mix) for the Kitchen's later word sets: no Rng draws after start. */
+function pHash(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0; h ^= h >>> 16;
+  return h >>> 0;
+}
+function permutations(a) {
+  if (a.length < 2) return [a.slice()];
+  return a.flatMap((x, i) => permutations([...a.slice(0, i), ...a.slice(i + 1)]).map(p => [x, ...p]));
+}
+const intIn = (x, n) => Number.isInteger(x) && x >= 0 && x < n;
+
+/* ---------- 1. All Skate: Finish Line ---------- */
+class FinishLinePuzzle {
+  #bank = 0;
+  #solved = false;
+  static get kind() { return "finishLine"; }
+  /* Is statement s true for finish order o (array of teams, 1st first)? */
+  static truth(s, o) { return s.t === "pos" ? o[s.n - 1] === s.team : o.indexOf(s.a) < o.indexOf(s.b); }
+  /* Every order where each team has exactly one true statement (the proof wants exactly one). */
+  static solutions(entry) {
+    return permutations(TEAMS).filter(o => TEAMS.every(t => entry[t].filter(s => FinishLinePuzzle.truth(s, o)).length === 1));
+  }
+  static text(s, speaker) {
+    const name = t => (t === speaker ? "we" : "Team " + t);
+    const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+    if (s.t === "pos") return cap(name(s.team)) + " finished " + ORD[s.n - 1] + ".";
+    return cap(name(s.a)) + " finished ahead of " + (s.b === speaker ? "us" : "Team " + s.b) + ".";
+  }
+  static create(rng) { const p = new FinishLinePuzzle(); p.#bank = pick(rng, B.allskate.puzzles.length); return p; }
+  get #entry() { return B.allskate.puzzles[this.#bank]; }
+  get #answer() { return FinishLinePuzzle.solutions(this.#entry)[0]; }
+  get solved() { return this.#solved; }
+  view() {
+    return {
+      kind: "finishLine", title: B.allskate.title, prompt: B.allskate.prompt, teams: TEAMS.slice(),
+      statements: TEAMS.map(t => ({ team: t, lines: this.#entry[t].map(s => FinishLinePuzzle.text(s, t)) })),
+      solved: this.#solved,
+    };
+  }
+  answer(input) {
+    if (this.#solved) return refuse("Already solved.");
+    if (!Array.isArray(input) || input.length !== 4 || new Set(input).size !== 4 || !input.every(t => TEAMS.includes(t))) return refuse("Put all four teams in order.");
+    const correct = input.join("") === this.#answer.join("");
+    if (correct) this.#solved = true;
+    return { ok: true, correct, mistake: !correct };
+  }
+  botMove(wrong) { const a = this.#answer.slice(); if (wrong) [a[0], a[1]] = [a[1], a[0]]; return a; }
+  botSolve() { this.#solved = true; }
+  toJSON() { return { kind: "finishLine", bank: this.#bank, solved: this.#solved }; }
+  static fromJSON(d) { const p = new FinishLinePuzzle(); p.#bank = intIn(d.bank, B.allskate.puzzles.length) ? d.bank : 0; p.#solved = !!d.solved; return p; }
+}
+
+/* ---------- 2. Reception: Badge Barcode ---------- */
+class BadgeBarcodePuzzle {
+  #word = 0;
+  #key = [];          // [[letter, bars], ...] sorted by letter
+  #solved = false;
+  static get kind() { return "badgeBarcode"; }
+  static create(rng) {
+    const R = B.reception, p = new BadgeBarcodePuzzle();
+    p.#word = pick(rng, R.words.length);
+    const word = R.words[p.#word];
+    const own = [...new Set(word.split(""))];
+    const others = shuffled(rng, "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").filter(c => !own.includes(c)));
+    const letters = [...own, ...others.slice(0, Math.max(0, R.keyLetters - own.length))].sort();
+    const all = Array.from({ length: 1 << R.bars }, (_, i) => i.toString(2).padStart(R.bars, "0"));
+    const bars = shuffled(rng, all);
+    p.#key = letters.map((c, i) => [c, bars[i]]);
+    return p;
+  }
+  get #text() { return B.reception.words[this.#word]; }
+  get key() { return this.#key.map(([c, b]) => [c, b]); }
+  get solved() { return this.#solved; }
+  barcode() { const m = new Map(this.#key); return this.#text.split("").map(c => m.get(c)); }
+  view() {
+    return {
+      kind: "badgeBarcode", title: B.reception.title, prompt: B.reception.prompt,
+      key: this.#key.map(([letter, bars]) => ({ letter, bars })), barcode: this.barcode(), solved: this.#solved,
+    };
+  }
+  static norm(x) { return String(x == null ? "" : x).toUpperCase().replace(/\s+/g, ""); }
+  answer(input) {
+    if (this.#solved) return refuse("Already solved.");
+    const w = BadgeBarcodePuzzle.norm(input);
+    if (!w) return refuse("Type the word first.");
+    const correct = w === this.#text;
+    if (correct) this.#solved = true;
+    return { ok: true, correct, mistake: !correct };
+  }
+  botMove(wrong) { return wrong ? this.#text.split("").reverse().join("") : this.#text.toLowerCase(); }
+  botSolve() { this.#solved = true; }
+  toJSON() { return { kind: "badgeBarcode", word: this.#word, key: this.key, solved: this.#solved }; }
+  static fromJSON(d) {
+    const p = new BadgeBarcodePuzzle();
+    p.#word = intIn(d.word, B.reception.words.length) ? d.word : 0;
+    p.#key = Array.isArray(d.key) ? d.key.map(([c, b]) => [c, b]) : [];
+    p.#solved = !!d.solved;
+    return p;
+  }
+}
+
+/* ---------- 3. Kitchen: Eavesdrop ---------- */
+class EavesdropPuzzle {
+  #setSeed = 0;       // drawn once at start; each later set is a pure hash of it (no Rng draws)
+  #setIndex = 0;      // which set is flashing now (a wrong answer moves to the next set)
+  #flashStart = null; // when the current set began flashing (Game's clock); saved, never replayed
+  #solved = false;
+  static get kind() { return "eavesdrop"; }
+  static create(rng) { const p = new EavesdropPuzzle(); p.#setSeed = Math.floor(rng() * 4294967296) >>> 0; return p; }
+  /* Set k: perSet distinct words from the bank, a pure seeded shuffle. */
+  static wordsFor(setSeed, k) {
+    const a = B.kitchen.words.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = pHash(setSeed + "|" + k + "|" + i) % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+    return a.slice(0, B.kitchen.perSet);
+  }
+  get words() { return EavesdropPuzzle.wordsFor(this.#setSeed, this.#setIndex); }
+  get flashStart() { return this.#flashStart; }
+  get flashEndsAt() { return this.#flashStart == null ? null : this.#flashStart + B.kitchen.perSet * GAUNTLET.FLASH_MS; }
+  get solved() { return this.#solved; }
+  /* The first open starts the flash. Reopening (after B, or a reload) never restarts it. */
+  open(now) { if (this.#flashStart == null && !this.#solved) this.#flashStart = now == null ? 0 : now; }
+  view(now = null) {
+    const F = GAUNTLET.FLASH_MS, n = B.kitchen.perSet;
+    const started = this.#flashStart != null;
+    const flashing = !this.#solved && started && now != null && now >= this.#flashStart && now < this.flashEndsAt;
+    const i = flashing ? Math.floor((now - this.#flashStart) / F) : null;
+    return {
+      kind: "eavesdrop", title: B.kitchen.title, prompt: B.kitchen.prompt, count: n, flashMs: F,
+      flashing, word: flashing ? this.words[i] : null, shown: flashing ? i + 1 : null,
+      wordMsLeft: flashing ? this.#flashStart + (i + 1) * F - now : null,
+      typeNow: !this.#solved && started && !flashing, attempt: this.#setIndex + 1,
+      solved: this.#solved, note: this.#solved ? this.note() : null,
+    };
+  }
+  static tokens(x) { return (Array.isArray(x) ? x.join(" ") : String(x == null ? "" : x)).toUpperCase().split(/[\s,]+/).filter(Boolean); }
+  answer(input, now = null) {
+    if (this.#solved) return refuse("Already solved.");
+    if (this.#flashStart == null) return refuse("Open the room first.");
+    const got = EavesdropPuzzle.tokens(input);
+    if (!got.length) return refuse("Type the words first.");
+    const want = this.words;
+    const correct = got.length === want.length && got.slice().sort().join("|") === want.slice().sort().join("|");
+    if (correct) { this.#solved = true; return { ok: true, correct: true, mistake: false }; }
+    this.#setIndex += 1;                                       // a new seeded set flashes from now
+    this.#flashStart = now == null ? this.#flashStart : now;
+    return { ok: true, correct: false, mistake: true, reflash: true };
+  }
+  note() { return { ...B.kitchen.note }; }
+  botMove(wrong) { const w = this.words; return (wrong ? w.slice(0, w.length - 1) : w).join(" "); }
+  botSolve() { this.#solved = true; }
+  toJSON() { return { kind: "eavesdrop", setSeed: this.#setSeed, setIndex: this.#setIndex, flashStart: this.#flashStart, solved: this.#solved }; }
+  static fromJSON(d) {
+    const p = new EavesdropPuzzle();
+    p.#setSeed = Number.isInteger(d.setSeed) ? d.setSeed >>> 0 : 0;
+    p.#setIndex = Number.isInteger(d.setIndex) ? d.setIndex : 0;
+    p.#flashStart = d.flashStart == null ? null : d.flashStart;
+    p.#solved = !!d.solved;
+    return p;
+  }
+}
+
+/* ---------- 4. Breakout Room: Wiped Board ---------- */
+class WipedBoardPuzzle {
+  #flow = 0;
+  #labels = [];       // the 6 labels and 2 decoys in a seeded order (shown as is)
+  #solved = false;
+  static get kind() { return "wipedBoard"; }
+  /* Does label fit hint? Same length; every unwiped letter matches (capitals ignored). */
+  static fits(label, hint) {
+    if (label.length !== hint.length) return false;
+    for (let i = 0; i < hint.length; i++) if (hint[i] !== "_" && hint[i].toLowerCase() !== label[i].toLowerCase()) return false;
+    return true;
+  }
+  static create(rng) {
+    const p = new WipedBoardPuzzle();
+    p.#flow = pick(rng, B.breakout.flows.length);
+    const f = B.breakout.flows[p.#flow];
+    p.#labels = shuffled(rng, [...f.boxes.map(b => b.label), ...f.decoys]);
+    return p;
+  }
+  get #f() { return B.breakout.flows[this.#flow]; }
+  get solved() { return this.#solved; }
+  view() {
+    return {
+      kind: "wipedBoard", title: B.breakout.title, prompt: B.breakout.prompt, name: this.#f.name,
+      boxes: this.#f.boxes.map((b, i) => ({ box: i, hint: b.hint, next: i + 1 < this.#f.boxes.length ? i + 1 : null })),
+      labels: this.#labels.slice(), noteFaded: !this.#solved, solved: this.#solved, note: this.#solved ? this.note() : null,
+    };
+  }
+  answer(input) {
+    if (this.#solved) return refuse("Already solved.");
+    const n = this.#f.boxes.length;
+    if (!Array.isArray(input) || input.length !== n || !input.every(x => intIn(x, this.#labels.length))) return refuse("Put a label in every box.");
+    if (new Set(input).size !== n) return refuse("Each label fits one box only.");
+    const correct = input.every((x, i) => this.#labels[x] === this.#f.boxes[i].label);
+    if (correct) this.#solved = true;
+    return { ok: true, correct, mistake: !correct };
+  }
+  note() { return { from: "board", text: this.#f.note }; }
+  botMove(wrong) {
+    const a = this.#f.boxes.map(b => this.#labels.indexOf(b.label));
+    if (wrong) [a[0], a[1]] = [a[1], a[0]];
+    return a;
+  }
+  botSolve() { this.#solved = true; }
+  toJSON() { return { kind: "wipedBoard", flow: this.#flow, labels: this.#labels.slice(), solved: this.#solved }; }
+  static fromJSON(d) {
+    const p = new WipedBoardPuzzle();
+    p.#flow = intIn(d.flow, B.breakout.flows.length) ? d.flow : 0;
+    const f = B.breakout.flows[p.#flow];
+    p.#labels = Array.isArray(d.labels) ? d.labels.slice() : [...f.boxes.map(b => b.label), ...f.decoys];
+    p.#solved = !!d.solved;
+    return p;
+  }
+}
+
+/* ---------- 5. Wellness Room: Soften the Message ---------- */
+class SoftenMessagePuzzle {
+  #msg = 0;
+  #orders = {};       // phrase index -> seeded order of its 3 replacements (index 0 in the bank is right)
+  #fixed = [];        // softened phrase indexes, in the order fixed
+  #selected = null;   // the clicked harsh phrase waiting for a replacement
+  #solved = false;
+  static get kind() { return "softenMessage"; }
+  static create(rng) {
+    const p = new SoftenMessagePuzzle();
+    p.#msg = pick(rng, B.wellness.messages.length);
+    B.wellness.messages[p.#msg].phrases.forEach((ph, i) => { if (ph.harsh) p.#orders[i] = shuffled(rng, [0, 1, 2]); });
+    return p;
+  }
+  get #m() { return B.wellness.messages[this.#msg]; }
+  get #harsh() { return this.#m.phrases.map((ph, i) => (ph.harsh ? i : -1)).filter(i => i >= 0); }
+  get solved() { return this.#solved; }
+  view() {
+    const sel = this.#selected;
+    return {
+      kind: "softenMessage", title: B.wellness.title, prompt: B.wellness.prompt, to: this.#m.to,
+      phrases: this.#m.phrases.map((ph, i) => ({ phrase: i, text: this.#fixed.includes(i) ? ph.harsh[0] : ph.text, softened: this.#fixed.includes(i) })),
+      selected: sel, choices: sel == null ? null : this.#orders[sel].map(j => this.#m.phrases[sel].harsh[j]),
+      softened: this.#fixed.length, needed: this.#harsh.length, signOff: B.wellness.signOff, solved: this.#solved,
+    };
+  }
+  answer(input) {
+    if (this.#solved) return refuse("Already solved.");
+    const ph = this.#m.phrases;
+    if (input && input.click != null) {
+      const i = input.click;
+      if (!intIn(i, ph.length)) return refuse("Click a phrase in the message.");
+      if (this.#fixed.includes(i)) return refuse("That phrase is already softened.");
+      if (!ph[i].harsh) { this.#selected = null; return { ok: true, correct: false, mistake: true }; }
+      this.#selected = i;
+      return { ok: true, correct: false, mistake: false, selected: i };
+    }
+    if (input && input.pick != null) {
+      const sel = this.#selected;
+      if (sel == null) return refuse("Click a harsh phrase first.");
+      if (!intIn(input.pick, 3)) return refuse("Pick one of the three choices.");
+      if (this.#orders[sel][input.pick] !== 0) return { ok: true, correct: false, mistake: true };
+      this.#fixed.push(sel);
+      this.#selected = null;
+      if (this.#fixed.length === this.#harsh.length) { this.#solved = true; return { ok: true, correct: true, mistake: false }; }
+      return { ok: true, correct: false, mistake: false, softened: this.#fixed.length };
+    }
+    return refuse("Click a phrase or pick a choice.");
+  }
+  botMove(wrong) {
+    if (wrong) return { click: this.#m.phrases.findIndex(ph => !ph.harsh) };
+    if (this.#selected != null) return { pick: this.#orders[this.#selected].indexOf(0) };
+    return { click: this.#harsh.find(i => !this.#fixed.includes(i)) };
+  }
+  botSolve() { this.#solved = true; }
+  toJSON() {
+    return { kind: "softenMessage", msg: this.#msg, orders: Object.fromEntries(Object.entries(this.#orders).map(([k, v]) => [k, v.slice()])),
+      fixed: this.#fixed.slice(), selected: this.#selected, solved: this.#solved };
+  }
+  static fromJSON(d) {
+    const p = new SoftenMessagePuzzle();
+    p.#msg = intIn(d.msg, B.wellness.messages.length) ? d.msg : 0;
+    p.#orders = {};
+    for (const [k, v] of Object.entries(d.orders || {})) p.#orders[k] = v.slice();
+    p.#fixed = Array.isArray(d.fixed) ? d.fixed.slice() : [];
+    p.#selected = d.selected == null ? null : d.selected;
+    p.#solved = !!d.solved;
+    return p;
+  }
+}
+
+/* ---------- 6. High Tea: Escape the Loop ---------- */
+class EscapeLoopPuzzle {
+  #chart = 0;
+  #path = [];         // boxes clicked so far from Start (a loop cuts it back to the last decision box)
+  #solved = false;
+  static get kind() { return "escapeLoop"; }
+  static exits(box) { return box.kind === "decision" ? [box.yes, box.no] : box.next ? [box.next] : []; }
+  static create(rng) { const p = new EscapeLoopPuzzle(); p.#chart = pick(rng, B.hightea.charts.length); p.#path = [B.hightea.charts[p.#chart].start]; return p; }
+  get #c() { return B.hightea.charts[this.#chart]; }
+  #box(id) { return this.#c.boxes.find(b => b.id === id); }
+  get solved() { return this.#solved; }
+  get path() { return this.#path.slice(); }
+  /* Only the current box's exits are shown, so a wrong branch looks like progress until it loops. */
+  view() {
+    const cur = this.#box(this.#path[this.#path.length - 1]);
+    const exits = cur.kind === "decision" ? { yes: cur.yes, no: cur.no } : cur.next ? { next: cur.next } : {};
+    return {
+      kind: "escapeLoop", title: B.hightea.title, opening: B.hightea.opening, story: this.#c.story, prompt: B.hightea.prompt,
+      boxes: this.#c.boxes.map(b => ({ id: b.id, kind: b.kind, text: b.text })),
+      path: this.#path.slice(), current: cur.id, exits, solved: this.#solved,
+    };
+  }
+  answer(input) {
+    if (this.#solved) return refuse("Already solved.");
+    const id = input && input.box;
+    const cur = this.#box(this.#path[this.#path.length - 1]);
+    if (!EscapeLoopPuzzle.exits(cur).includes(id)) return refuse("Click a box connected to where you are.");
+    if (this.#path.includes(id)) {                            // it loops: back to the last decision box
+      let k = this.#path.length - 1;
+      while (k > 0 && this.#box(this.#path[k]).kind !== "decision") k -= 1;
+      this.#path = this.#path.slice(0, k + 1);
+      return { ok: true, correct: false, mistake: true, looped: true, back: this.#path[k] };
+    }
+    this.#path.push(id);
+    if (this.#box(id).kind === "done") { this.#solved = true; return { ok: true, correct: true, mistake: false }; }
+    return { ok: true, correct: false, mistake: false, at: id };
+  }
+  botMove(wrong) {
+    const cur = this.#box(this.#path[this.#path.length - 1]);
+    if (cur.kind !== "decision") return { box: cur.next };
+    const right = cur.answer === "yes" ? cur.yes : cur.no;
+    return { box: wrong ? (right === cur.yes ? cur.no : cur.yes) : right };
+  }
+  botSolve() { this.#solved = true; }
+  toJSON() { return { kind: "escapeLoop", chart: this.#chart, path: this.#path.slice(), solved: this.#solved }; }
+  static fromJSON(d) {
+    const p = new EscapeLoopPuzzle();
+    p.#chart = intIn(d.chart, B.hightea.charts.length) ? d.chart : 0;
+    p.#path = Array.isArray(d.path) && d.path.length ? d.path.slice() : [B.hightea.charts[p.#chart].start];
+    p.#solved = !!d.solved;
+    return p;
+  }
+}
+
+const KINDS = {
+  finishLine: FinishLinePuzzle, badgeBarcode: BadgeBarcodePuzzle, eavesdrop: EavesdropPuzzle,
+  wipedBoard: WipedBoardPuzzle, softenMessage: SoftenMessagePuzzle, escapeLoop: EscapeLoopPuzzle,
+};
+const GauntletPuzzles = {
+  KINDS,
+  ROOMS: { allskate: "finishLine", reception: "badgeBarcode", kitchen: "eavesdrop", breakout: "wipedBoard", wellness: "softenMessage", hightea: "escapeLoop" },
+  FinishLinePuzzle, BadgeBarcodePuzzle, EavesdropPuzzle, WipedBoardPuzzle, SoftenMessagePuzzle, EscapeLoopPuzzle,
+  fromJSON(d) { const C = d && KINDS[d.kind]; return C ? C.fromJSON(d) : null; },
+};
+return GauntletPuzzles;
+})();
+
 /* ---------- rules/Level7Parts.js ---------- */
 const GauntletTrial = (() => {
-/* Level 7 Graduation Gauntlet (rules framework; the six real room puzzles come next session).
+/* Level 7 Graduation Gauntlet (rules framework; the six room puzzles live in Level7Puzzles.js).
    Every player runs the rooms alone, in order, at their own pace: Host intro (no puzzle), All Skate,
    Reception, Kitchen, Breakout Room, Wellness Room, High Tea (gives the keycard), Conference Room
    (the buzzer). Only the current room can be opened. A solved room must be settled: pay ROOM_COST
@@ -7055,14 +7647,18 @@ const KEYS = Player.KEYS;
 /* ----- the puzzle interface -----
    A room puzzle is a small class registered by kind. Each one:
      static create(rng, { roomId })  draws everything it needs from the seeded Rng (at trial start)
-     view()                          player-scoped view: never the answer
-     answer(input, now)              -> { ok, correct } (ok false = refused, costs nothing)
-     botSolve()                      marks it solved (bots play through the trial, not the screen)
+     open(now)                       optional: the room was opened (the Kitchen starts its flash)
+     view(now)                       player-scoped view: never the answer
+     answer(input, now)              -> { ok, correct, mistake } (ok false = refused, costs nothing;
+                                     mistake false = a step forward that is not a mistake)
+     botMove(wrong)                  internal rules path for bots: the next wrong or right input
+     note()                          optional: the clue shown once solved
+     botSolve()                      marks it solved (the placeholder's bot path)
      nextDeadline()                  its own next deadline on Game's clock, or null (optional)
      tick(now)                       reacts to its deadlines (optional)
      get solved
      toJSON(), static fromJSON(data)
-   ROOM_PUZZLES maps each puzzle room to its kind; the real puzzles replace "placeholder" there. */
+   ROOM_PUZZLES maps each puzzle room to its kind. The placeholder stays registered for older saves. */
 class PlaceholderPuzzle {
   #correct = 0;
   #solved = false;
@@ -7096,8 +7692,8 @@ class PlaceholderPuzzle {
     return p;
   }
 }
-const PUZZLE_KINDS = { placeholder: PlaceholderPuzzle };
-const ROOM_PUZZLES = { allskate: "placeholder", reception: "placeholder", kitchen: "placeholder", breakout: "placeholder", wellness: "placeholder", hightea: "placeholder" };
+const PUZZLE_KINDS = { placeholder: PlaceholderPuzzle, ...GauntletPuzzles.KINDS };
+const ROOM_PUZZLES = { ...GauntletPuzzles.ROOMS };
 const puzzleFromJSON = d => (PUZZLE_KINDS[d && d.kind] || PlaceholderPuzzle).fromJSON(d || {});
 
 class GauntletTrial extends Trial {
@@ -7227,6 +7823,8 @@ class GauntletTrial extends Trial {
     if (idx !== st.cur) return { ok: false, reason: "Only your current room can be opened: " + ROOMS[st.cur].name + "." };
     st.rooms[idx].opened = true;
     if (st.rooms[idx].status === "available") st.rooms[idx].status = "open";
+    const pz = st.puzzles[idx];
+    if (pz && pz.open && st.pending == null) pz.open(now);
     return { ok: true, roomId, buzzer: !!ROOMS[idx].buzzer };
   }
   answer(player, input, now = null) {
@@ -7239,9 +7837,11 @@ class GauntletTrial extends Trial {
     if (st.pending != null) return { ok: false, reason: "Settle this room first." };
     const r = puzzle.answer(input, now);
     if (!r.ok) return r;
+    const mistake = !r.correct && r.mistake !== false;
     if (r.correct) { room.status = "solved"; st.pending = st.cur; }
-    else room.mistakes += 1;
-    return { ok: true, correct: r.correct, mistakes: room.mistakes, canSkip: !r.correct && room.mistakes >= GAUNTLET.SKIP_AFTER_MISTAKES };
+    else if (mistake) room.mistakes += 1;
+    const { ok, correct, mistake: _m, ...more } = r;
+    return { ...more, ok: true, correct: r.correct, mistake, mistakes: room.mistakes, canSkip: !r.correct && room.mistakes >= GAUNTLET.SKIP_AFTER_MISTAKES };
   }
   settle(player, payStat, rewardStat, now = null) {
     const st = this.#st(player);
@@ -7414,8 +8014,10 @@ class GauntletTrial extends Trial {
     return out;
   }
 
-  /* Player-scoped view: only this player's own progress. Never answers, the trap, or bot flags. */
-  viewFor(player) {
+  /* Player-scoped view: only this player's own progress. Never answers, the trap, or bot flags.
+     now: Game's clock (the Kitchen shows only the word flashing right now). notes: the clues of
+     solved rooms (the Watcher's message, the sharpened board note). */
+  viewFor(player, now = null) {
     const st = this.#state.get(player);
     if (!st) return null;
     const idx = st.cur, room = st.rooms[idx];
@@ -7426,7 +8028,8 @@ class GauntletTrial extends Trial {
       currentRoomName: ROOMS[idx].name,
       rooms: ROOMS.map((r, i) => ({ id: r.id, name: r.name, status: st.rooms[i].status, mistakes: st.rooms[i].mistakes })),
       roomOpen: room.opened,
-      puzzle: room.opened && puzzle && st.pending == null && !st.finished ? puzzle.view() : null,
+      puzzle: room.opened && puzzle && st.pending == null && !st.finished ? puzzle.view(now) : null,
+      notes: ROOMS.map((r, i) => (st.puzzles[i] && st.puzzles[i].solved && st.puzzles[i].note ? { roomId: r.id, ...st.puzzles[i].note() } : null)).filter(Boolean),
       mistakes: room.mistakes,
       canSkip: !!puzzle && st.pending == null && room.mistakes >= GAUNTLET.SKIP_AFTER_MISTAKES,
       pendingSettle: pendingRoom ? { roomId: ROOMS[st.pending].id, cost: GAUNTLET.ROOM_COST, reward: GauntletTrial.reward(pendingRoom.mistakes) } : null,
@@ -7507,13 +8110,11 @@ class GauntletTrial extends Trial {
     const room = st.rooms[idx];
     let r;
     if (m >= GAUNTLET.SKIP_AFTER_MISTAKES && this.#pct(player, "skip", idx) < pr.skipPercent) {
-      room.mistakes = GAUNTLET.SKIP_AFTER_MISTAKES;
+      while (room.mistakes < GAUNTLET.SKIP_AFTER_MISTAKES && this.#botTry(player, st, idx, true, at)) { /* wrong attempts */ }
       r = this.skip(player, this.#botPayStat(player), at);
     } else {
-      room.mistakes = m;
-      st.puzzles[idx].botSolve();
-      room.status = "solved";
-      st.pending = idx;
+      while (room.mistakes < m && this.#botTry(player, st, idx, true, at)) { /* wrong attempts */ }
+      for (let g = 0; g < 60 && st.pending == null; g++) if (!this.#botTry(player, st, idx, false, at)) break;
       r = this.settle(player, this.#botPayStat(player), this.#botRewardStat(player, GauntletTrial.reward(m)), at);
       if (!r.ok) {   // the picks did not fit: try every pay and reward stat in order
         outer: for (const a of KEYS) for (const b of KEYS) { r = this.settle(player, a, b, at); if (r.ok) break outer; }
@@ -7521,6 +8122,22 @@ class GauntletTrial extends Trial {
     }
     st.bot.at = at + this.#roomMs(player, st.cur);
     return r;
+  }
+
+  /* One bot attempt through the same answer path players use. A wrong attempt plays inputs until
+     the room counts one more mistake (High Tea: down a wrong branch until it loops); a right one
+     plays the next correct input. The input comes from the puzzle's internal rules path (botMove),
+     never from a player view. Returns false if the puzzle refused (stop). */
+  #botTry(player, st, idx, wrong, at) {
+    const pz = st.puzzles[idx], room = st.rooms[idx];
+    if (!pz.botMove) { if (!wrong) { pz.botSolve(); room.status = "solved"; st.pending = idx; } else room.mistakes += 1; return true; }
+    const before = room.mistakes;
+    for (let g = 0; g < 30; g++) {
+      const r = this.answer(player, pz.botMove(wrong), at);
+      if (!r.ok) return false;
+      if (wrong ? room.mistakes > before : true) return true;
+    }
+    return false;
   }
 
   /* No team ranking: the Gauntlet decides each player's outcome. */
@@ -9179,7 +9796,7 @@ class Game {
       isStuck: pl.isStuck(),
     };
     if (!g.started) return { ...base, ghosts: [] };
-    return { ...base, ...g.viewFor(pl), ghosts: g.ghosts() };
+    return { ...base, ...g.viewFor(pl, this.now()), ghosts: g.ghosts() };
   }
   _mirrorWhy() {
     return this.wrongStep("trial") || (!(this.round.trial instanceof Trial.MirrorTrial) ? "This level has no Mirror trial." : null);
@@ -10692,5 +11309,5 @@ const Bots = {
 return Bots;
 })();
 
-globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Level4Data, GeekWeekTrial, BLIND_BUILD, BlindBuildTrial, BUG_BASH, BugBashTrial, GAUNTLET, GauntletTrial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
+globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Level4Data, GeekWeekTrial, BLIND_BUILD, BlindBuildTrial, BUG_BASH, BugBashTrial, GAUNTLET, GAUNTLET_BANKS, GauntletPuzzles, GauntletTrial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
 })();
