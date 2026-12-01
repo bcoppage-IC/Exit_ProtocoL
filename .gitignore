@@ -25,3 +25,7 @@ desktop.ini
 
 # Reference photos for drawing sprites: never committed
 assets/ref/
+
+
+# Base44 app link (holds the app ID): never committed
+base44/.app.jsonc
