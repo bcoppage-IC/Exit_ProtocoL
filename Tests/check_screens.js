@@ -211,7 +211,7 @@ async function fullSevenLevelGame() {
       check("Level 7 reaches Graduation screen", w.eval('S.step === 9 && G.step === "graduation"') && $("#stage").textContent.includes("Graduation check"));
       for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(2); }
       next(); await sleep(30); // Lock in final points -> the Gauntlet starts on the same step
-      check("Locking the final points starts the Graduation Gauntlet (placeholder screen)", w.eval('G.step === "graduation" && G.timer.name === "gauntlet" && G.gauntletView(ME).started') && !!$("#gauntletPlaceholder") && $("#stage").textContent.includes("Graduation Gauntlet"));
+      check("Locking the final points starts the Graduation Gauntlet on the map", w.eval('G.step === "graduation" && G.timer.name === "gauntlet" && G.gauntletView(ME).started') && !!$("#world") && !!$("#gtClue") && $("#stage").textContent.includes("Graduation Gauntlet"));
       finishTimedStep("gauntlet"); await sleep(30); // the 8:30 runs out -> Final Results
       const fin = w.eval('({ over: G.over, ending: ME.ending(), players: G.players.length, teams: G.teams.map(t => t.name) })');
       const finalText = $("#stage").textContent;
@@ -4731,7 +4731,7 @@ async function step5CleanupCases() {
       const gradWaitOk = G.step === "graduation" && !G.over &&
         ME.earned === 0 && ME.placedThisRound > 0 &&
         G.timerView() && G.timerView().name === "gauntlet" &&
-        !!document.querySelector("#gauntletPlaceholder");
+        !!document.querySelector("#gtClue");
       simNow = G.timer.deadline;
       afterClose(G.tick());
       const gradClosedOnTimer = G.over === true && G.step === "graduation";
@@ -5027,6 +5027,208 @@ async function level7PreviewCases() {
   check("without a dev override the cutscene follows Game.exitOutcome(ME)", $(".xcs") && $(".xcs").dataset.outcome === real, real);
   w.eval("window._xcs.skip()"); await sleep(20);
   check("the previews never change the game", saved() === before);
+}
+
+/* Level 7 Graduation Gauntlet on the map (gauntlet-view.js, gauntlet-puzzles-view.js): reached by the dev
+   jump. The avatar is placed in rooms with the test-only GauntletView.devPlaceInRoom, then the real
+   Investigate handler (doUse) runs. The clock moves with G.tick(time). Answers for the test come from
+   the rules' saved state (never from the page). */
+async function level7GauntletCases() {
+  w.eval("devJump(7);"); await sleep(30);
+  next(); ready(); await sleep(30);                               // Briefing -> Graduation (ready check)
+  for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(x => !x.disabled); if (!b) break; b.click(); await sleep(2); }
+  next(); await sleep(40);                                        // lock in: everyone has placed -> the Gauntlet starts
+  w.eval("window.__t = G.now(); G._timer.clock = () => window.__t; window.__t0 = window.__t;");
+  /* move the clock; the tester counts as active (a real player clicks and types the whole time) */
+  const at = s => w.eval(`window.__t = window.__t0 + ${s * 1000}; G.activity(ME); G.tick(window.__t); GauntletView.pulse();`);
+  const st = () => w.eval("JSON.stringify(G.round.trial.toJSON().players.find(([id]) => id === ME.id)[1])");
+  const me = () => JSON.parse(st());
+  const pz = () => { const s = me(); return s.puzzles[s.cur]; };
+  const gv = () => w.eval("G.gauntletView(ME)");
+  const place = id => w.eval(`GauntletView.devPlaceInRoom(${JSON.stringify(id)}); doUse();`);
+  const settle = async () => {
+    const pay = $$("[data-gt-pay]").find(b => +b.textContent.replace(/\D/g, "") >= 2) || $$("[data-gt-pay]")[0];
+    pay.click(); await sleep(15);
+    const k = w.eval("(() => { const n = G.gauntletView(ME).pendingSettle.reward; const ks = A.map(a => a.k).filter(k => ME.max(k) - ME.attrs[k] >= n); return ks.sort((a, b) => ME.attrs[a] - ME.attrs[b])[0] || 'focus'; })()");
+    $(`[data-gt-rew="${k}"]`).click(); await sleep(15);
+    $("#gtSettle").click(); await sleep(25);
+  };
+  check("Level 7: no trial window; the Gauntlet runs on the map at Graduation with its 8:30 timer",
+    w.eval('S.step === 9 && G.step === "graduation" && G.timer.name === "gauntlet"') && !!$("#world") && !!$("#gtClue") && !$("#gauntletPlaceholder"));
+  check("the glitch plays and the Host's intro shows in the NPC dialog style", !!$(".gt-glitch") && !!$(".gt-host .vn") && /Welcome, intern! Rules in a riddle/.test($(".gt-host .vnl").textContent) && !!$('.gt-host svg[aria-label="the Host"]'));
+  check("movement and Investigate wait while the Host talks", w.eval("GauntletView.freeze() && !useAction().ok"));
+  for (let i = 0; i < 3; i++) { $("#gtHostNext").click(); await sleep(20); }
+  check("closing the Host shows the first clue on the Clue panel (clue, mistakes, time left)",
+    !$(".gt-host") && /skates with no wheels/.test($("#gtClueText").textContent) && /Mistakes here/.test($("#gtClue").textContent) && /8:30|8:2\d/.test($("#gtTime").textContent), $("#gtTime").textContent);
+
+  /* rooms: Investigate only in the current room */
+  w.eval('GauntletView.devPlaceInRoom("kitchen")');
+  const ua = w.eval("useAction()");
+  place("kitchen"); await sleep(20);
+  check("a room that is not next: no prompt, and using it says Nothing here yet", ua.quiet && ua.label === "USE" && /Nothing here yet/.test(($(".gt-toast") || {}).textContent || "") && !$(".gt-ov"));
+  w.eval('GauntletView.devPlaceInRoom("allskate")');
+  check("in the current room the prompt reads Investigate", w.eval("useAction().label") === "Investigate");
+
+  /* 1. All Skate */
+  place("allskate"); await sleep(25);
+  check("All Skate: Investigate opens the Finish Line pop-up over the map (4 team cards, 4 slots, Check) and pauses walking",
+    !!$(".gt-p-finishLine") && $$("[data-gt-team]").length === 4 && $$("[data-gt-slot]").length === 4 && !!$("#gtCheck") && w.eval("GauntletView.freeze()") && /truth and one fib/.test($(".gt-instr").textContent));
+  const order = w.eval(`EP.GauntletPuzzles.fromJSON(${st()}.puzzles[1]).botMove(false)`);
+  const wrong = [order[1], order[0], order[2], order[3]];
+  for (const t of wrong) { $(`[data-gt-team="${t}"]`).click(); await sleep(8); }
+  $("#gtCheck").click(); await sleep(25);
+  check("a wrong order raises the mistake count", me().rooms[1].mistakes === 1 && /Mistakes here: 1/.test($(".gt-modal").textContent) && /1 mistake/.test($("#gtMsg").textContent));
+  $("#gtClose").click(); await sleep(15);
+  check("Esc or the close button hides the pop-up; progress stays in the rules", !$(".gt-ov") && me().rooms[1].mistakes === 1 && !w.eval("GauntletView.freeze()"));
+  place("allskate"); await sleep(20);
+  for (const t of order) { $(`[data-gt-team="${t}"]`).click(); await sleep(8); }
+  $("#gtCheck").click(); await sleep(25);
+  check("solved: the settle chooser shows pay and reward per stat, current stats and the gaps to graduate",
+    !!$(".gt-settle") && $$("[data-gt-pay]").length === 5 && $$("[data-gt-rew]").length === 5 && !!$(".gt-stats") && /To graduate/.test($(".gt-stats").textContent) && /Total \d+ of 24/.test($(".gt-total").textContent) && /Pay 1 from/.test($(".gt-settle").textContent) && /Add 2 to/.test($(".gt-settle").textContent));
+  await settle();
+  check("Confirm calls Game: All Skate settled, the next room is Reception", me().rooms[1].status === "settled" && gv().currentRoom === "reception" && !$(".gt-settle"), ($("#gtMsg") || {}).textContent || me().rooms[1].status);
+  check("ATTEMPT_01 fades in near All Skate with its line, and the clue moves on",
+    !!$(".gt-attempt") && $(".gt-attempt").textContent.includes("Attempt 1 is logged and fades away. Pursue Attempt 2.") && !!$(".gt-attemptghost") && /Pursue Attempt 2/.test($("#gtClueText").textContent));
+
+  /* 2. Reception */
+  place("reception"); await sleep(25);
+  check("Reception: the badge (ATTEMPT 02) with an SVG barcode, the key card, a text box and Submit; WATCHER logged",
+    !!$(".gt-p-badgeBarcode") && /ATTEMPT 02/.test($(".gt-badge").textContent) && $$(".gt-badge .gt-bars rect").length > 8 && $$(".gt-key").length === 10 && !!$("#gtWord") && !!$("#gtSubmit") && w.eval('G.anomaliesFor(ME).includes("id")'));
+  const word = w.eval(`EP.GAUNTLET_BANKS.reception.words[${st()}.puzzles[2].word]`);
+  check("the page never holds the badge word", !$(".gt-modal").innerHTML.toUpperCase().includes(word));
+  const typeIn = (el, v) => { el.value = v; el.dispatchEvent(new w.Event("input", { bubbles: true })); };
+  typeIn($("#gtWord"), "nope"); $("#gtSubmit").click(); await sleep(25);
+  check("a wrong word raises the mistake count", me().rooms[2].mistakes === 1);
+  typeIn($("#gtWord"), word.toLowerCase()); $("#gtSubmit").click(); await sleep(25);
+  await settle();
+  check("Reception settled", me().rooms[2].status === "settled");
+
+  /* 3. Kitchen */
+  at(30);
+  place("kitchen"); await sleep(25);
+  const kset = () => w.eval(`(() => { const p = ${st()}.puzzles[3]; return EP.GauntletPuzzles.EavesdropPuzzle.wordsFor(p.setSeed, p.setIndex); })()`);
+  let ws = kset();
+  at(30.1); await sleep(10);
+  const fw = () => $("#gtFlashWord").textContent;
+  const onlyOne = () => ws.filter(x => $(".gt-modal").textContent.includes(x)).length;
+  check("Kitchen: NULL in the room, the current word large, 4 boxes and Submit", !!$(".gt-null svg") && fw() === ws[0] && $$("[data-gt-kw]").length === 4 && !!$("#gtSubmit") && onlyOne() === 1, fw());
+  at(31.6); await sleep(10);
+  check("the flash follows the view's clock: word 2 now, and only that word on the page", fw() === ws[1] && onlyOne() === 1 && /Word 2 of 4/.test($("#gtFlashInfo").textContent), fw());
+  const kw = $$("[data-gt-kw]");
+  ws.slice(0, 3).forEach((x, i) => typeIn(kw[i], x)); $("#gtSubmit").click(); await sleep(25);
+  check("three words during the flash: one mistake, and a new set flashes", me().rooms[3].mistakes === 1 && me().puzzles[3].setIndex === 1);
+  ws = kset();
+  at(32); await sleep(10);
+  check("the new set's first word shows", fw() === ws[0], fw());
+  $$("[data-gt-kw]").forEach((el, i) => typeIn(el, ws[3 - i].toLowerCase()));
+  $("#gtSubmit").click(); await sleep(25);
+  check("the boxes work during the flash: all four (any order) solve it, and NULL says the Watcher's message",
+    !!$(".gt-settle") && !!$(".gt-nullsay") && $(".gt-nullsay").textContent.includes("Someone keeps slipping in and out of the Breakout Room."));
+  await settle();
+
+  /* 4. Breakout Room */
+  place("breakout"); await sleep(25);
+  const right = w.eval(`EP.GauntletPuzzles.fromJSON(${st()}.puzzles[4]).botMove(false)`);
+  check("Breakout: a whiteboard with 6 boxes, arrows, faint hints and 8 label chips; Check",
+    !!$(".gt-p-wipedBoard") && $$("[data-gt-box]").length === 6 && $$(".gt-arrow").length === 5 && $$(".gt-hint").length === 6 && $$("[data-gt-label]").length === 8 && !!$("#gtCheck"));
+  const fill = async arr => { for (let i = 0; i < 6; i++) { const b = $(`[data-gt-box="${i}"]`); if (b.classList.contains("on")) { b.click(); await sleep(5); } }   // tap a filled box to clear it
+    for (let i = 0; i < arr.length; i++) { $(`[data-gt-box="${i}"]`).click(); await sleep(5); $(`[data-gt-label="${arr[i]}"]`).click(); await sleep(5); } };
+  await fill([right[1], right[0], ...right.slice(2)]);
+  $("#gtCheck").click(); await sleep(25);
+  check("a wrong board raises the mistake count", me().rooms[4].mistakes === 1);
+  await fill(right);
+  $("#gtCheck").click(); await sleep(25);
+  check("the right board: the faded note sharpens and points to the Wellness Room", !!$(".gt-sharpnote") && /Wellness Room/.test($(".gt-sharpnote").textContent));
+  await settle();
+
+  /* 5. Wellness Room: wrong clicks, then the skip chooser */
+  place("wellness"); await sleep(25);
+  check("Wellness: the message as clickable phrases with the sign-off at the bottom",
+    !!$(".gt-p-softenMessage") && $$("[data-gt-phrase]").length >= 6 && $(".gt-signoff").textContent === "See you at 4. The guest holds the key.");
+  const msg = w.eval(`EP.GAUNTLET_BANKS.wellness.messages[${st()}.puzzles[5].msg]`);
+  const harshIdx = msg.phrases.findIndex(p => p.harsh), calmIdx = msg.phrases.findIndex(p => !p.harsh);
+  $(`[data-gt-phrase="${harshIdx}"]`).click(); await sleep(20);
+  check("finding a harsh phrase shows 3 replacement choices (no mistake)", $$("[data-gt-pick]").length === 3 && me().rooms[5].mistakes === 0);
+  for (let k = 0; k < 5; k++) { $(`[data-gt-phrase="${calmIdx}"]`).click(); await sleep(15); }
+  check("each wrong click is a mistake; after 5 the skip button shows", me().rooms[5].mistakes === 5 && /Skip \(pay 1, no reward\)/.test(($("#gtSkip") || {}).textContent || ""));
+  $("#gtSkip").click(); await sleep(15);
+  check("the skip chooser asks which stat pays", $$("[data-gt-skippay]").length === 5);
+  $$("[data-gt-skippay]").find(b => +b.textContent.replace(/\D/g, "") >= 2).click(); await sleep(25);
+  check("the skip chooser calls Game: Wellness skipped, High Tea is next", me().rooms[5].status === "skipped" && gv().currentRoom === "hightea" && !$(".gt-ov"));
+
+  /* JV at 180 s */
+  place("hightea"); await sleep(20);
+  check("High Tea: the sponsor, the opening story, the fact story and the flowchart; only connected boxes are clickable",
+    !!$(".gt-p-escapeLoop") && !!$(".gt-sponsor svg") && /When I wrote my first SOP/.test($(".gt-quote").textContent) && !!$(".gt-story") && $$("[data-gt-fbox]").length >= 8 && $$("[data-gt-fbox]:not([disabled])").length === 1);
+  at(180); await sleep(30);
+  const wins = () => $$(".gt-win").length;
+  check("JV pops on screen with 5 fake windows that block everything else", !!$(".gt-jvsprite") && /JV/.test($(".gt-jvsprite").textContent) && wins() === 5 && w.eval("GauntletView.freeze() && !useAction().ok") && !$(".gt-p-escapeLoop"));
+  const trap = me();
+  $(`[data-gt-pop="${trap.trapId}"][data-gt-tgt="${trap.wild.fakeTarget}"]`).click(); await sleep(25);
+  check("the trap's fake close adds two more windows", wins() === 7);
+  for (let k = 0; k < 20 && wins(); k++) {
+    const s = me(), first = $(".gt-win"), id = first.dataset.gtWin;
+    const tgt = id === s.trapId ? ["x", "close"].find(t => t !== s.wild.fakeTarget) : "close";
+    $(`[data-gt-pop="${id}"][data-gt-tgt="${tgt}"]`).click(); await sleep(15);
+  }
+  check("every window closed: the map works again", wins() === 0 && !w.eval("GauntletView.freeze()"));
+
+  /* B at 360 s: open a puzzle first so the scatter closes it */
+  place("hightea"); await sleep(20);
+  at(360); await sleep(30);
+  const v360 = gv();
+  check("B pops on screen with the line, the avatar moves to the scatter room, and the puzzle closes",
+    !!$(".gt-b") && $(".gt-b").textContent.includes("Are you having a meeting while I'm in a meeting?") && w.eval("roomAt(S.pos.x, S.pos.y)") === v360.scatter && !$(".gt-p-escapeLoop") && !w.eval("S.trialUI.gt.open"), v360.scatter);
+  check("the coin result shows with a stat chooser, and other actions wait", !!$(".gt-coin") && /[+−]2/.test($(".gt-coinface").textContent) && $$("[data-gt-coin]").length === 5 && w.eval("GauntletView.freeze()"));
+  const ck = w.eval("(() => { const c = G.gauntletView(ME).coin; return A.map(a => a.k).find(k => c > 0 ? ME.max(k) - ME.attrs[k] >= c : ME.attrs[k] >= 3) || 'focus'; })()");
+  $(`[data-gt-coin="${ck}"]`).click(); await sleep(25);
+  check("choosing a stat calls Game: the coin is placed", gv().coin === null && !$(".gt-coin"));
+
+  /* 6. High Tea: a loop, then the path to Done */
+  place("hightea"); await sleep(25);
+  const chart = w.eval(`EP.GAUNTLET_BANKS.hightea.charts[${st()}.puzzles[6].chart]`);
+  const box = id => chart.boxes.find(b => b.id === id);
+  const ord = () => $$("[data-gt-fbox]").map(b => b.dataset.gtFbox).join(",");
+  const o1 = ord(); w.eval("render()"); await sleep(15);
+  const o2 = ord(); w.eval("GauntletView.pulse(); render()"); await sleep(15);
+  check("High Tea boxes use a fixed shuffled layout: Start first, not the bank order, the same on every redraw",
+    o1.split(",")[0] === chart.start && o1 !== chart.boxes.map(b => b.id).join(",") && o2 === o1 && ord() === o1 && o1.split(",").length === chart.boxes.length, o1);
+  const click = async id => { $(`[data-gt-fbox="${id}"]`).click(); await sleep(15); };
+  await click(box(chart.start).next);                               // Start -> first question
+  const d1 = box(chart.start).next, wrongTo = box(d1).answer === "yes" ? box(d1).no : box(d1).yes;
+  await click(wrongTo);
+  let guard = 0;
+  while (me().rooms[6].mistakes === 0 && guard++ < 5) { const nx = $$("[data-gt-fbox]:not([disabled])")[0]; nx.click(); await sleep(15); }
+  check("a wrong branch loops back: one mistake, a spin, and the last question again", me().rooms[6].mistakes === 1 && !!$(".gt-flow.gt-spin") && gv().puzzle.current === d1);
+  for (let k = 0; k < 10 && !$(".gt-settle"); k++) { const p = gv().puzzle, b = box(p.current); await click(b.kind === "decision" ? (b.answer === "yes" ? b.yes : b.no) : b.next); }
+  check("Done: the keycard hand-over plays", !!$(".gt-settle") && !!$(".gt-keyhand"));
+  await settle();
+  check("High Tea settled with the keycard", gv().keycard && gv().currentRoom === "conf");
+
+  /* Conference Room: the buzzer */
+  place("conf"); await sleep(25);
+  check("Conference Room: Investigate shows a big red buzzer", !!$("#gtBuzzer") && /emergency button/i.test($(".gt-buzz").textContent));
+  $("#gtBuzzer").click(); await sleep(30);
+  const out = gv();
+  check("the buzzer calls Game and the placeholder outcome shows", out.finished && !!$(".gt-out") && $(".gt-outh").textContent === (out.outcome === "win" ? "WIN" : "LOSE") && /next session/.test($(".gt-out").textContent), out.outcome);
+  $("#gtOutClose").click(); await sleep(25);
+  check("finished: your avatar is a translucent ghost with a crown or halo, and cannot interact",
+    !!$("#wme .gt-me-ghost") && !!$(out.outcome === "win" ? "#wme .gt-crown" : "#wme .gt-halo") && !w.eval("useAction().ok") && !w.eval("GauntletView.freeze()"));
+  w.eval('GauntletView.devPlaceInRoom("kitchen")'); await sleep(60);
+  /* the map loop reports the new room (or call it the way the loop does) */
+  w.eval('GauntletView.onRoom("kitchen")');
+  check("walking into a new room as a ghost calls the ghost-room method", gv().ghostRoom === "kitchen");
+
+  /* other ghosts */
+  at(420); await sleep(40);
+  const others = w.eval("G.gauntletView(ME).ghosts.filter(g => g.name !== ME.name)");
+  const drawn = $$("#gtGhosts .gt-ghost");
+  const inRooms = drawn.every(el => { const m = /translate\(([\d.]+) ([\d.]+)\)/.exec(el.getAttribute("transform")); const g = others.find(o => o.name === el.dataset.gtGhost); return m && g && w.eval(`inPoly(${m[1]}, ${m[2]}, WROOMS.find(r => r.id === ${JSON.stringify(g.room)}).pts)`); });
+  check("other finished players draw as translucent ghosts with crown or halo inside their rooms, never like players",
+    others.length > 0 && drawn.length === others.length && inRooms && drawn.every(el => el.getAttribute("opacity") === ".55" && (el.querySelector(".gt-crown") || el.querySelector(".gt-halo")) && /· ghost/.test(el.textContent)), drawn.length + " of " + others.length);
+  check("the screen never wrote game state: answers and choices all went through Game.gauntlet* (rules saved them)", me().finished && me().rooms.slice(1, 7).every(r => ["settled", "skipped"].includes(r.status)));
+  w.eval("G._timer.clock = () => Date.now() + (G._testClockOffset || 0);");
+  finishTimedStep("gauntlet"); await sleep(40);
 }
 
 /* Step 7: Level 6 writing/vote owned by Game, Bots.hooks, castVote close rules, judgedView privacy, and clean screens. */
@@ -5762,6 +5964,7 @@ w.addEventListener("load", async () => {
     const nm = $("#nm"); nm.value = "Tester"; nm.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(50);
     next(); await sleep(50);
     await creation();
+    if (process.env.SCREENS_ONLY === "level7") { log("only: Level 7 Graduation Gauntlet"); await level7GauntletCases(); throw null; }   // quick dev loop
     log("run 1");
     await level1(0);
     await fullscreen();
@@ -5828,7 +6031,9 @@ w.addEventListener("load", async () => {
     await level6BugBashCases();
     log("run 29: Level 7 previews (the Host, win and lose cutscenes)");
     await level7PreviewCases();
-  } catch (e) { errors.push(String(e.message || e)); }
+    log("run 30: Level 7 Graduation Gauntlet on the map (rooms, puzzles, choosers, JV, B, buzzer, ghosts)");
+    await level7GauntletCases();
+  } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");
   console.log(passed + " passed, " + (errors.length ? [...new Set(errors)].length : 0) + " failed");

@@ -623,3 +623,130 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .xcs.rm .xcs-press{transform:scale(.9)}
 .xcs.rm .xcs-dancer{transform:translateX(-50%)}
 @media (prefers-reduced-motion:reduce){.xcs *{animation:none!important;transition:none!important}.xcs .xcs-drop{transform:translateY(240px);opacity:.2}.xcs .xcs-swing{transform:scaleX(.08)}.xcs .xcs-press{transform:scale(.9)}.xcs .xcs-dancer{transform:translateX(-50%)}}
+
+/* ================= Level 7 Graduation Gauntlet (gauntlet-view.js, gauntlet-puzzles-view.js) ================= */
+.gt-head{justify-content:space-between}
+.gt-clue{position:absolute;top:12px;left:12px;z-index:4;width:min(330px,calc(100% - 24px));background:rgba(11,14,19,.92);border:4px solid var(--edge);box-shadow:inset 0 0 0 3px var(--gold);border-radius:14px;padding:8px 12px;color:var(--ink)}
+.gt-clue .label{color:var(--gold)}
+.gt-clue p{margin:4px 0;font-family:var(--px,monospace);font-size:.98rem;line-height:1.3}
+.gt-clue.done{box-shadow:inset 0 0 0 3px #e9ecff}
+.gt-cluefoot{display:flex;justify-content:space-between;gap:10px;font-family:var(--cond);font-weight:700;letter-spacing:.04em;font-size:.9rem;color:var(--muted)}
+.gt-cluefoot b{color:var(--ink)}
+.gt-ov{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:rgba(5,7,11,.72);padding:12px;overflow:auto}
+.gt-modal{position:relative;width:min(760px,100%);max-height:calc(100vh - 24px);overflow:auto;background:var(--frame);border:5px solid var(--edge);box-shadow:inset 0 0 0 4px var(--frame3);border-radius:18px;padding:16px 18px;color:var(--ink);display:grid;gap:10px;animation:vnin .25s ease both}
+.gt-modal .xclose{position:absolute;top:8px;right:8px;width:38px;height:38px;font-size:.95rem;margin:0}
+.gt-modal .label{padding-right:44px}
+.gt-instr{margin:0;color:var(--cream);font-weight:600}
+.gt-msgline{margin:0;color:var(--gold);font-weight:700}
+.gt-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.gt-pick{display:grid;gap:6px}
+.gt-stat.on{background:var(--gold);color:var(--edge)}
+.gt-stats{width:100%;border-collapse:collapse;font-size:.95rem}
+.gt-stats th,.gt-stats td{padding:3px 6px;text-align:left;border-bottom:1px solid var(--frame3)}
+.gt-stats tr.gap td{color:var(--gold);font-weight:700}
+.gt-total{margin:0;font-weight:700}.gt-total.gap{color:var(--gold)}
+/* glitch + Host */
+.gt-glitch{position:fixed;inset:0;z-index:79;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(95,242,255,.18) 0 3px,transparent 3px 9px);mix-blend-mode:screen;animation:gtglitch .9s steps(6) both}
+@keyframes gtglitch{0%{opacity:0;transform:translateX(0)}20%{opacity:1;transform:translateX(-8px)}40%{transform:translateX(10px)}60%{transform:translateX(-4px)}100%{opacity:0;transform:none}}
+.gt-host{position:fixed;left:0;right:0;bottom:0;z-index:80;padding:12px;animation:gthost .3s ease .9s both}
+.gt-host .vn{position:relative;left:auto;right:auto;bottom:auto;max-width:900px;margin:0 auto}
+@keyframes gthost{from{opacity:0;transform:translateY(20px)}}
+/* toasts and speech */
+.gt-toast{position:absolute;top:120px;left:50%;transform:translateX(-50%);z-index:5;background:var(--gold);color:var(--edge);border:3px solid var(--edge);border-radius:10px;padding:4px 12px;font-family:var(--cond);font-weight:800;letter-spacing:.04em;animation:gtfade 2.6s ease both;pointer-events:none;white-space:nowrap}
+@keyframes gtfade{0%{opacity:0}10%{opacity:1}80%{opacity:1}100%{opacity:0;visibility:hidden}}
+.gt-attempt{position:absolute;top:120px;right:12px;z-index:5;max-width:min(360px,calc(100% - 24px));background:rgba(233,236,255,.95);color:var(--edge);border:3px solid var(--edge);border-radius:12px;padding:8px 12px;font-family:var(--px,monospace);animation:gtfade 7s ease both;pointer-events:none}
+.gt-attemptghost{animation:gtfadesvg 7s ease both}
+@keyframes gtfadesvg{0%{opacity:0}15%{opacity:.75}80%{opacity:.75}100%{opacity:0}}
+.gt-bubble{display:block;background:#fff;color:var(--edge);border:3px solid var(--edge);border-radius:12px;padding:6px 10px;font-family:var(--px,monospace);font-size:.95rem;max-width:260px}
+.gt-tag{display:inline-block;background:var(--edge);color:var(--gold);font-family:var(--cond);font-weight:800;letter-spacing:.1em;padding:0 8px;border-radius:6px}
+.gt-b{position:fixed;right:16px;bottom:90px;z-index:90;display:grid;justify-items:center;gap:4px;pointer-events:none;animation:gtpop 5s ease both}
+.gt-b svg{width:90px;height:auto}
+@keyframes gtpop{0%{opacity:0;transform:translateY(30px) scale(.8)}8%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0;visibility:hidden}}
+/* JV pop-ups: they block everything until closed */
+.gt-jv{position:fixed;inset:0;z-index:95;background:rgba(5,7,11,.55)}
+.gt-jvsprite{position:absolute;left:12px;bottom:12px;display:grid;justify-items:center;gap:4px;pointer-events:none;animation:gtpop 3s ease both}
+.gt-jvsprite svg{width:84px;height:auto}
+.gt-win{position:absolute;width:min(280px,80vw);background:#f2f5f8;color:var(--edge);border:4px solid var(--edge);border-radius:10px;box-shadow:6px 6px 0 rgba(0,0,0,.35);animation:vnin .2s ease both}
+.gt-wintop{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--blue);color:#fff;padding:4px 6px 4px 10px;border-bottom:3px solid var(--edge)}
+.gt-winx{width:30px;height:30px;border-radius:6px;border:3px solid var(--edge);background:var(--red);color:#fff;font-weight:800}
+.gt-win p{margin:8px 10px}.gt-win .row{padding:0 10px 10px}
+/* coin and buzzer */
+.gt-coinface{justify-self:center;width:110px;height:110px;border-radius:50%;display:grid;place-items:center;font-family:var(--cond);font-weight:800;font-size:2.6rem;border:5px solid var(--edge);background:var(--gold);color:var(--edge);animation:gtflip .6s ease both}
+.gt-coinface.down{background:#cbd3dc}
+@keyframes gtflip{from{transform:rotateY(540deg)}}
+.gt-buzzer{justify-self:center;width:180px;height:180px;border-radius:50%;border:8px solid var(--edge);background:radial-gradient(circle at 40% 35%,#ff6b7d,var(--red) 55%,var(--red2));color:#fff;font-family:var(--cond);font-weight:800;font-size:2rem;letter-spacing:.1em;box-shadow:0 10px 0 var(--edge)}
+.gt-buzzer:active{transform:translateY(6px);box-shadow:0 4px 0 var(--edge)}
+.gt-outh{margin:0;font-family:var(--cond);font-size:2.4rem}.gt-outh.win{color:var(--ok)}.gt-outh.lose{color:var(--bad)}
+/* puzzles: All Skate */
+.gt-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.gt-card{display:grid;gap:4px;text-align:left;background:var(--frame2);color:var(--ink);border:3px solid var(--edge);border-radius:10px;padding:8px;font:inherit}
+.gt-card b{color:var(--gold)}.gt-card:disabled{opacity:.35}
+.gt-slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.gt-slot{display:grid;gap:2px;justify-items:center;padding:8px 4px;border:3px dashed var(--frame3);border-radius:10px;background:transparent;color:var(--muted);font:inherit}
+.gt-slot.on{border-style:solid;border-color:var(--gold);color:var(--ink)}
+/* Reception */
+.gt-badgewrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px}
+.gt-badge{display:grid;gap:4px;justify-items:center;background:#f2f5f8;color:var(--edge);border:4px solid var(--edge);border-radius:12px;padding:10px}
+.gt-badge-top{font-family:var(--cond);font-weight:800;letter-spacing:.1em}
+.gt-badge-att{font-family:var(--px,monospace);color:var(--red)}
+.gt-badge .hint{color:var(--frame3)}
+.gt-bars{width:100%;max-width:300px;height:auto;background:#fff}
+.gt-keycard{background:var(--frame2);border:3px solid var(--edge);border-radius:12px;padding:8px}
+.gt-keygrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:6px}
+.gt-key{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px;background:#fff;color:var(--edge);border-radius:6px;padding:2px 6px}
+.gt-key .gt-bars{max-width:60px}
+.gt-field{display:grid;gap:4px}
+.gt-field input,.gt-kw input{font:inherit;font-size:1.1rem;padding:8px 10px;border:3px solid var(--edge);border-radius:8px;text-transform:uppercase}
+/* Kitchen */
+.gt-kitchen{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;align-items:center}
+.gt-null{display:grid;justify-items:center;animation:gtflicker 2.4s steps(2) infinite}
+.gt-null svg{width:80px;height:auto}
+@keyframes gtflicker{0%,100%{opacity:.85}50%{opacity:.55}}
+.gt-flash{display:grid;justify-items:center;gap:4px;background:var(--edge);border-radius:12px;padding:14px}
+.gt-flashword{font-family:var(--px,monospace);font-size:clamp(1.8rem,7vw,3rem);color:#e9ecff;letter-spacing:.08em;min-height:1.2em}
+.gt-kw{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.gt-nullsay{display:grid;grid-template-columns:60px 1fr;gap:10px;align-items:center;animation:gtnullaway 6s ease both}
+.gt-nullfig svg{width:56px;height:auto}
+@keyframes gtnullaway{0%{opacity:0}10%{opacity:1}70%{opacity:1}80%{opacity:.3}85%{opacity:.9}100%{opacity:.15}}
+/* Breakout */
+.gt-board{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#f2f5f8;border:4px solid var(--edge);border-radius:12px;padding:10px}
+.gt-note{min-width:92px;min-height:62px;display:grid;gap:2px;place-items:center;background:#fff6a8;color:var(--edge);border:3px solid var(--edge);border-radius:6px;font:inherit;padding:4px 6px}
+.gt-note.sel{outline:4px solid var(--blue);outline-offset:2px}.gt-note.on{background:#ffe35a}
+.gt-note b{font-family:var(--cond);font-size:1.05rem}
+.gt-hint{font-family:var(--mono,monospace);letter-spacing:.18em;color:rgba(11,14,19,.4)}
+.gt-faint{color:rgba(11,14,19,.55)}.gt-u{font-style:normal}
+.gt-arrow{color:var(--edge);font-weight:800}
+.gt-chips{display:flex;flex-wrap:wrap;gap:6px}
+.gt-chip{font:inherit;font-weight:700;padding:6px 12px;border:3px solid var(--edge);border-radius:999px;background:var(--sky);color:var(--edge)}
+.gt-chip:disabled{opacity:.3}
+.gt-fadednote{margin:0;color:rgba(242,245,248,.25);filter:blur(2px);letter-spacing:.1em}
+.gt-sharpnote{margin:0;padding:8px 12px;background:#fff6a8;color:var(--edge);border:3px solid var(--edge);border-radius:6px;font-family:var(--px,monospace);animation:gtsharpen 1.2s ease both}
+@keyframes gtsharpen{from{filter:blur(6px);opacity:.3}}
+/* Wellness */
+.gt-msg{background:#f2f5f8;color:var(--edge);border:4px solid var(--edge);border-radius:12px;padding:10px 12px}
+.gt-msg .label{color:var(--frame3)}
+.gt-msgtext{margin:6px 0;line-height:2}
+.gt-phrase{font:inherit;background:transparent;border:2px dashed transparent;border-radius:6px;padding:1px 4px;color:inherit;cursor:pointer}
+.gt-phrase:hover,.gt-phrase:focus-visible{border-color:var(--blue)}
+.gt-phrase.sel{border-color:var(--red);background:#ffe1e5}.gt-phrase.soft{background:#d8f8e4;cursor:default}
+.gt-signoff{margin:4px 0 0;font-style:italic;font-weight:700}
+.gt-choices{display:grid;gap:6px}.gt-choices .btn{text-align:left;white-space:normal}
+/* High Tea */
+.gt-tea{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;align-items:start}
+.gt-sponsor{display:grid;justify-items:center}.gt-sponsor svg{width:80px;height:auto}
+.gt-quote{margin:0 0 6px;font-style:italic;color:var(--cream)}
+.gt-story{margin:0;font-weight:600}
+.gt-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px}
+.gt-flow.gt-spin{animation:gtspin .8s ease both}
+@keyframes gtspin{from{transform:rotate(-360deg) scale(.6);opacity:.3}}
+.gt-fbox{display:grid;gap:2px;text-align:left;font:inherit;padding:8px;border:3px solid var(--edge);border-radius:8px;background:var(--frame2);color:var(--muted)}
+.gt-fbox.k-decision{border-radius:18px}.gt-fbox.k-start,.gt-fbox.k-done{border-style:double;border-width:5px}
+.gt-fbox.on{color:var(--ink);background:var(--frame3)}
+.gt-fbox.cur{color:var(--edge);background:var(--gold)}
+.gt-fbox.can{color:var(--edge);background:var(--sky);box-shadow:0 0 0 3px var(--blue)}
+.gt-fbox em{font-style:normal;font-family:var(--cond);font-weight:800;letter-spacing:.06em}
+.gt-keyhand{display:grid;grid-template-columns:90px 1fr;gap:10px;align-items:center}
+.gt-keycard-svg svg{width:80px;height:auto;animation:gtslide 1.2s ease both}
+@keyframes gtslide{from{transform:translateX(-120px) rotate(-12deg);opacity:0}}
+@media (max-width:640px){.gt-badgewrap,.gt-tea,.gt-kitchen{grid-template-columns:1fr}.gt-kw{grid-template-columns:repeat(2,minmax(0,1fr))}.gt-slots{grid-template-columns:repeat(2,minmax(0,1fr))}.gt-clue{top:auto;bottom:12px;width:calc(100% - 140px)}}
+@media (prefers-reduced-motion:reduce){.gt-glitch,.gt-flow.gt-spin,.gt-coinface,.gt-null,.gt-keycard-svg svg,.gt-sharpnote,.gt-attemptghost{animation:none}}

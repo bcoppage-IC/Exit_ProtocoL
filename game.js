@@ -335,7 +335,7 @@ function afterClose(closed){
   else render();
   if(G&&ATT)ATT.sync(G.pollAttendance());
 }
-setInterval(()=>{soundSync();if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else drawTimer();drawReadyPop()},250);
+setInterval(()=>{soundSync();if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else{drawTimer();if(typeof GauntletView!=="undefined")GauntletView.pulse()}drawReadyPop()},250);
 
 /* ---------- sound (sound.js) ----------
    Which music plays comes from the screen you are on. Main theme: sign-in to work style.
@@ -770,8 +770,8 @@ const END_SCREENS={
   7:()=>finalResultsScreen(),
 };
 function pointBuyHTML(){return `<div class="buy">${A.map(a=>{const v=ME.attrs[a.k]+(ME.draft[a.k]||0);return `<div class="brow"><span class="nm">${a.n}${isBonus(a.k)?'<span class="tag b">bonus</span>':""}</span><span class="step"><button class="minus" data-pdec="${a.k}" aria-label="Remove from ${a.n}" ${!ME.canUnplace(ME.draft,a.k)?"disabled":""}>−</button><span class="val">${v}</span><button class="plus" data-pinc="${a.k}" aria-label="Add to ${a.n}" ${!ME.canPlace(ME.draft,a.k)?"disabled":""}>+</button></span><span class="fin">max ${maxOf(a.k)}</span></div>`}).join("")}</div>`}
-/* Level 7 Graduation Gauntlet: PLACEHOLDER screen (the room screens come next session). The run
-   plays out in the rules (rooms, settles, wild cards, buzzer); this only shows where you are. */
+/* Level 7 Graduation Gauntlet: the run plays on the Floor 60 map (gauntlet-view.js). This plain list
+   is only a fallback if that file is missing. */
 function gauntletPlaceholder(gv){
   const label={settled:"done",skipped:"skipped",solved:"solved",open:"open",available:"next",locked:"locked"};
   return `<div><span class="chip g">Graduation Gauntlet</span><h2 style="margin-top:8px">Crack the simulation, ${esc(S.name)}</h2></div>
@@ -783,7 +783,7 @@ V[9]=()=>{
   if((R().n===2||R().n===3)&&roundDone())return END_SCREENS[R().n]();
   const left=placeLeft();const t=T();const got=ME.earned+ME.placedThisRound;const nx=EP.Round.LEVELS[R().n]||null;
   if(R().isFinal){
-    const gv=G.gauntletView(ME);if(gv&&gv.started)return gauntletPlaceholder(gv);
+    const gv=G.gauntletView(ME);if(gv&&gv.started)return typeof GauntletView!=="undefined"?GauntletView.screenHTML():gauntletPlaceholder(gv);
     return `<div><span class="chip g">Graduation</span><h2 style="margin-top:8px">Final Performance Review, ${esc(S.name)}</h2></div>
     <div class="result"><b>${ME.isStuck()?"You are Stuck and watch the final review.":ME.earned>0?`You have ${ME.earned} final point${ME.earned===1?"":"s"} to place.`:`Final points locked in (${ME.placedThisRound} placed).`}</b><span class="hint">Graduate with ${EP.Player.GRAD_TOTAL}+ total points, every attribute ${EP.Player.GRAD_MIN}+, and not Stuck (or a completed secret path).</span></div>
     ${ME.isStuck()||ME.earned===0?`<p class="hint" id="gradWait">${ME.placedThisRound>0?"Your final points are locked in. ":""}Waiting for the Graduation timer to finish.</p>`
@@ -881,6 +881,7 @@ addEventListener("keydown",e=>{if(e.key!=="Escape"&&e.key!=="Esc")return;const w
 /* ---------- render + bind ---------- */
 function render(){
   stopWorld();
+  if(typeof GauntletView!=="undefined")GauntletView.cleanup();   /* Level 7 pop-ups live in a top-level box */
   if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();
   currentTrialView=S.step===7?trialView():null;
   chrome();$("#stage").innerHTML=V[S.step]();bind();BOARD.refresh();
@@ -947,6 +948,7 @@ function bind(){
     on("#nextLevel",()=>{if(G&&!G.over&&!R().isFinal&&roundDone())readyUp("intermission")});
     on("#replay",()=>{const keep={email:S.email,code:S.code,av:S.av,name:S.name,visited:{...S.visited}};/* rooms stay revealed on the Office Map *//* anomalies and the Glitch Report start over at 0 of 3 */endSession();S=fresh();Object.assign(S,keep);S.step=3;S.maxStep=3;render()});
     on("#restart",signOut);
+    if(typeof GauntletView!=="undefined")GauntletView.bind();   /* Level 7: the map layer's buttons */
   }
 }
 /* SOP cards: a mouse or pen press counts on button-down, so a fast click that slips off the card is never lost.
@@ -1029,7 +1031,8 @@ function devJump(n){
 }
 addEventListener("keydown",e=>{if(!DEV_JUMP)return;const lv=devJumpLevel(e);if(!lv)return;e.preventDefault();devJump(lv)});
 
-/* ================= LEVEL 7 PREVIEWS (in progress: not wired into the Level 7 round yet) =================
+/* ================= LEVEL 7 PREVIEWS =================
+   HOST_LINES are the Host's intro, shown in the Gauntlet itself (gauntlet-view.js) and in this preview.
    The Host stands in Reception on the floor map and gives one riddle that points to All Skate.
    Dev only, like the dev jump: Ctrl+Shift+8 = the Host's riddle, Ctrl+Shift+9 = the win cutscene,
    Ctrl+Shift+L (or Ctrl+Shift+0) = the lose cutscene (also devHostRiddle(), devExitCutscene("win" | "lose")).
