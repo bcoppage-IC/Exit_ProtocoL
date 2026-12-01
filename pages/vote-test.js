@@ -9,7 +9,6 @@
   const fmt = x => Math.floor(Math.max(0, x) / 60) + ":" + String(Math.max(0, x) % 60).padStart(2, "0");
   let RNG = EP.Rng.seeded(EP.Rng.randomSeed());   // seeded, so the game could be saved (Part 13)
   const TYPE_NAMES = { coop: "Cooperative", indep: "Independent", contra: "Contrarian" };
-  const TEAM_NAMES = ["Team Kestrel", "Team Wren", "Team Heron", "Team Finch"];
 
   let G = null, ME = null;
   const BOARD = BoardView.mount(() => (G ? G.board() : null));   // Progress board, read-only
@@ -20,17 +19,12 @@
   const ATT = AttendanceView.mount({ game: () => G, me: () => ME, onChange: () => render() });
   const S = { screen: "setup", name: "You", type: "coop", host: false, draft: "", msg: "", picks: ["", "", ""] };
 
-  /* ----- game setup: 16 players, 4 teams of 4 (8 Cooperative, 5 Independent, 3 Contrarian) ----- */
+  /* ----- game setup: 16 players, 4 teams of 4 via Team.deal ----- */
   function newGame() {
     RNG = EP.Rng.seeded(EP.Rng.randomSeed());
     const spend = EP.Bots.typicalSpend(S.type);
     const solo = EP.Bots.soloGame({
       me: { name: S.name.trim() || "You", type: S.type, spend },
-      myTeam: { name: TEAM_NAMES[0], mates: ["Bot 1", "Bot 2", "Bot 3"] },
-      others: TEAM_NAMES.slice(1).map((n, ti) => ({
-        name: n,
-        players: [0, 1, 2, 3].map(j => "Bot " + (4 + ti * 4 + j)),
-      })),
       rng: RNG,
       hooks: EP.Bots.hooks,
     });

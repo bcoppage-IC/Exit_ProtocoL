@@ -49,12 +49,12 @@ classDiagram
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
-    +playerState(p, draft), roundSummary(p), sabotageOptions(p), giftOptions(p), answerGiftByIndex(p, index, accept)
+    +playerById(id), playerLook(p), teamRoster(p), switchOptions(p), playerState(p, draft), roundSummary(p), sabotageOptions(p), giftOptions(p), answerGiftByIndex(p, index, accept)
     +recordAnomaly(p, id), anomaliesFor(p)
     +board() public view
     +results() endings
     +exitOutcome(p)  "win" or "lose": graduation checks before the Gauntlet; then the Gauntlet's outcome (null until decided); a completed secret path counts only at the buzzer, a timeout always loses
-    +checkEmail(email)$, checkJoinCode(code, expected)$
+    +dealTeams(humans, rng, opts)$, checkEmail(email)$, checkJoinCode(code, expected)$
     +markReady(), readyView() ready check
     +toJSON(), fromJSON()$
   }
@@ -96,14 +96,16 @@ classDiagram
     +id, name
     +Player[] members
     +won, int trialWins, trialResults
-    +int MIN = 3$, MAX = 5$
+    +int MIN = 3$, MAX = 5$, MIN_PLAYERS = 16$
+    +DEFAULT_NAMES$, BOT_NAMES$
     +active(), mates(p), has(p), size()
     +add(p), remove(p), resetRound()
+    +deal(humans, rng, opts)$
     +toJSON(), fromJSON(data, byId)$
   }
 
   class Player {
-    +id, name, bool isBot, teamId
+    +id, name, bool isBot, teamId, look
     +CharacterType type
     +Hearts hearts
     -Attributes #attributes
@@ -111,9 +113,10 @@ classDiagram
     -PathTracker #pathTracker
     -Wallet #wallet
     -string[] #anomalies
-    +ANOMALIES$
+    +ANOMALIES$, LOOK_LIMITS$, DEFAULT_LOOK$
     +caughtBy  team ids
     +round flags, attendance times
+    +normalizeLook(look)$, randomLook(rng)$
     +payTrial(), lose(), cover(), takeFromHighest(), giftTarget(), receiveGift()
     +lockIn(), lockAttendanceGlitch(), reboot()
     +placePoints(), gainPoints(k, n), canCashOut(), cashOut(), takeSkim()
@@ -205,7 +208,7 @@ classDiagram
     +sopBoards, sopResults, mirrorResults, trialPayments, bool sopTimedOut, earnings, quietHearts, gritBonus
     +steps, step, LEVELS$, STEPS$
     +nextStep(), saboteurs(), drainOn(p), caughtOn(team, except)
-    +sabotage(), gift(), answerGift(), accuse(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
+    +sabotage(), gift(), answerGift(), declinePendingFor(player), accuse(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +toJSON(), fromJSON(data)$
   }
 
@@ -226,7 +229,7 @@ classDiagram
     <<plain object, not a class>>
     +SETTINGS  rates from sim_v2.py
     +hooks  onStart, onVoteStart, onTick, onTickTo, beforeClose, onGift, onFastForward, onReadyCheck
-    +soloGame(...), typicalSpend(type), devBuild(type, spend), makePlayer(id, name, type)
+    +soloGame(...), typicalSpend(type), devBuild(type, spend), makePlayer(id, name, type, look)
     +openFloor(), trial(), splitBrief(), mirror(), submit(), accusations(), gifts(), answer(), statsUpdate(), graduation(), vote()
     +allocate(p, n, final)
   }
@@ -240,6 +243,7 @@ classDiagram
   Game "1" o-- "*" Player : players, from the teams
   Game --> Rng : keeps the rng function
   Team "1" o-- "*" Player : members, 3 to 5 kept by switchTeam
+  Team ..> CharacterType : bot fill work styles
 
   Player "1" *-- "1" Attributes : #attributes
   Player "1" *-- "1" PlayerStatus : #status
@@ -272,7 +276,7 @@ classDiagram
     +sabotages[]  actor, target, drain, cost
     +accusations[]  accuser, target, correct, safe
     +gifts[]  giver, receiver, pts, cost, status
-    +sabotage(), gift(), answerGift(), accuse()
+    +sabotage(), gift(), answerGift(), declinePendingFor(player), accuse()
     +endGlitchReport(), closeGlitchReport(), closeGiftWindow()
   }
 
@@ -307,7 +311,7 @@ classDiagram
     +kind  sop, splitBrief, mirror, geekWeek, blindBuild, bugBash, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
-    +influence(round, teams)$ Levels 1 to 4
+    +influence(round, teams)$ Levels 1 to 6
     +winners(nTeams)$, forRound(round, rng)$
     +toJSON(), fromJSON(data)$
   }
@@ -612,5 +616,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `levels-4-6`: `main` (commit `264f2d3`) merged with Level 5 Blind Build (commit `e82732b`), plus Level 6 Bug Bash built on commit `78cc7e2`.
+Made from the rules code on branch `team-count` (branched from `main` commit `2464ada`).
 Update this diagram whenever a class in `rules/` changes.

@@ -33,7 +33,7 @@
       const mine = rank.find(x => x.isMine);
       const won = view.teamWon;
       const hint = opts.costHint ? `<span class="hint">${opts.costHint()}</span>` : "";
-      const html = `${hdr}<div class="result"><b style="color:${won ? "var(--ok)" : "var(--bad)"}">Team ${won ? "WIN" : "LOSS"}. Score ${mine ? mine.shownScore : "?"} of ${view.maxScore}.</b><span class="hint">You fixed ${view.fixedCount} of ${view.totalPuzzles} puzzles. Your team fixed ${view.teamFixed} of ${view.teamTotal}. Top ${view.winnersCount} of ${rank.length} teams win. Tied teams share a place.</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Score</th><th>Result</th></tr></thead><tbody>${rank.map(r => `<tr><td class="n">${r.place}</td><td>${esc(r.teamName)}${r.isMine ? " (you)" : ""}</td><td class="n">${r.shownScore} / ${view.maxScore}</td><td>${r.won ? "Win" : "Loss"}</td></tr>`).join("")}</tbody></table>${hint}</div>${notesHTML(view.notes)}`;
+      const html = `${hdr}<div class="result"><b style="color:${won ? "var(--ok)" : "var(--bad)"}">Team ${won ? "WIN" : "LOSS"}. Score ${mine ? mine.shownScore : "?"} of ${view.maxScore}.</b><span class="hint">You fixed ${view.fixedCount} of ${view.totalPuzzles} puzzles. Your team fixed ${view.teamFixed} of ${view.teamTotal}. Top ${view.winnersCount} of ${rank.length} teams win.</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Score</th><th>Result</th></tr></thead><tbody>${rank.map(r => `<tr><td class="n">${r.place}</td><td>${esc(r.teamName)}${r.isMine ? " (you)" : ""}</td><td class="n">${r.shownScore} / ${view.maxScore}</td><td>${r.won ? "Win" : "Loss"}</td></tr>`).join("")}</tbody></table>${hint}</div>${notesHTML(view.notes)}`;
       return { html, bind: null, tick: null, cleanup: null, waitHint: "Wait for the Bug Bash trial to finish" };
     }
 
@@ -48,7 +48,7 @@
     }
 
     const status = `<div class="panel"><div class="row" style="justify-content:space-between"><span class="label">${pz ? `Puzzle ${view.puzzleNumber} of ${view.totalPuzzles}` : "All puzzles"}</span><span class="label">Time left <span class="counter" id="bugTmr">${fmt(view.secondsLeft || 0)}</span></span></div>
-<div class="row" style="justify-content:space-between"><span class="hint" id="bugMine">Fixed ${view.fixedCount} of ${view.totalPuzzles} · Your score ${view.score}</span><span class="hint" id="bugTeam">Team fixed ${view.teamFixed} of ${view.teamTotal}</span></div></div>`;
+<div class="row" style="justify-content:space-between"><span class="hint" id="bugMine">Fixed ${view.fixedCount} of ${view.totalPuzzles} · Your score: ${view.score} of ${view.maxScore} (average of your ${view.totalPuzzles} puzzles)</span><span class="hint" id="bugTeam">Team fixed ${view.teamFixed} of ${view.teamTotal}</span></div></div>`;
 
     let body;
     if (view.finished) {
@@ -71,7 +71,7 @@
         : state.bugMark === "skipped" ? `<span class="bug-mark" id="bugMark">Skipped. It comes back after the others.</span>`
         : "";
       const fixes = !finding && pz.choices
-        ? `<div class="bug-fixes" id="bugFixes">${pz.choices.map((c, i) => `<button type="button" class="bug-fix" data-bug-fix="${i}"><code>${esc(c)}</code></button>`).join("")}</div>`
+        ? `<div class="bug-fixes" id="bugFixes">${pz.choices.map((c, i) => `<button type="button" class="bug-fix" data-bug-fix="${i}" aria-label="${esc("Fix option " + (i + 1) + ": " + c)}"><code>${esc(c)}</code></button>`).join("")}</div>`
         : "";
       body = `
 <div class="panel bug-panel"><div class="row" style="justify-content:space-between"><span class="label" id="bugHead" tabindex="-1">${esc(LANG[pz.language] || pz.language)} · ${esc(pz.difficulty)}</span><span class="hint">Wrong tries on this puzzle: ${pz.wrong}</span></div>

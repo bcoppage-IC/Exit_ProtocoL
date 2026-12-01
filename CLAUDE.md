@@ -44,7 +44,7 @@ Hannah's file boundaries:
 ## Screen State Rule
 
 - Screens display data and pass player actions to `Game`. Screens never change game state. Screens call rules through `Game`, never the reverse.
-- Screen files: `game.js`, `world-map.js`, `pixel-art.js`, `sound.js` (audio playback only, no game state), all view files (`board.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `judged-view.js`, `gauntlet-view.js`, `gauntlet-puzzles-view.js`), `pages/vote-test.js`.
+- Screen files: `game.js`, `world-map.js`, `pixel-art.js`, `sound.js` (audio playback only, no game state), all view files (`board.js`, `switch-view.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `exit-cutscenes.js`, `judged-view.js`, `gauntlet-view.js`, `gauntlet-puzzles-view.js`), `pages/vote-test.js`.
 - Game state: anything that affects the outcome or must match for every player (scores, hearts, attributes, points, glitches, anomalies, attendance, timers and deadlines, step changes, trial boards, notes, Lock In, votes, gifts, accusations, rankings, tie-breaks, clues found, random results, save data).
 - Rules own every deadline that changes game state, in every level, including Level 3 Q&A timeouts, deck reshuffles, mic flash hide, sound hold, and missed dance notes.
 - All rule math lives in `rules/`. Screen files only draw screens and call `Game`, with no screen variables duplicating `Game` state.
@@ -96,12 +96,12 @@ Hannah's file boundaries:
 | `Game` | Front desk enforcing step order, owning `Timer`, `Economy`, `Attendance`, `Round`, graduation, `board()`, `toJSON`/`fromJSON`. |
 | `CharacterType` | Base class + `Cooperative`, `Independent`, `Contrarian` (bonus, penalty, max, gift cost/refund, abilities, path). |
 
-- **File map:** `rules/` (ES module rules, `index.js`, `scenarios.js`, `mirrorData.js`, `MirrorParts.js`, `level4Data.js`, `Level4Parts.js`, `blindBuildData.js`, `Level5Parts.js`, `bugBashData.js`, `Level6Parts.js`, `gauntletData.js`, `gauntletBanks.js`, `Level7Parts.js`, `Level7Puzzles.js`, built `rules.bundle.js`); `pixel-art.js` (sprites, SVG art, icons); `world-map.js` (Floor 60 map, collision, doors, ghosts, minimap, room popups); `game.js` (session, nav, `V[0]`-`V[9]`, HUD, wiring); view files (`board.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `geekweek-view.js`, `blindbuild-view.js`, `bugbash-view.js`, `exit-cutscenes.js`, `gauntlet-view.js`, `gauntlet-puzzles-view.js`, `judged-view.js`) shared by `index.html` and `pages/vote-test.html`.
+- **File map:** `rules/` (ES module rules, `index.js`, `scenarios.js`, `mirrorData.js`, `MirrorParts.js`, `level4Data.js`, `Level4Parts.js`, `blindBuildData.js`, `Level5Parts.js`, `bugBashData.js`, `Level6Parts.js`, `gauntletData.js`, `gauntletBanks.js`, `Level7Parts.js`, `Level7Puzzles.js`, built `rules.bundle.js`); `pixel-art.js` (sprites, SVG art, icons); `world-map.js` (Floor 60 map, collision, doors, ghosts, minimap, room popups); `game.js` (session, nav, `V[0]`-`V[9]`, HUD, wiring); view files (`board.js`, `switch-view.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `geekweek-view.js`, `blindbuild-view.js`, `bugbash-view.js`, `exit-cutscenes.js`, `gauntlet-view.js`, `gauntlet-puzzles-view.js`, `judged-view.js`) shared by `index.html` and `pages/vote-test.html`.
 
 ## Test commands
 
 - `npm run build`: rebuild `rules/rules.bundle.js`; run after any change in `rules/`.
-- `npm test`: run all 25 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_level7`, `check_gauntlet`, `check_gauntlet_puzzles`, `check_screen_rules`, `check_rules_guard`); run after every step.
+- `npm test`: run all 27 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_team_count`, `check_team_switch`, `check_level7`, `check_gauntlet`, `check_gauntlet_puzzles`, `check_screen_rules`, `check_rules_guard`); run after every step.
 - `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, after `levels-4-6` merges into `screen-state-cleanup`, and when the team asks. Results are information only; a FAIL never blocks a step.
 - `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code.
 - `npm run baseline`: save fixed-seed baseline snapshot; never run unless the step says so, and explain any diff first.
@@ -111,6 +111,8 @@ Hannah's file boundaries:
 
 ### Character creation and types
 - 5 attributes: Focus, Collaboration, Initiative, Grit, Composure. Each starts at 1 (5 free), player spends 15 more, +2 in each of type's 2 bonus stats (starting total 24). Max 10 per stat; penalty stat max 4 (boost counts toward max). Free type choice, no limits per type.
+- **Team count at game start (`Team.deal` / `Game.dealTeams`):** Under 16 humans, hidden bots fill empty seats to 16 first. Team count = `round(total / 4)` with halves rounding up (e.g., 18 -> 5 teams of 4/4/4/3/3; 22 -> 6 teams); all players shuffle with the seeded `Rng` and deal one per team in turn using `Team.DEFAULT_NAMES` (Kestrel, Wren, Finch, Heron, Osprey, Raven, Sparrow, Plover).
+- **Bot fill (`Team.deal`):** Each bot gets a random work style and random `Player.look` from the seeded `Rng`, and a unique name from the 24-name pool (`Team.BOT_NAMES`), skipping any name a human already uses (case-insensitive). Bots stay hidden (no bot tag or hint on any player screen), and `Player.look` saves in `Player.toJSON`/`fromJSON` (old saves default to `Player.DEFAULT_LOOK`).
 
 | Type | Bonus (+2) | Penalty (max 4) | Gift cost | Incentive | Disincentive | Second path |
 |---|---|---|---|---|---|---|
@@ -120,7 +122,7 @@ Hannah's file boundaries:
 
 ### Hearts and stat abilities
 - **Hearts:** Start 3, cap 3, +1 refill at end of round. Cover any attribute shortfall below 0 from any cause (trial, sabotage, wrong accusation): 1 heart/pt in a bonus stat, 2 hearts/pt in any other. Do not count toward graduation. Quiet heart buff: at round start, every non-Stuck player on a team with 3 or fewer active players gets +1 heart (capped at 3), hidden on screen, host log only.
-- **Stat abilities:** Formulas live in `rules/Attributes.js` (`ABILITY`, `abilityChance`, `voteWeight`, `abilityLines`), clamped 0 to 10, using seeded `Rng` (applied in `Accusation.js`, `Gift.js`, `Vote.js`, `Game.js`, `Sabotage.js`). Edge rules: Collaboration skips refused gifts, min gift cost 1 heart, overflow refund never exceeds paid; Grit fires after normal round-end refill (capped). Show each ability's chance on the player's own screen only; never show other players' chances.
+- **Stat abilities:** Formulas live in `rules/Attributes.js` (`ABILITY`, `abilityChance`, `abilityLines`), clamped 0 to 10, using seeded `Rng` (applied in `Accusation.js`, `Gift.js`, `Game.js`, `Sabotage.js`). Active stat abilities are Focus, Collaboration, Grit, and Composure; Initiative keeps its Level 4 cost and trial influence, with no active stat ability in normal play (`voteWeight` stays in `Attributes.js` and `Vote.js` for retired `JudgedTrial` tests). Edge rules: Collaboration skips refused gifts, min gift cost 1 heart, overflow refund never exceeds paid; Grit fires after normal round-end refill (capped). Show each ability's chance on the player's own screen only; never show other players' chances.
 
 ### Levels and trials (Package A order)
 | Lv | Name | Trial | Attr | Cost | Scored by |
@@ -199,7 +201,7 @@ Hannah's file boundaries:
 
 ### Progress board
 - Read-only, open anytime (including voting), driven by `Game.board()`.
-- Shows: per-player name, team, status (priority: `Stuck > Glitching > Idle > At risk > Active`), per-team trial wins, past L6 submissions (name and level). Never shows type, stats/total, hearts, gifts, Skim, Cash Out, or anything revealing type.
+- Shows: per-player name, team, status (priority: `Stuck > Glitching > Idle > At risk > Active`), per-team trial wins. (`Game.board()` still returns `submissions` for old saves and tests, though `board.js` no longer renders a submissions panel.) Never shows type, stats/total, hearts, gifts, Skim, Cash Out, or anything revealing type.
 
 ## Bot behavior
 

@@ -4,7 +4,7 @@
    2. Beginner concepts only: no class, async, await, =>, import, this, or [... for ...].
    3. JavaScript: the broken code throws the stated error in node; the correct fix runs clean;
       each wrong fix still throws.
-   4. Python: the same with python (if python is not on PATH, says so and runs nothing).
+   4. Python: the same with python (fails if python is not on PATH).
    5. HTML and CSS: simple rules. HTML: every tag well formed, known tag names, open and close
       tags balance, attributes are allowed on their tag. CSS: braces balance, every declaration is "known-property: value;", the
       selector matches the puzzle's markup. Broken and wrong versions must fail; the fix must pass.
@@ -69,28 +69,28 @@ for (const p of PUZZLES.filter(x => x.language === "javascript")) {
   expect(p.id + ": both wrong fixes still throw", wrong.every(w => !w.ok), wrong.map(w => w.err.split(":")[0]).join(", "));
 }
 
-/* ----- 4. Python: run it if python is here ----- */
+/* ----- 4. Python: run it ----- */
 console.log("-- 4. Python runs in python");
 const pyCmd = ["python", "python3", "py"].find(c => { const r = spawnSync(c, ["-c", "print(1)"], { encoding: "utf8" }); return r.status === 0 && (r.stdout || "").trim() === "1"; });
 if (!pyCmd) {
-  console.log("NOTE  python is not on PATH: the Python puzzles were not run here (check them by review)");
-} else {
-  function runPy(src) {
-    const r = spawnSync(pyCmd, ["-c", src], { encoding: "utf8" });
-    const lines = (r.stderr || "").trim().split("\n");
-    return { ok: r.status === 0, err: lines[lines.length - 1] || "", lineNo: ((r.stderr || "").match(/line (\d+)/g) || []).pop() || "" };
-  }
-  for (const p of PUZZLES.filter(x => x.language === "python")) {
-    const broken = runPy(codeOf(p));
-    /* Newer Python adds a "Did you mean" hint after the message; the game never shows it (it states the fix). */
-    const shown = errorLine(p), stated = p.error.match(/line (\d+)/)[0];
-    expect(p.id + ": broken code throws the stated error on the stated line",
-      !broken.ok && broken.err.split(". Did you mean")[0].trim() === shown && broken.lineNo === stated, broken.err.split(". Did you mean")[0].trim() + " (" + broken.lineNo + ")");
-    const fixed = runPy(withFix(p, p.choices[p.correct].code));
-    expect(p.id + ": the correct fix runs clean", fixed.ok, fixed.err || "no error");
-    const wrong = p.choices.filter((c, i) => i !== p.correct).map(c => runPy(withFix(p, c.code)));
-    expect(p.id + ": both wrong fixes still throw", wrong.every(w => !w.ok), wrong.map(w => w.err.split(":")[0]).join(", "));
-  }
+  console.error("Python not found on PATH; check_bug_bash_bank needs it");
+  process.exit(1);
+}
+function runPy(src) {
+  const r = spawnSync(pyCmd, ["-c", src], { encoding: "utf8" });
+  const lines = (r.stderr || "").trim().split("\n");
+  return { ok: r.status === 0, err: lines[lines.length - 1] || "", lineNo: ((r.stderr || "").match(/line (\d+)/g) || []).pop() || "" };
+}
+for (const p of PUZZLES.filter(x => x.language === "python")) {
+  const broken = runPy(codeOf(p));
+  /* Newer Python adds a "Did you mean" hint after the message; the game never shows it (it states the fix). */
+  const shown = errorLine(p), stated = p.error.match(/line (\d+)/)[0];
+  expect(p.id + ": broken code throws the stated error on the stated line",
+    !broken.ok && broken.err.split(". Did you mean")[0].trim() === shown && broken.lineNo === stated, broken.err.split(". Did you mean")[0].trim() + " (" + broken.lineNo + ")");
+  const fixed = runPy(withFix(p, p.choices[p.correct].code));
+  expect(p.id + ": the correct fix runs clean", fixed.ok, fixed.err || "no error");
+  const wrong = p.choices.filter((c, i) => i !== p.correct).map(c => runPy(withFix(p, c.code)));
+  expect(p.id + ": both wrong fixes still throw", wrong.every(w => !w.ok), wrong.map(w => w.err.split(":")[0]).join(", "));
 }
 
 /* ----- 5. HTML and CSS: simple rules ----- */

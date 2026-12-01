@@ -61,6 +61,11 @@ class Round {
     return accept ? Gift.accept(this, gift, { savesAttendance: this.step === "giftWindow" })
                   : Gift.decline(this, gift);
   }
+  declinePendingFor(player) {
+    return Gift.pending(this)
+      .filter(g => g.giver === player || g.receiver === player)
+      .map(g => Gift.decline(this, g, "declined", { force: true }));
+  }
   accuse(accuser, target, team, rng) { return Accusation.apply(this, accuser, target, team, rng); }
   endGlitchReport() {
     // Exploit: +1 for each Contrarian who sabotaged this round and was not caught.

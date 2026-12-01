@@ -222,7 +222,7 @@ class BugBashTrial extends Trial {
   }
   /* When this bot fixes its current puzzle (ms on the game clock), or Infinity. */
   botDueAt(player) {
-    if (!player.isBot || this.ranking) return Infinity;
+    if (!player.isBot || this.ranking || player.isStuck() || player.idle) return Infinity;
     const st = this.#state.get(player);
     if (!st || st.botAt == null || this.#currentIndex(st) < 0) return Infinity;
     return st.botAt;
@@ -236,7 +236,7 @@ class BugBashTrial extends Trial {
     const cur = st.series[i];
     cur.wrong += this.#botWrongs(player, i);
     cur.step = "fixed";
-    const next = i + 1 < st.series.length ? i + 1 : -1;
+    const next = this.#currentIndex(st);
     st.botAt = next >= 0 ? at + this.#botDelayMs(player, next, st.series[next].id) : null;
     return { ok: true, fixed: true, puzzleNumber: i + 1, wrong: cur.wrong };
   }

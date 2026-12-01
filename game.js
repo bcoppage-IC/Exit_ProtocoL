@@ -35,8 +35,6 @@ const TYPES=Object.fromEntries(EP.CharacterType.all().map(ct=>[ct.key,{ct,n:ct.n
 /* "1 heart per point", or "1 point costs 2 hearts, 2 points cost 3" */
 const giftCostText=ct=>ct.giftCost(1)===1&&ct.giftCost(2)===2?"1 heart per point":`1 point costs ${ct.giftCost(1)} hearts, 2 points cost ${ct.giftCost(2)}`;
 const ROUNDS=EP.Round.LEVELS.map(l=>({n:l.n,name:l.name,a:l.attr,c:l.cost}));
-const TEAM=[{n:"Juno",av:{body:1,skin:2,hair:7,hairC:3,top:1,topS:3,bot:0,botS:0,hat:4,extra:2,acc:0,tool:0}},{n:"Dex",av:{body:0,skin:8,hair:0,hairC:0,top:6,topS:2,bot:1,botS:0,hat:3,extra:0,acc:0,tool:3}},{n:"Mara",av:{body:0,skin:5,hair:9,hairC:1,top:2,topS:4,bot:0,botS:0,hat:0,extra:4,acc:1,tool:2}}];
-const OTHERS=[{t:"Team Wren",p:["Rook","Ivy","Sol","Kai"]},{t:"Team Finch",p:["Tess","Omar","Bea","Lin"]},{t:"Team Heron",p:["Nia","Theo","Ruth","Ash"]}];
 const SOP=EP.Trial.SopTrial.STEPS;   // the coffee SOP lives in the rules (Trial.SopTrial)
 const DECOY=EP.Trial.SopTrial.ENDLESS;
 const CLUES=[
@@ -223,11 +221,11 @@ let S=fresh();
 /* ---------- rules engine session ----------
    G is the Game object from rules/Game.js. It owns every rule number.
    ME is your Player. S above only holds screen state. */
-let G=null,ME=null,MYTEAM=null;
-const MATE=n=>G&&G.players.find(p=>p.name===n);
+let G=null,ME=null;
+const myTeam=()=>G&&ME?G.teamOf(ME):null;
+const MATE=n=>(myTeam()&&myTeam().mates(ME).find(p=>p.name===n))||(G&&G.players.find(p=>p.name===n))||null;
 function newSession(){
-  ({game:G,me:ME,team:MYTEAM}=EP.Bots.soloGame({me:{name:S.name,type:S.type,spend:S.spend},
-    myTeam:{name:"Team Kestrel",mates:TEAM.map(p=>p.n)},others:OTHERS.map(o=>({name:o.t,players:o.p})),
+  ({game:G,me:ME}=EP.Bots.soloGame({me:{name:S.name,type:S.type,spend:S.spend,look:S.av},
     rng:EP.Rng.seeded(EP.Rng.randomSeed()),hooks:EP.Bots.hooks}));   /* seeded so the game can be saved; bots act through Game hooks */
   if(S.pendingL){G.recordAnomaly(ME,"L");S.pendingL=false}
 }
@@ -237,7 +235,7 @@ const trialDone=()=>!!G&&G.didRun("runTrial");
 const accDone=()=>!!G&&G.didRun("endGlitchReport");
 const gwClosed=()=>!!G&&G.didRun("lockIn");
 const roundDone=()=>!!G&&G.didRun("finishRound");
-function endSession(){closeReadyPop();if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();currentTrialView=null;G=null;ME=null;MYTEAM=null}
+function endSession(){closeReadyPop();SWITCH.close();closeHostPreview();if(exitPreview)exitPreview.skip();if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();currentTrialView=null;G=null;ME=null}
 /* Sign out keeps only the display name, saved under the email. Look, tool and progress reset.
    The name comes back on the next sign-in with the same email. */
 const NAMES={};
@@ -322,6 +320,7 @@ function stepForGame(){
 }
 function afterClose(closed){
   if(readyFor){const rv=G&&ME?G.readyView(ME):null;if(!rv||rv.step!==readyFor)closeReadyPop();}
+  if(!floorOpen())SWITCH.close();
   let target=null;
   for(const n of closed){
     if(n==="intermission"){if(S.step===4)target=5}
@@ -426,6 +425,9 @@ function chrome(){
   $("#topbar").hidden=S.step===0;
   $("#whoName").textContent=shownName();
   $("#boardBtn").hidden=!(G&&S.step>=5);   /* Progress board: from the Level 1 briefing on */
+  const showSwitch=!!(G&&ME&&floorOpen()&&S.step===6);
+  $("#switchBtn").hidden=!showSwitch;
+  if(!showSwitch)SWITCH.close();
   $("#fsBtn").hidden=S.step<4;   /* Full screen: every game screen, from the lobby on */
   $("#where").textContent=inGame?`Level ${R().n} · ${R().name}`:STEPS[S.step];
   $("#stage").classList.toggle("boxed",S.step>=3);
@@ -436,9 +438,9 @@ function chrome(){
   const cin=S.step===4&&!S.arrived;
   drawTimer(false);
   const h=$("#hud");
-  if(!ME||S.step<4||cin){h.hidden=true}else{h.hidden=false;
+  if(!ME||S.step<4||cin){h.hidden=true}else{h.hidden=false;const tm=myTeam();
   h.innerHTML=A.map(a=>{const v=ME.attrs[a.k];return `<div class="attr ${isBonus(a.k)?"bonus":""}"><div class="top"><span>${a.n}</span><span class="v ${v<0?"neg":""}">${v}/${maxOf(a.k)}</span></div><span class="trk"><i style="width:${Math.max(0,v)/maxOf(a.k)*100}%"></i></span></div>`}).join("")+
-  `<div class="side"><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Hearts</span><span class="hearts">${Array.from({length:EP.Hearts.CAP},(_,i)=>HEART(i<ME.hearts.count)).join("")}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Glitches</span><span class="label" id="hudGlitches" style="color:${ME.glitches?"var(--pink)":"var(--muted)"}">${ME.glitches}/${EP.Player.STUCK_AT}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Status</span>${flag(status())}</div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Anomalies</span><span class="label" style="color:var(--pink)">${anomaliesFound()}/${CLUES.length}</span></div></div>`;}
+  `<div class="side"><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Team</span><span class="label" id="hudTeam">${esc(tm?tm.name:"")}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Hearts</span><span class="hearts">${Array.from({length:EP.Hearts.CAP},(_,i)=>HEART(i<ME.hearts.count)).join("")}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Glitches</span><span class="label" id="hudGlitches" style="color:${ME.glitches?"var(--pink)":"var(--muted)"}">${ME.glitches}/${EP.Player.STUCK_AT}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Status</span>${flag(status())}</div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Anomalies</span><span class="label" style="color:var(--pink)">${anomaliesFound()}/${CLUES.length}</span></div></div>`;}
   updateNav();
 }
 /* The Wardrobe name box edits S.draft. S.name changes only on Save. */
@@ -464,11 +466,11 @@ function screenContent(){
   if(S.menu==="badge")return `<span class="title">My Badge</span><div class="rule"></div>${badgeCard()}`;
   return `<span class="rec">LIVE · FLOOR 60</span><span class="title">The Office</span><div class="rule"></div><div class="mapwrap fog">${minimapSVG(false)}</div><p class="hint">Floor 60 of 7 floors. You won't see the whole floor until you walk it. Rooms marked LVL stay locked until later levels. Press <b>Play</b> to design your character and take the elevator up.</p>`;
 }
-function badgeCard(){const idn=String(((S.name.length*37)+S.email.length*11)%900+100),ps=G&&ME?G.playerState(ME):null,lv=ps?ps.level:0,dn=ps?ps.levelsDone:0,hasId=G&&ME&&G.anomaliesFor(ME).includes("id");
+function badgeCard(){const idn=String(((S.name.length*37)+S.email.length*11)%900+100),ps=G&&ME?G.playerState(ME):null,lv=ps?ps.level:0,dn=ps?ps.levelsDone:0,teamName=ps&&ps.teamName?ps.teamName:"Unassigned",hasId=G&&ME&&G.anomaliesFor(ME).includes("id");
   return `<div class="badgecard"><div class="bc-pic">${avatarSVG(S.av,{label:"Badge photo"})}</div><div class="bc-data">
    <span class="wide"><span class="k">Employee ID</span><br><button class="idline ${hasId?"found":""}" id="idline" style="color:#13294b">060-${idn} · <span class="flick">ATTEMPT 02</span></button></span>
    <span class="wide"><span class="k">Display name</span><br><span class="v">${esc(shownName())}</span></span>
-   <span><span class="k">Team</span><br><span class="v">Kestrel</span></span><span><span class="k">Cohort</span><br><span class="v">Cycle 60</span></span>
+   <span><span class="k">Team</span><br><span class="v">${esc(teamName)}</span></span><span><span class="k">Cohort</span><br><span class="v">Cycle 60</span></span>
    <span><span class="k">Level</span><br><span class="v">${lv}</span></span><span><span class="k">XP · ${dn} of 7 levels</span><div class="xp"><i style="width:${Math.round(dn/7*100)}%"></i></div></span>
   </div></div><div class="row" style="justify-content:center"><button class="btn outline" id="toWardrobe">Change look</button><button class="btn outline" id="toName">Change name</button></div>`}
 function packet(){return `<div style="display:grid;gap:12px">
@@ -529,17 +531,17 @@ ${S.type?`<div class="row" style="justify-content:space-between"><h3>Spend your 
   <span class="fin">final ${P.startValue(S.type,S.spend,a.k)}</span></div>`}).join("")}</div>`:""}`};
 
 function personRow(p,me){return `<div class="person"><span class="who">${avatarSVG(p.av,{head:true,label:p.n})}${esc(p.n)}${me?' <span class="tag m">you</span>':""}</span>${flag(p.st||"Active")}</div>`}
-V[4]=()=>{const t=T();if(!S.arrived)return elevatorScene();return `<div class="row" style="justify-content:space-between"><div><span class="chip b">Lobby · Code ${esc(S.code)}</span><h2 style="margin-top:8px">Floor 60 · Find your team</h2></div><span class="hint">Your team is waiting in All Skate. Explore while the intermission runs.</span></div>
+V[4]=()=>{const t=T();if(!S.arrived)return elevatorScene();const roster=G&&ME?G.teamRoster(ME):null,ordered=roster?[...roster.members.filter(m=>m.isMe),...roster.members.filter(m=>!m.isMe)]:[];return `<div class="row" style="justify-content:space-between"><div><span class="chip b">Lobby · Code ${esc(S.code)}</span><h2 style="margin-top:8px">Floor 60 · Find your team</h2></div><span class="hint">Your team is waiting in All Skate. Explore while the intermission runs.</span></div>
 ${worldHTML("lobby")}
 <div class="cols">
-  <div class="panel"><span class="label">Team Kestrel</span><div class="roster">${personRow({n:S.name,av:S.av,st:status()},true)}${TEAM.map(p=>personRow({...p,st:MATE(p.n).boardStatus()})).join("")}</div></div>
+  <div class="panel"><span class="label">${esc(roster?roster.teamName:"")}</span><div class="roster">${ordered.map(m=>personRow({n:m.name,av:m.look,st:m.status},m.isMe)).join("")}</div></div>
   <div class="panel"><span class="label">Secret path · ${t.path} <span class="tag s">${t.n}</span></span><p>${t.pathDesc}</p><span class="hint">Progress ${ME.pathProgress} / ${t.goal}. Only you can see this.</span></div>
   ${G&&G.level===7?`<div class="panel"><span class="label">Graduation check</span>${gradChecks()}</div>`:""}
 </div>`};
 function gradChecks(){const c=ME.gradChecks(),GT=EP.Player.GRAD_TOTAL,GM=EP.Player.GRAD_MIN;
   return `<div class="check"><span class="${c.totalOk?"y":"x"}">${c.totalOk?"✓":"✗"}</span><span>Total points ${c.total} (need ${GT}+)</span></div><div class="check"><span class="${c.lowestOk?"y":"x"}">${c.lowestOk?"✓":"✗"}</span><span>Lowest attribute ${c.lowest} (need ${GM}+)</span></div><div class="check"><span class="${c.glitchesOk?"y":"x"}">${c.glitchesOk?"✓":"✗"}</span><span>Glitches ${c.glitches} (stuck at ${EP.Player.STUCK_AT})</span></div>`}
 
-V[5]=()=>{const b=BRIEFINGS[R().n]||BRIEFINGS[1],tm=(G&&ME?G.teamOf(ME):null)||MYTEAM;return `<div><span class="chip r">${esc(b.header)}</span><h2 style="margin-top:8px">${esc(b.title)}</h2></div>
+V[5]=()=>{const b=BRIEFINGS[R().n]||BRIEFINGS[1],tm=myTeam();return `<div><span class="chip r">${esc(b.header)}</span><h2 style="margin-top:8px">${esc(b.title)}</h2></div>
 <div class="memo"><span class="label">Interoffice memo</span><p><b>To:</b> ${esc(S.name)}${tm?`, ${esc(tm.name)}`:""}</p><p>${esc(b.memo)}</p></div>
 ${R().attr?`<div class="cols"><div class="panel"><span class="label">This trial tests</span><h3>${AN[R().attr]}</h3></div><div class="panel"><span class="label">Cost for every player</span><h3>${R().cost} points</h3></div><div class="panel"><span class="label">Your ${AN[R().attr]}</span><h3>${ME.attrs[R().attr]}${isBonus(R().attr)?' <span class="tag b">bonus</span>':""}</h3><span class="hint">${ME.coversFromPoints(R().attr,R().cost)?"You can cover this.":"You'll need hearts to cover this."}</span></div></div>`
 :`<div class="cols"><div class="panel"><span class="label">This review checks</span><h3>All 5 attributes</h3></div><div class="panel"><span class="label">Cost for every player</span><h3>0 points</h3></div><div class="panel"><span class="label">Final points</span><h3>+${EP.Game.POINTS.final} points</h3><span class="hint">${ME.isStuck()?"You are Stuck (spectator).":ME.graduates()?"You currently meet the graduation numbers.":"Place your final points on the next screen."}</span></div></div>`}
@@ -555,7 +557,7 @@ function trialResultHTML(tv,note){
 }
 function trialSopScreen(){
   if(!S.sop.pile.length)S.sop.pile=G.sopOrder();
-  const rs=R(),s=S.sop,built=G.sopBoard(MYTEAM),submitted=s.submitted||rs.sopSubmitted,locked=trialDone()||submitted,res=rs.sopResult||{right:0,endlessOut:false},tv=G.trialResultView(MYTEAM);
+  const tm=myTeam(),rs=R(),s=S.sop,built=G.sopBoard(tm),submitted=s.submitted||rs.sopSubmitted,locked=trialDone()||submitted,res=rs.sopResult||{right:0,endlessOut:false},tv=G.trialResultView(tm);
   const html=`<div><span class="chip r">The Trial · ${AN[rs.attr]}</span><h2 style="margin-top:8px">Write the coffee SOP</h2></div>
 ${sabotageAlertHTML()}
 <p class="hint">Tap the steps in order. Leave out anything that doesn't belong. Tap a placed step to send it back. Score: 1 point per step in the right place, +1 for leaving out the step that doesn't belong (0 to 7). The top half of teams win.</p>
@@ -565,7 +567,7 @@ ${trialDone()?trialResultHTML(tv,`${res.right} of 6 steps in place${!built.lengt
 :submitted?`<p class="hint" id="sopWait">SOP saved. Waiting for the trial timer to finish.</p>`
 :`<div class="row"><button class="btn green" id="check" ${G.canSubmitSop(ME)?"":"disabled"}>Submit SOP</button><button class="btn soft" id="reset">Start over</button></div>`}`;
   const bind=()=>{
-    const b=()=>G.sopBoard(MYTEAM);   /* any teammate edits the shared board in Game */
+    const b=()=>G.sopBoard(myTeam());   /* any teammate edits the shared board in Game */
     $$("[data-pile]").forEach(btn=>sopPress(btn,()=>{const t=sopPile()[+btn.dataset.pile];if(G.setSopBoard(ME,[...b(),t]).ok)render()}));
     $$("[data-built]").forEach(btn=>sopPress(btn,()=>{const t=b()[+btn.dataset.built];if(G.setSopBoard(ME,b().filter(x=>x!==t)).ok){s.pile=[...s.pile.filter(x=>x!==t),t];render()}}));
     on("#check",checkSop);on("#reset",()=>{if(G.setSopBoard(ME,[]).ok){s.pile=G.sopOrder();render()}});
@@ -574,7 +576,7 @@ ${trialDone()?trialResultHTML(tv,`${res.right} of 6 steps in place${!built.lengt
 }
 function trialSplitBriefScreen(){
   const view=SplitBriefView.screen({
-    game:G,me:ME,team:MYTEAM,state:S.trialUI,
+    game:G,me:ME,team:myTeam(),state:S.trialUI,
     header:()=>`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>${sabotageAlertHTML()}`,
     costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
     onRender:render,
@@ -582,7 +584,7 @@ function trialSplitBriefScreen(){
   return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,waitHint:view.waitHint};
 }
 function trialAutoScreen(){
-  const tv=G.trialResultView(MYTEAM);
+  const tv=G.trialResultView(myTeam());
   const html=`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>
 ${sabotageAlertHTML()}
 ${trialDone()?trialResultHTML(tv,"AutoTrial placeholder: random 0 to 7 score.")
@@ -621,18 +623,18 @@ function trialBugBashScreen(){
 }
 function trialMirrorScreen(){
   const view=MirrorView.screen({
-    game:G,me:ME,team:MYTEAM,state:S.trialUI,
+    game:G,me:ME,team:myTeam(),state:S.trialUI,
     attrName:AN[R().attr],
     sabotageAlert:sabotageAlertHTML(),
     costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
-    avatarFor:p=>p===ME?S.av:(TEAM.find(x=>x.n===p.name)||{}).av||null,
+    avatarFor:p=>G?G.playerLook(p):null,
     onRender:render,
   });
   return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};
 }
 function trialJudgedScreen(){
   const view=JudgedView.screen({
-    game:G,me:ME,team:MYTEAM,state:S.trialUI,
+    game:G,me:ME,team:myTeam(),state:S.trialUI,
     header:()=>`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: ${esc(R().trialName)}</h2></div>${sabotageAlertHTML()}`,
     costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,
     onRender:render,
@@ -656,9 +658,9 @@ let currentTrialView=null;
 function trialView(){const fn=TRIAL_SCREENS[R().trialKind]||trialAutoScreen;return fn();}
 V[7]=()=>currentTrialView?currentTrialView.html:"";
 
-V[8]=()=>{const sm=R(),p=sm.trialPayment,a=sm.accusation,k=sm.attr,go=G.giftOptions(ME),anoms=G&&ME?G.anomaliesFor(ME):[];return `<div class="meeting">All-hands meeting</div>
+V[8]=()=>{const tm=myTeam(),sm=R(),p=sm.trialPayment,a=sm.accusation,k=sm.attr,go=G.giftOptions(ME),anoms=G&&ME?G.anomaliesFor(ME):[];return `<div class="meeting">All-hands meeting</div>
 <div class="report shake"><span class="h">&gt; GLITCH REPORT: irregularities detected in your environment</span>
-<span>&gt; trial: ${esc(MYTEAM.name)} ${sm.teamWon?"WIN":"LOSS"} · cost paid: ${p?`${AN[k]} −${sm.cost}`:"none (Stuck)"}</span>
+<span>&gt; trial: ${esc(tm?tm.name:"")} ${sm.teamWon?"WIN":"LOSS"} · cost paid: ${p?`${AN[k]} −${sm.cost}`:"none (Stuck)"}</span>
 ${sm.drainOn?`<span>&gt; sabotage before the trial: ${AN[k]} −${sm.drainOn}</span>`:""}
 ${p?`<span>&gt; your ${AN[k]} at the trial: ${p.before} → ${p.after}${p.heartsUsed?` (hearts used: ${p.heartsUsed}, ${ME.rate(k)} per point)`:""}${p.after<0?` · <b style="color:var(--pink)">GLITCHING</b>`:""}</span>`
 :`<span>&gt; you are Stuck and paid no trial cost this round.</span>`}
@@ -670,7 +672,7 @@ ${accDone()&&ME.sabotagesThisRound?`<div class="toast">${ME.caughtThisRound?`<b>
 <div class="panel"><span class="label">Accusation · one per player · teammates only</span>
 ${accDone()||a.done?`<p>${a.result===true?`<b style="color:var(--ok)">Correct.</b> ${esc(a.target)} sabotaged this round. You get +1 point at Stats Update.${T().ct.pathCounts(EP.CharacterType.PATH_EVENTS.correctAccusation)?` ${T().path} complete.`:""}`:a.result===false?`<b style="color:var(--bad)">Wrong.</b> ${esc(a.target)} didn't sabotage this round. ${a.safe?`Your Focus kept it from costing you anything.`:`You lost 1 point from your highest attribute.`}`:"You skipped your accusation."}</p>${!accDone()?`<p class="hint" id="accWait">Choice saved. Waiting for the Glitch Report timer to finish.</p>`:""}`
 :ME.isStuck()?`<p>You are Stuck and cannot accuse.</p><div class="row"><button class="btn soft sm" id="skipAcc">Skip</button></div>`
-:`<p><b>Suspect a teammate? Accuse or Skip.</b></p><div class="row"><select id="accSel" style="max-width:240px" aria-label="Accuse a teammate"><option value="">Choose a teammate…</option>${MYTEAM.mates(ME).map(q=>`<option>${esc(q.name)}</option>`).join("")}</select><button class="btn red sm" id="accuse">Accuse</button><button class="btn soft sm" id="skipAcc">Skip</button></div><span class="hint">Correct: +1 point. Wrong: you lose 1 point from your highest attribute. Tie order for highest stat: ${esc(G.statTieOrderLabel())}.</span><span class="hint">The Glitch Report ends on its own in ${EP.Game.AUTO_ADVANCE_SECONDS.glitchReport} seconds. No answer counts as Skip.</span>`}</div>
+:`<p><b>Suspect a teammate? Accuse or Skip.</b></p><div class="row"><select id="accSel" style="max-width:240px" aria-label="Accuse a teammate"><option value="">Choose a teammate…</option>${(tm?tm.mates(ME):[]).map(q=>`<option data-id="${q.id}">${esc(q.name)}</option>`).join("")}</select><button class="btn red sm" id="accuse">Accuse</button><button class="btn soft sm" id="skipAcc">Skip</button></div><span class="hint">Correct: +1 point. Wrong: you lose 1 point from your highest attribute. Tie order for highest stat: ${esc(G.statTieOrderLabel())}.</span><span class="hint">The Glitch Report ends on its own in ${EP.Game.AUTO_ADVANCE_SECONDS.glitchReport} seconds. No answer counts as Skip.</span>`}</div>
 ${accDone()?`<div class="panel"><div class="row" style="justify-content:space-between"><span class="label">Gift window</span>${gwClosed()?flag(status()):`<span class="row" style="gap:8px"><span class="counter" id="gwTmr">${fmt(G?G.secondsLeft()||0:0)}</span><span class="hearts">${Array.from({length:EP.Hearts.CAP},(_,i)=>HEART(i<ME.hearts.count)).join("")}</span></span>`}</div>
   ${incomingGifts()}
   ${!gwClosed()?giftRoster():""}
@@ -691,7 +693,7 @@ function gwClosedText(){
   return "Window closed. No glitch for you this round."}
 /* Gift buttons for every teammate (Open Floor and gift window). Stuck players are spectators. */
 const GIFT_RULE="They choose Accept or Decline. Accepted points go to their glitching attribute if they are Glitching, otherwise to their lowest attribute with room. You don't pick the attribute. If they decline, or don't answer before this step ends, your hearts come back. Tie order for lowest stat: "+EP.Game.statTieOrderLabel()+".";
-function giftRoster(){const go=G.giftOptions(ME);return `<p class="hint">${GIFT_RULE}</p><div class="roster">${(go?go.targets:[]).map(q=>`<div class="person"><span class="who">${avatarSVG(TEAM.find(x=>x.n===q.name).av,{head:true,label:q.name})}${esc(q.name)}</span><span class="row" style="gap:6px">${flag(q.status)}${!q.isStuck?q.amounts.map(a=>`<button class="btn green sm" data-gift="${esc(q.name)}" data-pts="${a.pts}" ${a.reason?`disabled title="${esc(a.reason)}"`:""}>Gift ${a.pts} (${a.cost} heart${a.cost>1?"s":""})</button>`).join(""):""}</span></div>`).join("")}</div>`}
+function giftRoster(){const go=G.giftOptions(ME);return `<p class="hint">${GIFT_RULE}</p><div class="roster">${(go?go.targets:[]).map(q=>`<div class="person"><span class="who">${avatarSVG(q.look,{head:true,label:esc(q.name)})}${esc(q.name)}</span><span class="row" style="gap:6px">${flag(q.status)}${!q.isStuck?q.amounts.map(a=>`<button class="btn green sm" data-gift="${esc(q.name)}" data-gift-id="${q.id}" data-pts="${a.pts}" ${a.reason?`disabled title="${esc(a.reason)}"`:""}>Gift ${a.pts} (${a.cost} heart${a.cost>1?"s":""})</button>`).join(""):""}</span></div>`).join("")}</div>`}
 const plural=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
 function giftMsg(g){
   /* An automatic refusal (Independent) reads exactly like a normal decline. Never mention the type. */
@@ -699,7 +701,7 @@ function giftMsg(g){
   if(g.status==="expired")return `${g.toName} didn't answer in time. Your hearts came back.`;
   if(g.status==="pending")return `Waiting for ${g.toName} to answer. If they don't answer before this step ends, your hearts come back.`;
   return `${g.toName} accepted your ${plural(g.pts,"point")} (−${plural(g.cost,"heart")}${g.discount?", 1 less thanks to your Collaboration":""}).${g.cancelled?` ${g.toName} is safe.`:""}${g.cancelled&&T().ct.pathCounts(EP.CharacterType.PATH_EVENTS.rescue)?` ${T().path} complete.`:""}${g.overflow?` ${plural(g.overflow,"point")} had nowhere to go. Your hearts for them came back.`:""}`}
-function bindGifts(onMsg){$$("[data-gift]").forEach(b=>b.onclick=()=>{const q=MATE(b.dataset.gift),pts=+b.dataset.pts,r=G.gift(ME,q,pts);if(!r.ok)return;if(onMsg){const sent=G.giftOptions(ME).sent;const last=sent[sent.length-1];if(last)onMsg(giftMsg(last))}render()})}
+function bindGifts(onMsg){$$("[data-gift]").forEach(b=>b.onclick=()=>{const q=b.dataset.giftId!==undefined?G.playerById(+b.dataset.giftId):MATE(b.dataset.gift),pts=+b.dataset.pts,r=G.gift(ME,q,pts);if(!r.ok)return;if(onMsg){const sent=G.giftOptions(ME).sent;const last=sent[sent.length-1];if(last)onMsg(giftMsg(last))}render()})}
 /* Gifts sent to you: "Gift from [name]: Accept or Decline." */
 function incomingGifts(){const go=G.giftOptions(ME);return (go?go.incoming:[]).map(x=>{const who=esc(x.fromName),n=plural(x.pts,"point");
   if(x.status==="pending")return `<div class="person"><span><b>Gift from ${who}</b>: ${n}. Accept or Decline.</span><span class="row" style="gap:6px"><button class="btn green sm" data-ans="${x.index}" data-yes="1">Accept</button><button class="btn soft sm" data-ans="${x.index}" data-yes="0">Decline</button></span></div>`;
@@ -725,7 +727,7 @@ function nextLevelCard(level,detail){
   <div class="row"><button class="btn red" id="nextLevel">Start Level ${nx?nx.n:""} ▶</button><button class="btn blue" id="replay">Replay Level ${level}</button><button class="btn soft" id="restart">Back to sign-in</button></div>`;
 }
 function finalResultsScreen(){
-  const res=G.results(),mine=res.find(r=>r.player===ME),t=T();
+  const res=G.results(),mine=res.find(r=>r.player===ME),t=T(),tm=myTeam();
   const standings=G.teamStandings();
   return `<div><span class="chip ${mine.wins?"g":"r"}">Game over · Performance Review</span><h2 style="margin-top:8px">${mine.wins?"You exited Floor 60":"Contract renewed"}</h2><p class="hint" style="margin-top:6px">Result: <b>${esc(mine.ending)}</b></p></div>
   <div class="cols">
@@ -733,14 +735,14 @@ function finalResultsScreen(){
     <div class="panel"><span class="label">Your 5 attributes</span>${A.map(a=>`<div class="row" style="justify-content:space-between"><span>${a.n}</span><b>${ME.attrs[a.k]}/${maxOf(a.k)}</b></div>`).join("")}<span class="hint">Total: ${ME.total()}</span></div>
     <div class="panel"><span class="label">Secret path · ${t.path}</span><span>${ME.pathDone?"Complete. This counts as a win.":`Progress ${ME.pathProgress} / ${t.goal}`}</span></div>
   </div>
-  <div class="panel tw"><span class="label">Team standings</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Trial wins</th></tr></thead><tbody>${standings.map(s=>`<tr><td class="n">${s.place}</td><td>${esc(s.team.name)}${s.team===MYTEAM?" (you)":""}</td><td class="n">${s.wins} / 6</td></tr>`).join("")}</tbody></table><span class="hint">Tied teams share a place.</span></div>
+  <div class="panel tw"><span class="label">Team standings</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Trial wins</th></tr></thead><tbody>${standings.map(s=>`<tr><td class="n">${s.place}</td><td>${esc(s.team.name)}${s.team===tm?" (you)":""}</td><td class="n">${s.wins} / 6</td></tr>`).join("")}</tbody></table><span class="hint">Tied teams share a place.</span></div>
   <div class="panel tw"><span class="label">Cohort endings</span><table class="levels"><thead><tr><th>Intern</th><th>Team</th><th>Outcome</th></tr></thead><tbody>${res.map(r=>`<tr><td>${esc(r.player.name)}${r.player===ME?" (you)":""}</td><td>${esc(G.teamOf(r.player).name)}</td><td>${esc(r.player===ME?r.ending:r.wins?"Exited":"Contract renewed")}</td></tr>`).join("")}</tbody></table><span class="hint">Other interns show only whether they got out.</span></div>
   <div class="row"><button class="btn blue" id="replay">Play again</button><button class="btn soft" id="restart">Back to sign-in</button></div>`;
 }
 function milestoneCompleteScreen({title,levelCount,locked,nextDetail}){
-  const res=G.teamTrialResults(MYTEAM);
+  const tm=myTeam(),res=G.teamTrialResults(tm);
   const rows=EP.Round.LEVELS.slice(0,levelCount).map(lv=>{
-    const win=res[lv.n]!==undefined?!!res[lv.n]:(lv.n===R().n?!!MYTEAM.won:false);
+    const win=res[lv.n]!==undefined?!!res[lv.n]:(lv.n===R().n?!!(tm&&tm.won):false);
     return `<div class="row" style="justify-content:space-between"><span>Level ${lv.n} · ${esc(lv.name)}</span><b style="color:${win?"var(--ok)":"var(--bad)"}">${win?"WIN":"LOSS"}</b></div>`;
   }).join("");
   const standings=G.teamStandings();
@@ -756,8 +758,8 @@ function milestoneCompleteScreen({title,levelCount,locked,nextDetail}){
     <div class="panel"><span class="label">Your status</span><span class="hint">Hearts: ${ME.hearts.count}/${EP.Hearts.CAP} · Glitches: ${ME.glitches}/${EP.Player.STUCK_AT}</span>${flag(status())}</div>
     <div class="panel"><span class="label">Your 5 attributes</span>${A.map(a=>`<div class="row" style="justify-content:space-between"><span>${a.n}</span><b>${ME.attrs[a.k]}</b></div>`).join("")}<span class="hint">Total: ${ME.total()}</span></div>
   </div>
-  <div class="panel"><span class="label">Your team</span><p><b>${esc(MYTEAM.name)}</b> · ${MYTEAM.trialWins} / ${levelCount} trial wins</p></div>
-  <div class="panel tw"><span class="label">Team standings</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Trial wins</th></tr></thead><tbody>${standings.map(s=>`<tr><td class="n">${s.place}</td><td>${esc(s.team.name)}${s.team===MYTEAM?" (you)":""}</td><td class="n">${s.wins} / ${levelCount}</td></tr>`).join("")}</tbody></table><span class="hint">Tied teams share a place.</span></div>
+  <div class="panel"><span class="label">Your team</span><p><b>${esc(tm?tm.name:"")}</b> · ${tm?tm.trialWins:0} / ${levelCount} trial wins</p></div>
+  <div class="panel tw"><span class="label">Team standings</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Trial wins</th></tr></thead><tbody>${standings.map(s=>`<tr><td class="n">${s.place}</td><td>${esc(s.team.name)}${s.team===tm?" (you)":""}</td><td class="n">${s.wins} / ${levelCount}</td></tr>`).join("")}</tbody></table><span class="hint">Tied teams share a place.</span></div>
   ${nextCard}`;
 }
 const END_SCREENS={
@@ -801,7 +803,7 @@ ${roundDone()?"":ME.isStuck()?`<p class="hint" id="statsWait">You are Stuck this
 :ME.earned===0?`<p class="hint" id="statsWait">${ME.placedThisRound>0?"Points locked in.":"No points left to place."} Waiting for the Stats Update timer to finish.</p>`
 :`<div class="row" style="justify-content:space-between"><h3>Place your points</h3><span class="counter" style="color:${left?"var(--gold)":"var(--ok)"}">${left} left</span></div>
 <p class="hint">Place them now. The next trial's attribute stays hidden until the next briefing.${nx?(nx.cost?` Level ${nx.n} costs ${nx.cost}.`:` Level ${nx.n} has no trial cost.`):""}</p>
-<p class="hint">Stats Update ends on its own when the timer at the top runs out. It started when the gift window closed. Points you have not placed go in automatically, the same way bots place theirs.</p>
+<p class="hint">Stats Update ends on its own when the timer at the top runs out. It started when the gift window closed. Points you have not placed go in automatically when the timer ends.</p>
 ${pointBuyHTML()}`}
 <div class="cols"><div class="panel"><span class="label">Status</span>${flag(status())}<span class="hint">At risk means one of your attributes, even with the hearts that could cover it, could not pay a cost of ${EP.Player.AT_RISK_COST}. This ${EP.Player.AT_RISK_COST} is a fixed safety check for every level. It is not the next trial's cost.</span></div>
 <div class="panel"><span class="label">Your abilities · only you see these</span>${G.playerState(ME).abilityLines.map(l=>`<span class="hint">${esc(l.text)}</span>`).join("")}</div>
@@ -875,8 +877,8 @@ function runElevator(){elevTimers.forEach(clearTimeout);elevTimers=[];sndCall("e
   const stepF=()=>{f+=Math.max(1,Math.round((60-f)/6));if(f>60)f=60;if(el())el().textContent="▲ "+String(f).padStart(2,"0");if(f<60)elevTimers.push(setTimeout(stepF,90));else elevTimers.push(setTimeout(()=>{if(S.step===4&&S.arr==="elev")arrivalAdvance()},700))};
   elevTimers.push(setTimeout(stepF,500))}
 
-/* Escape closes any open popup, same as its X: room and ghost panels, and the whisper box. Works wherever focus is. */
-addEventListener("keydown",e=>{if(e.key!=="Escape"&&e.key!=="Esc")return;const w=$("#whisper");if(!w.hidden)w.hidden=true;if(S.panel){S.panel=false;render()}});
+/* Escape closes any open popup, same as its X: room and ghost panels, the Host preview, and the whisper box. Works wherever focus is. */
+addEventListener("keydown",e=>{if(e.key!=="Escape"&&e.key!=="Esc")return;closeHostPreview();const w=$("#whisper");if(!w.hidden)w.hidden=true;if(S.panel){S.panel=false;render()}});
 
 /* ---------- render + bind ---------- */
 function render(){
@@ -884,7 +886,7 @@ function render(){
   if(typeof GauntletView!=="undefined")GauntletView.cleanup();   /* Level 7 pop-ups live in a top-level box */
   if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();
   currentTrialView=S.step===7?trialView():null;
-  chrome();$("#stage").innerHTML=V[S.step]();bind();BOARD.refresh();
+  chrome();$("#stage").innerHTML=V[S.step]();bind();BOARD.refresh();SWITCH.refresh();
   document.body.classList.toggle("mapscreen",!!$("#world"));
   /* Map screens: the name bar and stat bar get their own rows above the scroll area, so nothing scrolls under them. */
   {const top=$("#topbar"),hud=$("#hud"),wrap=$(".wrap");if($("#world")){if(hud.parentNode!==document.body){document.body.insertBefore(top,wrap);document.body.insertBefore(hud,wrap)}}
@@ -933,11 +935,11 @@ function bind(){
   if(S.step===4||S.step===6)on("#closeP",()=>{S.panel=false;render()});
   if(S.step===6){
     bindGifts(m=>{S.of.msg=m});bindIncoming();
-    $$("[data-sab]").forEach(b=>b.onclick=()=>{const r=G.sabotage(ME,MATE(b.dataset.sab));S.of.msg=r.ok?`You drained ${r.target.name} by ${r.drain}. They won't know it was you.`:r.reason;render()});
+    $$("[data-sab]").forEach(b=>b.onclick=()=>{const q=b.dataset.sabId!==undefined?G.playerById(+b.dataset.sabId):MATE(b.dataset.sab),r=G.sabotage(ME,q);S.of.msg=r.ok?`You drained ${r.target.name} by ${r.drain}. They won't know it was you.`:r.reason;render()});
   }
   if(S.step===7&&currentTrialView&&currentTrialView.bind)currentTrialView.bind();
   if(S.step===8){
-    on("#accuse",()=>{const v=$("#accSel").value;if(!v)return;if(!G.accuse(ME,MATE(v)).ok)return;render()});
+    on("#accuse",()=>{const sel=$("#accSel"),v=sel.value;if(!v)return;const opt=sel.options[sel.selectedIndex],q=opt&&opt.dataset&&opt.dataset.id!==undefined?G.playerById(+opt.dataset.id):MATE(v);if(!G.accuse(ME,q).ok)return;render()});
     on("#skipAcc",()=>{if(!G.skipAccusation(ME).ok)return;render()});
     bindGifts();bindIncoming();
   }
@@ -967,7 +969,7 @@ function lockPoints(){
 /* Level 1: save the team's SOP board; Game scores it and ranks teams when the SOP timer runs out. */
 function checkSop(){if(trialDone()||S.sop.submitted)return;if(!G.submitSop(ME).ok)return;S.sop.submitted=true;render()}
 /* Available steps: the display order, minus the steps already on the board. */
-function sopPile(){const b=G.sopBoard(MYTEAM);return S.sop.pile.filter(t=>!b.includes(t))}
+function sopPile(){const b=G.sopBoard(myTeam());return S.sop.pile.filter(t=>!b.includes(t))}
 /* All-hands pays the trial cost through a ready check (readyUp("trialPay")); Game.endTrial runs there. */
 
 /* red glitch cursor (menus only) */
@@ -996,6 +998,12 @@ if($("#sndBtn")){$("#sndBtn").onclick=()=>{sndCall("setMuted",!sndCall("isMuted"
 /* Progress board: read-only, open at any time in the game. Data comes only from Game.board(). */
 const BOARD=BoardView.mount(()=>G?G.board():null);
 $("#boardBtn").onclick=()=>BOARD.open();
+/* Switch team popup (Open Floor only): lists teams and sizes from Game.switchOptions(ME), calls Game.switchTeam. */
+const SWITCH=SwitchView.mount(
+  ()=>G&&ME?G.switchOptions(ME):null,
+  teamId=>{if(!G||!ME)return{ok:false,reason:"No active game."};const r=G.switchTeam(ME,teamId);if(r.ok){S.of.msg="";render()}return r}
+);
+$("#switchBtn").onclick=()=>SWITCH.open();
 /* Full screen button: screen code in fullscreen-view.js. Esc exits and the label updates on its own. */
 FullscreenView.mount($("#fsBtn"));
 $("#facBtn").onclick=e=>{const v=e.currentTarget.getAttribute("aria-pressed")!=="true";e.currentTarget.setAttribute("aria-pressed",v);$("#fac").hidden=!v};
@@ -1016,7 +1024,7 @@ function devJump(n){
   if(!DEV_JUMP)return;
   if(!Number.isInteger(n)||n<1||n>EP.Round.LEVELS.length)return;
   elevTimers.forEach(clearTimeout);elevTimers=[];
-  BOARD.close();ATT.close();closeReadyPop();
+  BOARD.close();SWITCH.close();ATT.close();closeReadyPop();closeHostPreview();if(exitPreview)exitPreview.skip();
   const w=$("#whisper");if(w){clearTimeout(w._t);w.hidden=true}
   if(!S.code)S.code="CYCLE60";
   if(!S.name)S.name=S.draft&&S.draft.trim().length>=2?S.draft.trim():"Dev";
@@ -1024,7 +1032,6 @@ function devJump(n){
   const startNew=!G||n<=G.level;
   if(startNew){endSession();S.pendingL=false;S.maxStep=5;newSession()}
   G.jumpToLevel(n);
-  MYTEAM=G.teamOf(ME);
   resetRoundUI();
   S.arrived=true;S.doorsDone=true;S.arr="done";
   go(5);

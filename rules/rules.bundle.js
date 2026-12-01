@@ -352,7 +352,7 @@ const BOOST = 2;           // type boost per bonus attribute
 const ABILITY = {
   focus:      { name: "Focus",         per: 0.10, what: "safe accusation" },
   collab:     { name: "Collaboration", per: 0.10, what: "gift costs 1 heart less (min 1)" },
-  initiative: { name: "Initiative",    per: 0,    what: "vote points (applies in Level 6)" },
+  initiative: { name: "Initiative",    per: 0,    what: "" },
   grit:       { name: "Grit",          per: 0.05, what: "extra heart at round end" },
   composure:  { name: "Composure",     per: 0.10, what: "sabotage drains only 1" },
 };
@@ -400,13 +400,14 @@ class Attributes {
     if (typeof rng !== "function") throw new Error("rollAbility needs the game's seeded rng.");
     return rng() < this.abilityChance(k);
   }
-  /* Lines for this player's own screen only. Never show them for other players. */
+  /* Lines for this player's own screen only. Never show them for other players.
+     voteWeight() is kept for retired JudgedTrial tests and is not shown to players. */
   abilityLines(draft = null) {
-    return KEYS.map(k => {
+    return KEYS.filter(k => ABILITY[k].per > 0).map(k => {
       const add = draft && typeof draft === "object" ? (draft[k] || 0) : 0;
       const v = Math.max(0, Math.min(10, this.#attrs[k] + add));
       const a = ABILITY[k];
-      const amount = k === "initiative" ? "x" + (1 + v / 10).toFixed(1) : Math.round(v * a.per * 100) + "%";
+      const amount = Math.round(v * a.per * 100) + "%";
       return { key: k, value: v, text: a.name + " " + v + ": " + amount + " " + a.what };
     });
   }
@@ -607,9 +608,30 @@ const SKIM_MAX = Wallet.SKIM_MAX, CASHOUT_COST = Wallet.CASHOUT_COST;
 const STATUS_KEYS = ["glitches", "idle", "attendancePending"];
 const PATH_KEYS = ["pathProgress", "pathDone", "locked"];
 const WALLET_KEYS = ["earned", "draft", "placedThisRound", "skimUsed", "cashOutUsed", "cashedOutThisRound"];
-const PART_KEYS = ["attrs", ...STATUS_KEYS, ...PATH_KEYS, ...WALLET_KEYS, "anomalies"];
+const PART_KEYS = ["attrs", ...STATUS_KEYS, ...PATH_KEYS, ...WALLET_KEYS, "anomalies", "look"];
 const ANOMALIES = Object.freeze(["L", "id", "loop"]);
+const LOOK_LIMITS = Object.freeze({
+  body: 2, skin: 10, hair: 12, hairC: 10,
+  top: 10, topS: 5, bot: 6, botS: 3,
+  hat: 7, extra: 6, acc: 10, tool: 6,
+});
+const LOOK_KEYS = Object.freeze(Object.keys(LOOK_LIMITS));
+const DEFAULT_LOOK = Object.freeze({
+  body: 0, skin: 4, hair: 0, hairC: 0,
+  top: 1, topS: 0, bot: 0, botS: 0,
+  hat: 0, extra: 0, acc: 0, tool: 0,
+});
 const FROM_JSON = Symbol();
+
+function normalizeLook(look) {
+  const src = look && typeof look === "object" ? look : null;
+  const out = {};
+  for (const k of LOOK_KEYS) {
+    const raw = src ? src[k] : undefined;
+    out[k] = Number.isInteger(raw) && raw >= 0 && raw < LOOK_LIMITS[k] ? raw : DEFAULT_LOOK[k];
+  }
+  return out;
+}
 
 class Player {
   #attributes;
@@ -622,11 +644,12 @@ class Player {
      spend: { focus: n, ... } adding up to 15. Boost is added here. */
   constructor(opts) {
     if (opts === FROM_JSON) return;
-    const { id, name, type, spend, isBot = false } = opts;
+    const { id, name, type, spend, isBot = false, look = null } = opts;
     this.id = id;
     this.name = name;
     this.type = CharacterType.get(type);
     this.isBot = isBot;
+    this.look = normalizeLook(look);
     this.teamId = null;
 
     this.#attributes = new Attributes(this, spend);
@@ -663,6 +686,13 @@ class Player {
     return Player.spendLeft(spend) > 0 && Player.startValue(type, spend, k) < CharacterType.get(type).max(k);
   }
   static canLower(spend, k) { return (spend[k] || 0) > 0; }
+  static normalizeLook(look) { return normalizeLook(look); }
+  static randomLook(rng) {
+    if (typeof rng !== "function") throw new Error("randomLook needs a seeded rng.");
+    const out = {};
+    for (const k of LOOK_KEYS) out[k] = Math.floor(rng() * LOOK_LIMITS[k]);
+    return out;
+  }
 
   isBonus(k) { return this.type.isBonus(k); }
   max(k) { return this.type.max(k); }
@@ -733,6 +763,7 @@ class Player {
     const out = {};
     for (const [k, v] of Object.entries(this)) {
       if (k === "type") out.type = v.key;
+      else if (k === "look") continue;
       else if (k === "hearts") { out.hearts = v.count; out.glitches = this.#status.glitches; out.idle = this.#status.idle; }
       else {
         out[k] = v === undefined ? null : JSON.parse(JSON.stringify(v));
@@ -743,6 +774,7 @@ class Player {
       }
     }
     out.anomalies = this.#anomalies.slice();
+    out.look = normalizeLook(this.look);
     return out;
   }
   /* Load: rebuild a Player from toJSON() data, without re-running character creation. */
@@ -753,6 +785,7 @@ class Player {
       p[k] = v === null || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
     }
     p.type = CharacterType.get(data.type);
+    p.look = normalizeLook(data.look);
     p.hearts = new Hearts(data.hearts);
     p.#attributes = Attributes.fromJSON(p, data);
     p.#status = PlayerStatus.fromJSON(p, data);
@@ -842,6 +875,8 @@ class Player {
 }
 
 Player.ANOMALIES = ANOMALIES;
+Player.LOOK_LIMITS = LOOK_LIMITS;
+Player.DEFAULT_LOOK = DEFAULT_LOOK;
 Player.ABILITY = ABILITY;
 Player.TIE_ORDER = TIE_ORDER;
 Player.AT_RISK_COST = AT_RISK_COST;
@@ -855,7 +890,34 @@ return Player;
 
 /* ---------- rules/Team.js ---------- */
 const Team = (() => {
-/* Team: members and the trial result for the round. */
+/* Team: members, trial results, and game-start team deal with bot fill. */
+
+const DEFAULT_NAMES = Object.freeze([
+  "Kestrel", "Wren", "Finch", "Heron", "Osprey", "Raven", "Sparrow", "Plover",
+]);
+const BOT_NAMES = Object.freeze([
+  "Juno", "Dex", "Mara", "Andre", "Priya", "Malik", "Tessa", "Omar",
+  "Rosa", "Jalen", "Keiko", "Darius", "Nia", "Theo", "Lena", "Marcus",
+  "Imani", "Rafael", "Zoe", "Kwame", "Elena", "Jordan", "Sami", "Tasha",
+]);
+const MIN_PLAYERS = 16;
+
+function shuffle(arr, rng) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function botSpendFor(type) {
+  const t = CharacterType.get(type);
+  const others = Player.KEYS.filter(k => !t.bonus.includes(k) && k !== t.penalty);
+  const order = [...t.bonus, ...others, t.penalty];
+  const spend = {};
+  order.forEach((k, i) => { spend[k] = [5, 4, 3, 2, 1][i]; });
+  return spend;
+}
 
 class Team {
   constructor({ id, name, members = [] }) {
@@ -875,6 +937,54 @@ class Team {
   has(p) { return this.members.includes(p); }
   resetRound() { this.won = null; }
 
+  /* Deal humans (padded to 16 with hidden bots when under 16) into round(total / 4) teams (halves round up).
+     Shuffles all players with the seeded rng and deals one per team in turn. */
+  static deal(humans, rng, opts = {}) {
+    if (!Array.isArray(humans)) throw new Error("Team.deal needs an array of human players.");
+    if (typeof rng !== "function") throw new Error("Team.deal needs a seeded rng.");
+
+    let nextId = 0;
+    const humanPlayers = humans.map(h => {
+      if (h instanceof Player) {
+        if (Number.isInteger(h.id) && h.id >= nextId) nextId = h.id + 1;
+        return h;
+      }
+      const id = Number.isInteger(h.id) ? h.id : nextId++;
+      if (id >= nextId) nextId = id + 1;
+      return new Player({ id, name: h.name, type: h.type, spend: h.spend, isBot: false, look: h.look });
+    });
+
+    const botsNeeded = Math.max(0, MIN_PLAYERS - humanPlayers.length);
+    const total = humanPlayers.length + botsNeeded;
+    const teamCount = Math.round(total / 4);
+    const names = Array.isArray(opts.teamNames)
+      ? opts.teamNames.slice()
+      : DEFAULT_NAMES.map(bird => "Team " + bird);
+    if (teamCount > names.length) {
+      throw new Error("Need " + teamCount + " teams, but only " + names.length + " team names exist.");
+    }
+
+    const bots = [];
+    if (botsNeeded > 0) {
+      const taken = new Set(humanPlayers.map(p => String(p.name || "").trim().toLowerCase()));
+      const pool = shuffle(BOT_NAMES.filter(n => !taken.has(n.toLowerCase())), rng);
+      if (botsNeeded > pool.length) {
+        throw new Error("Need " + botsNeeded + " bot names, but only " + pool.length + " are available.");
+      }
+      const allTypes = CharacterType.all();
+      for (let i = 0; i < botsNeeded; i++) {
+        const type = allTypes[Math.floor(rng() * allTypes.length)];
+        const look = Player.randomLook(rng);
+        bots.push(new Player({ id: nextId++, name: pool[i], type, spend: botSpendFor(type), isBot: true, look }));
+      }
+    }
+
+    const deck = shuffle([...humanPlayers, ...bots], rng);
+    const buckets = Array.from({ length: teamCount }, () => []);
+    for (let i = 0; i < deck.length; i++) buckets[i % teamCount].push(deck[i]);
+    return buckets.map((members, id) => new Team({ id, name: names[id], members }));
+  }
+
   /* Save (Part 13): members by player id. */
   toJSON() { return { id: this.id, name: this.name, members: this.members.map(p => p.id), won: this.won, trialWins: this.trialWins, trialResults: { ...this.trialResults } }; }
   /* Load. byId: player id -> Player. Members keep their saved order. */
@@ -889,6 +999,9 @@ class Team {
 
 Team.MIN = 3;   // team switching keeps every team at 3 to 5 members
 Team.MAX = 5;
+Team.MIN_PLAYERS = MIN_PLAYERS;
+Team.DEFAULT_NAMES = DEFAULT_NAMES;
+Team.BOT_NAMES = BOT_NAMES;
 return Team;
 })();
 
@@ -1051,10 +1164,11 @@ class Gift {
     return { ok: true, gift: rec, ...rec };
   }
 
-  /* Decline (or "expired" when no one answered): the giver gets the hearts back. */
-  static decline(round, rec, status = "declined") {
+  /* Decline (or "expired" when no one answered): the giver gets the hearts back.
+     force: used when auto-declining pending gifts on a team switch, including for idle players. */
+  static decline(round, rec, status = "declined", { force = false } = {}) {
     if (rec.status !== "pending") return { ok: false, reason: "This gift was already answered." };
-    if (status === "declined" && rec.receiver.idle) return { ok: false, reason: "You are idle." };
+    if (!force && status === "declined" && rec.receiver.idle) return { ok: false, reason: "You are idle." };
     rec.giver.hearts.refund(rec.cost);
     rec.status = status;
     return { ok: true, gift: rec, ...rec };
@@ -1130,6 +1244,11 @@ class Round {
     // Only a gift accepted in the gift window saves a player from a missed check-in.
     return accept ? Gift.accept(this, gift, { savesAttendance: this.step === "giftWindow" })
                   : Gift.decline(this, gift);
+  }
+  declinePendingFor(player) {
+    return Gift.pending(this)
+      .filter(g => g.giver === player || g.receiver === player)
+      .map(g => Gift.decline(this, g, "declined", { force: true }));
   }
   accuse(accuser, target, team, rng) { return Accusation.apply(this, accuser, target, team, rng); }
   endGlitchReport() {
@@ -4202,9 +4321,10 @@ const Trial = (() => {
      MirrorTrial     Level 3     Presentation Day coordinator (lobby, setup crew, dance crew), attention score 0 to 7 + influence
      GeekWeekTrial   Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
      BlindBuildTrial Level 5     client hints, builders move sliders blind (rules/Level5Parts.js), average slider score (0 to 100) + influence, ties random
+     BugBashTrial    Level 6     find and fix 5 code puzzles (rules/Level6Parts.js), average puzzle score (0 to 100) + influence, ties random
      AutoTrial       fallback    random whole number 0 to 7 + influence (placeholder for levels without a mini-game)
-   Light influence (Levels 1 to 5): 0.5 x (team's average in the tested attribute minus all teams' average).
-     JudgedTrial     Level 6     submissions to a prompt, then player Vote: points, then most first places, then random
+   Light influence (Levels 1 to 6): 0.5 x (team's average in the tested attribute minus all teams' average).
+     JudgedTrial     no level now  submissions to a prompt, then player Vote: points, then most first places, then random (kept for later and old saves)
    Rule code only. No screen code. Works in the browser and in Node. */
 
 
@@ -4254,7 +4374,7 @@ class Trial {
     });
   }
 
-  /* Light influence (Levels 1 to 5): 0.5 x (team's average in the tested attribute,
+  /* Light influence (Levels 1 to 6): 0.5 x (team's average in the tested attribute,
      active players only, minus the average of all teams). Values count as 0 to 10.
      A team with no active players gets 0 and is left out of the all-teams average. */
   static influence(round, teams) {
@@ -6885,7 +7005,7 @@ class BugBashTrial extends Trial {
   }
   /* When this bot fixes its current puzzle (ms on the game clock), or Infinity. */
   botDueAt(player) {
-    if (!player.isBot || this.ranking) return Infinity;
+    if (!player.isBot || this.ranking || player.isStuck() || player.idle) return Infinity;
     const st = this.#state.get(player);
     if (!st || st.botAt == null || this.#currentIndex(st) < 0) return Infinity;
     return st.botAt;
@@ -6899,7 +7019,7 @@ class BugBashTrial extends Trial {
     const cur = st.series[i];
     cur.wrong += this.#botWrongs(player, i);
     cur.step = "fixed";
-    const next = i + 1 < st.series.length ? i + 1 : -1;
+    const next = this.#currentIndex(st);
     st.botAt = next >= 0 ? at + this.#botDelayMs(player, next, st.series[next].id) : null;
     return { ok: true, fixed: true, puzzleNumber: i + 1, wrong: cur.wrong };
   }
@@ -9221,19 +9341,24 @@ class Game {
      A player who sabotaged this round cannot switch that round.
      Stuck players are spectators and cannot switch. */
   switchTeam(p, to) {
-    const from = this.teamOf(p);
+    const pl = this._resolvePlayer(p);
+    const target = (to && typeof to === "object") ? to : this.teams.find(t => t.id === to);
+    const from = pl ? this.teamOf(pl) : null;
     const why = this.wrongStep("openFloor") ||
-      (!this.teams.includes(to) ? "No such team." : null) ||
-      (from === to ? "You are already on that team." : null) ||
-      (p.isStuck() ? "You are Stuck." : null) ||
-      (p.sabotagesThisRound > 0 ? "You sabotaged this round. You cannot switch teams this round." : null) ||
+      (!pl ? "Unknown player." : null) ||
+      (!from ? "No team for player." : null) ||
+      (!this.teams.includes(target) ? "No such team." : null) ||
+      (from === target ? "You are already on that team." : null) ||
+      (pl.isStuck() ? "You are Stuck." : null) ||
+      (pl.sabotagesThisRound > 0 ? "You sabotaged this round. You cannot switch teams this round." : null) ||
       (from.size() - 1 < Team.MIN ? from.name + " would drop below " + Team.MIN + " members." : null) ||
-      (to.size() + 1 > Team.MAX ? to.name + " is full (" + Team.MAX + " members)." : null);
+      (target.size() + 1 > Team.MAX ? target.name + " is full (" + Team.MAX + " members)." : null);
     if (why) return { ok: false, reason: why };
-    from.remove(p);
-    to.add(p);
-    this.log.push({ level: this.level, event: "switchTeam", player: p.id, from: from.id, to: to.id });
-    return { ok: true, from, to };
+    if (this.round) this.round.declinePendingFor(pl);
+    from.remove(pl);
+    target.add(pl);
+    this.log.push({ level: this.level, event: "switchTeam", player: pl.id, from: from.id, to: target.id });
+    return { ok: true, from, to: target };
   }
 
   /* 2. Trial. The round's Trial ranks the teams; the top half win.
@@ -10528,6 +10653,46 @@ class Game {
   }
 
   /* Player-scoped read/action pass-throughs (Step 8): screens read only p's own data plus public board fields. */
+  playerById(id) {
+    return this.players.find(p => p.id === id) || null;
+  }
+  playerLook(p) {
+    const pl = this._resolvePlayer(p);
+    return pl ? { ...pl.look } : null;
+  }
+  teamRoster(p) {
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    return {
+      teamId: team.id,
+      teamName: team.name,
+      members: team.members.map(m => ({
+        id: m.id,
+        name: m.name,
+        look: { ...m.look },
+        status: m.boardStatus(),
+        isMe: m === pl,
+      })),
+    };
+  }
+  switchOptions(p) {
+    const pl = this._resolvePlayer(p);
+    const from = pl ? this.teamOf(pl) : null;
+    if (!pl || !from) return null;
+    return {
+      open: this.step === "openFloor",
+      minSize: Team.MIN,
+      maxSize: Team.MAX,
+      currentTeamId: from.id,
+      teams: this.teams.map(t => ({
+        id: t.id,
+        name: t.name,
+        size: t.size(),
+        isMine: t === from,
+      })),
+    };
+  }
   playerState(p, draft = undefined) {
     const pl = this._resolvePlayer(p);
     if (!pl) return null;
@@ -10537,6 +10702,7 @@ class Game {
     return {
       id: pl.id,
       name: pl.name,
+      look: { ...pl.look },
       teamId: team ? team.id : null,
       teamName: team ? team.name : null,
       level: this.level,
@@ -10609,6 +10775,7 @@ class Game {
       return {
         id: q.id,
         name: q.name,
+        look: { ...q.look },
         status: q.boardStatus(),
         isStuck: q.isStuck(),
         canSabotage: !why,
@@ -10635,6 +10802,7 @@ class Game {
     const targets = team.mates(pl).map(q => ({
       id: q.id,
       name: q.name,
+      look: { ...q.look },
       status: q.boardStatus(),
       isStuck: q.isStuck(),
       amounts: q.isStuck()
@@ -10754,6 +10922,7 @@ class Game {
   }
 
   static get POINTS() { return Economy.POINTS; }
+  static dealTeams(humans, rng, opts) { return Team.deal(humans, rng, opts); }
   static statTieOrderLabel() {
     return Attributes.TIE_ORDER.map(k => Attributes.ABILITY[k].name).join(", ");
   }
@@ -10853,25 +11022,20 @@ const Bots = {
     const s = spend && typeof spend === "object" && Player.spendLeft(spend) === 0 ? spend : Bots.typicalSpend(t);
     return { type: t, spend: s };
   },
-  makePlayer(id, name, type) {
-    return new Player({ id, name, type, spend: Bots.typicalSpend(type), isBot: true });
+  makePlayer(id, name, type, look = null) {
+    return new Player({ id, name, type, spend: Bots.typicalSpend(type), isBot: true, look });
   },
 
-  /* Solo prototype lobby: 16 players, 8 Cooperative, 5 Independent, 3 Contrarian. You take one slot of your type.
-     me = { name, type, spend }. myTeam = { name, mates: [bot names] }. others = [{ name, players: [bot names] }].
+  /* Solo prototype lobby: 1 human + 15 hidden bots via Team.deal (random work styles, looks, pool names).
+     me = { name, type, spend, look }. Optional myTeam/others keep custom team names for tests.
      Returns { game, me, team }. */
   SOLO_MIX: { coop: 8, indep: 5, contra: 3 },
   soloGame({ me, myTeam, others, rng = Math.random, hooks = {} }) {
-    const you = new Player({ id: 0, name: me.name, type: me.type, spend: me.spend });
-    const pool = [];
-    for (const [k, n] of Object.entries(Bots.SOLO_MIX)) for (let i = 0; i < n; i++) pool.push(k);
-    pool.splice(pool.indexOf(you.type.key), 1);
-    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-    let id = 1;
-    const mk = n => Bots.makePlayer(id++, n, pool.pop());
-    const team = new Team({ id: 0, name: myTeam.name, members: [you, ...myTeam.mates.map(mk)] });
-    const rest = others.map((o, i) => new Team({ id: i + 1, name: o.name, members: o.players.map(mk) }));
-    return { game: new Game({ teams: [team, ...rest], rng, hooks }), me: you, team };
+    const you = new Player({ id: 0, name: me.name, type: me.type, spend: me.spend, look: me.look });
+    const teamNames = myTeam && others ? [myTeam.name, ...others.map(o => o.name)] : undefined;
+    const teams = Team.deal([you], rng, teamNames ? { teamNames } : {});
+    const team = teams.find(t => t.has(you));
+    return { game: new Game({ teams, rng, hooks }), me: you, team };
   },
 
   /* Open Floor: Contrarian bots sabotage 50% of rounds, once, At risk teammates first. */
@@ -11258,9 +11422,10 @@ const Bots = {
   bugBash(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
     if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    const maxIter = Math.max(1000, game.players.length * 100);
     let guard = 0;
     for (;;) {
-      if (++guard > 1000) throw new Error("Bug Bash bot loop.");
+      if (++guard > maxIter) throw new Error("Bug Bash bot loop.");
       let best = null, bestAt = Infinity;
       for (const p of game.players) {
         if (!p.isBot || p.isStuck() || p.idle) continue;

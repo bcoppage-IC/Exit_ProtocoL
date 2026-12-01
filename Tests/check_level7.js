@@ -4,7 +4,7 @@
    plus the checks, or a secret path; tests in check_gauntlet.js). It never changes the game, is
    locked after results(), and the Host reference photo folder is ignored by git.
    Fixed seeds throughout. Run from the repo folder:  node Tests/check_level7.js */
-const { spawnSync } = require("child_process");
+const fs = require("fs");
 const path = require("path");
 const EP = require("../rules/index.js");
 const { Bots, Game, Rng, Team, Player } = EP;
@@ -73,9 +73,12 @@ console.log("-- 3. After results() the locked ending decides");
 
 console.log("-- 4. The Host reference photo is never committed");
 {
-  const r = spawnSync("git", ["check-ignore", "-q", "assets/ref/host-photo.jpg"], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
-  if (r.error) console.log("NOTE  git is not on PATH: the ignore rule was not checked here");
-  else expect("git ignores assets/ref/host-photo.jpg", r.status === 0, "check-ignore exit " + r.status);
+  const ignoreLines = fs.readFileSync(path.join(__dirname, "..", ".gitignore"), "utf8")
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l && !l.startsWith("#"));
+  const ignored = ignoreLines.some(l => l === "assets/ref/" || l === "assets/ref" || l === "/assets/ref/" || l === "/assets/ref");
+  expect("git ignores assets/ref/host-photo.jpg", ignored, "check-ignore exit " + (ignored ? 0 : 1));
 }
 
 console.log("\n" + pass + " passed, " + fail + " failed");

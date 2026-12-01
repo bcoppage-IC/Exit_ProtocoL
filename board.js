@@ -1,12 +1,11 @@
 /* Progress board panel. Screen code only, shared by index.html and pages/vote-test.html.
-   It draws only what Game.board() returns: player name, team, status; team trial wins;
-   past Level 6 submissions. Read-only. Closes with the Close button or Esc. */
+   It draws from Game.board(): player name, team, status; team trial wins.
+   Read-only. Closes with the Close button or Esc. */
 (function (root) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const FLAG = { "Active": "Active", "At risk": "risk", "Glitching": "Glitching", "Stuck": "Stuck", "Idle": "Idle" };
 
   function html(d) {
-    const byLevel = [5, 6].map(n => ({ n, list: d.submissions.filter(s => s.level === n) })).filter(x => x.list.length);
     return `<div class="board-box" role="dialog" aria-modal="true" aria-labelledby="boardTitle">
       <div class="row" style="justify-content:space-between"><h2 id="boardTitle">Progress board</h2><button class="btn soft sm" id="boardClose">Close (Esc)</button></div>
       <div class="board-cols">
@@ -14,10 +13,6 @@
           <table class="board-t">${d.teams.map(t => `<tr><td>${esc(t.name)}</td><td>${t.wins}</td></tr>`).join("")}</table></div>
         <div class="panel"><span class="label">Players</span>
           <table class="board-t">${d.players.map(p => `<tr><td>${esc(p.name)}</td><td class="hint">${esc(p.team)}</td><td><span class="flag ${FLAG[p.status]}">${esc(p.status)}</span></td></tr>`).join("")}</table></div>
-      </div>
-      <div class="panel"><span class="label">Past submissions · Level 6</span>
-        ${byLevel.length ? byLevel.map(x => `<span class="label" style="color:var(--muted)">Level ${x.n}</span>${x.list.map(s => `<div class="board-sub"><b>${esc(s.name)}</b><span>${esc(s.text)}</span></div>`).join("")}`).join("")
-          : `<span class="hint">None yet. Submissions appear here after Level 6 writing closes.</span>`}
       </div></div>`;
   }
 

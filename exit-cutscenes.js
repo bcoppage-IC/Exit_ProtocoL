@@ -193,9 +193,11 @@
 
     let timers = [], i = -1, finished = false;
     const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
+    const onKey = e => { if (e.key === "Escape" || e.key === "Esc") finish(); };
     const finish = () => {
       if (finished) return;
       finished = true;
+      if (typeof window !== "undefined") window.removeEventListener("keydown", onKey);
       timers.forEach(clearTimeout);
       timers = [];
       if (ov.parentNode) ov.parentNode.removeChild(ov);
@@ -228,7 +230,7 @@
       later(next, Math.round(s.ms * slow));
     };
     skipBtn.onclick = finish;
-    ov.addEventListener("keydown", e => { if (e.key === "Escape") finish(); });
+    if (typeof window !== "undefined") window.addEventListener("keydown", onKey);
     next();
     skipBtn.focus();
     return { outcome: kind, skip: finish, element: ov };

@@ -154,7 +154,7 @@ async function fullSevenLevelGame() {
       check("Level 2 switches to Level 2 ghost and tea hints", level2HintsOk);
     } else if (lv === 3) {
       const expectedMemo = "Today you present to Medline. The call opens in 30 seconds. Every active member must connect before the doors close, or the room empties and your team scores zero. Once you're in, crews are drawn at random. Setup Crew runs the steps in order: cables, sound, mic, deck, Q&A. Dance Crew keeps the audience awake. Attention drains from the moment showtime starts. Finish fast and finish clean.";
-      const lv3Meta = w.eval('({ name: ME.name, team: MYTEAM.name, focus: ME.attrs.focus })');
+      const lv3Meta = w.eval('({ name: ME.name, team: myTeam().name, focus: ME.attrs.focus })');
       const panels = $$("#stage .cols .panel");
       const hasFocusCard = panels.some(p => p.textContent.includes("This trial tests") && p.textContent.includes("Focus"));
       const hasCostCard = panels.some(p => p.textContent.includes("Cost for every player") && p.textContent.includes("3 points"));
@@ -258,25 +258,25 @@ async function fullSevenLevelGame() {
       const myName = w.eval("ME.name");
       const hasAllNotesAndNames = [1, 2, 3].every(i => feedText.includes("Test note " + i)) && feedText.includes(myName + ":");
       check("Split Brief notes counter goes 3, 2, 1, 0 and shows poster name", notesCapOk && hasAllNotesAndNames, ($("#splitNotesLeft") || {}).textContent);
-      const countBefore4th = w.eval("G.round.trial.notesFor(MYTEAM).length");
+      const countBefore4th = w.eval("G.round.trial.notesFor(myTeam()).length");
       $("#splitPostNote").click(); await sleep(10);
       const fourthBlocked = $("#splitPostNote").disabled && $("#splitNoteIn").disabled &&
-        w.eval("G.round.trial.notesFor(MYTEAM).length") === countBefore4th &&
+        w.eval("G.round.trial.notesFor(myTeam()).length") === countBefore4th &&
         !w.eval('G.round.trial.postNote(ME, "Note 4").ok');
       check("After 3 notes, Post button is disabled and 4th note is not added", fourthBlocked);
 
       // Board add / up / down / remove
       $('[data-sb-add="C"]').click(); await sleep(5);
       $('[data-sb-add="D"]').click(); await sleep(5);
-      check("Split Brief board Add places C then D", w.eval('JSON.stringify(G.round.trial.boardFor(MYTEAM))') === '["C","D"]');
+      check("Split Brief board Add places C then D", w.eval('JSON.stringify(G.round.trial.boardFor(myTeam()))') === '["C","D"]');
       $('[data-sb-up="1"]').click(); await sleep(5);
-      check("Split Brief board Up moves D to slot 1", w.eval('JSON.stringify(G.round.trial.boardFor(MYTEAM))') === '["D","C"]');
+      check("Split Brief board Up moves D to slot 1", w.eval('JSON.stringify(G.round.trial.boardFor(myTeam()))') === '["D","C"]');
       $('[data-sb-down="0"]').click(); await sleep(5);
-      check("Split Brief board Down moves D back to slot 2", w.eval('JSON.stringify(G.round.trial.boardFor(MYTEAM))') === '["C","D"]');
+      check("Split Brief board Down moves D back to slot 2", w.eval('JSON.stringify(G.round.trial.boardFor(myTeam()))') === '["C","D"]');
       $('[data-sb-rem="0"]').click(); await sleep(5);
-      check("Split Brief board Remove leaves D", w.eval('JSON.stringify(G.round.trial.boardFor(MYTEAM))') === '["D"]');
+      check("Split Brief board Remove leaves D", w.eval('JSON.stringify(G.round.trial.boardFor(myTeam()))') === '["D"]');
       $('[data-sb-add="B"]').click(); await sleep(5);
-      check("Split Brief board Add sets D then B", w.eval('JSON.stringify(G.round.trial.boardFor(MYTEAM))') === '["D","B"]');
+      check("Split Brief board Add sets D then B", w.eval('JSON.stringify(G.round.trial.boardFor(myTeam()))') === '["D","B"]');
 
       // Pre-twist Lock In shows warning and cancel keeps board unlocked
       $("#splitLockBtn").click(); await sleep(10);
@@ -285,21 +285,21 @@ async function fullSevenLevelGame() {
         !!$("#splitLockConfirm") && $("#splitLockConfirm").textContent.includes("We locked our plan in early")
       );
       $("#splitLockNo").click(); await sleep(10);
-      check("Cancel pre-twist Lock In keeps board unlocked", !$("#splitLockConfirm") && !w.eval('G.round.trial.isLocked(MYTEAM)'));
+      check("Cancel pre-twist Lock In keeps board unlocked", !$("#splitLockConfirm") && !w.eval('G.round.trial.isLocked(myTeam())'));
 
       // Advance past 25s (bot notes) and 90s (twist)
       const twistInfo = w.eval(
         '(() => { const startMs = G.timer.deadline - 180000; ' +
         'G.tick(startMs + 25000); G.tick(startMs + 95000); drawTimer(); ' +
-        'const ghost = MYTEAM.members.find(p => G.round.trial.twistFor(p)); ' +
-        'const nonGhosts = MYTEAM.members.filter(p => p !== ghost); ' +
+        'const ghost = myTeam().members.find(p => G.round.trial.twistFor(p)); ' +
+        'const nonGhosts = myTeam().members.filter(p => p !== ghost); ' +
         'const ghostState = { noteDraft: "", msg: "", confirmLock: false, twistDismissed: false }; ' +
-        'const gv = ghost ? SplitBriefView.screen({ game: G, me: ghost, team: MYTEAM, state: ghostState, onRender: () => {} }) : null; ' +
-        'const ngvs = nonGhosts.map(p => SplitBriefView.screen({ game: G, me: p, team: MYTEAM, state: { noteDraft: "", msg: "", confirmLock: false, twistDismissed: false }, onRender: () => {} })); ' +
+        'const gv = ghost ? SplitBriefView.screen({ game: G, me: ghost, team: myTeam(), state: ghostState, onRender: () => {} }) : null; ' +
+        'const ngvs = nonGhosts.map(p => SplitBriefView.screen({ game: G, me: p, team: myTeam(), state: { noteDraft: "", msg: "", confirmLock: false, twistDismissed: false }, onRender: () => {} })); ' +
         'const refire1 = G.round.trial.fireTwist(); ' +
         'G.tick(startMs + 115000); drawTimer(); ' +
-        'const ghostAfterTick = MYTEAM.members.find(p => G.round.trial.twistFor(p)); ' +
-        'return { fired: G.round.trial.twistFired, notes: G.round.trial.notesFor(MYTEAM).length, ' +
+        'const ghostAfterTick = myTeam().members.find(p => G.round.trial.twistFor(p)); ' +
+        'return { fired: G.round.trial.twistFired, notes: G.round.trial.notesFor(myTeam()).length, ' +
         'ghostId: ghost ? ghost.id : null, sameGhostAfterTick: ghostAfterTick === ghost, refire1, ' +
         'ghostPopup: !!(gv && gv.html.includes("splitTwistOv") && gv.html.includes("Breaking news. Only you got this.")), ' +
         'allNonGhostsQuiet: ngvs.length > 0 && ngvs.every(v => !v.html.includes("splitTwistOv") && !v.html.includes("Breaking news")) }; })()'
@@ -311,13 +311,13 @@ async function fullSevenLevelGame() {
       const restored = w.eval(
         '(() => { const saved = G.toJSON(); ' +
         'G = EP.Game.fromJSON(saved, { hooks: EP.Bots.hooks }); ' +
-        'ME = G.players.find(p => p.id === ME.id); MYTEAM = G.teamOf(ME); ' +
+        'ME = G.players.find(p => p.id === ME.id); ' +
         'const refireAfterLoad = G.round.trial.fireTwist(); ' +
         'G.tick(G.timer.deadline - 50000); ' +
-        'const ghostAfterLoad = MYTEAM.members.find(p => G.round.trial.twistFor(p)); ' +
+        'const ghostAfterLoad = myTeam().members.find(p => G.round.trial.twistFor(p)); ' +
         'resetRoundUI(); render(); ' +
-        'return { cards: G.round.trial.cardsFor(ME).length, board: JSON.stringify(G.round.trial.boardFor(MYTEAM)), ' +
-        'notes: G.round.trial.notesFor(MYTEAM).length, twist: G.round.trial.twistFired, ' +
+        'return { cards: G.round.trial.cardsFor(ME).length, board: JSON.stringify(G.round.trial.boardFor(myTeam())), ' +
+        'notes: G.round.trial.notesFor(myTeam()).length, twist: G.round.trial.twistFired, ' +
         'refireAfterLoad, sameGhostAfterLoad: !!(ghostAfterLoad && ghostAfterLoad.id === ' + JSON.stringify(twistInfo.ghostId) + ') }; })()'
       );
       await sleep(10);
@@ -335,15 +335,15 @@ async function fullSevenLevelGame() {
       $("#splitLockBtn").click(); await sleep(10);
       const allBoardBtnsDisabled = $$("[data-sb-add], [data-sb-up], [data-sb-down], [data-sb-rem]").every(b => b.disabled);
       const mateBlocked = w.eval(
-        '(() => { const mate = MYTEAM.members.find(p => p !== ME && p.isActive()); ' +
+        '(() => { const mate = myTeam().members.find(p => p !== ME && p.isActive()); ' +
         'if (!mate) return false; ' +
-        'const mv = SplitBriefView.screen({ game: G, me: mate, team: MYTEAM, state: { noteDraft: "", msg: "", confirmLock: false, twistDismissed: false }, onRender: () => {} }); ' +
+        'const mv = SplitBriefView.screen({ game: G, me: mate, team: myTeam(), state: { noteDraft: "", msg: "", confirmLock: false, twistDismissed: false }, onRender: () => {} }); ' +
         'const setRes = G.round.trial.setBoard(mate, ["A"]); ' +
         'return !setRes.ok && mv.html.includes("splitLockedMsg") && mv.html.includes("disabled"); })()'
       );
       check(
         "Lock In freezes the board for the whole team",
-        w.eval('G.round.trial.isLocked(MYTEAM)') && !!$("#splitLockedMsg") && allBoardBtnsDisabled && mateBlocked
+        w.eval('G.round.trial.isLocked(myTeam())') && !!$("#splitLockedMsg") && allBoardBtnsDisabled && mateBlocked
       );
 
       // Close trial by timer and verify score/rank
@@ -369,9 +369,9 @@ async function fullSevenLevelGame() {
       const lobbyScriptOk = $("#fac").textContent.includes("Doors open. Connect to the call in the next 30 seconds. Anyone left outside, the whole team fails.");
 
       // Step cursor to an out-of-band position and verify a miss does not connect and speeds up the tile
-      const missBefore = w.eval('(() => { for (let i = 0; i < 60; i++) { const c = document.querySelector("#mirrorSigCursor"); if (c && !c.classList.contains("hot")) break; drawTimer(); } const p = G.mirrorLobbyTeam(MYTEAM).players.find(x => x.playerId === ME.id); return { misses: p.misses, speed: p.speed, hot: document.querySelector("#mirrorSigCursor").classList.contains("hot") }; })()');
+      const missBefore = w.eval('(() => { for (let i = 0; i < 60; i++) { const c = document.querySelector("#mirrorSigCursor"); if (c && !c.classList.contains("hot")) break; drawTimer(); } const p = G.mirrorLobbyTeam(myTeam()).players.find(x => x.playerId === ME.id); return { misses: p.misses, speed: p.speed, hot: document.querySelector("#mirrorSigCursor").classList.contains("hot") }; })()');
       $("#mirrorSignalBtn").click(); await sleep(10);
-      const missAfter = w.eval('(() => { const p = G.mirrorLobbyTeam(MYTEAM).players.find(x => x.playerId === ME.id); return { connected: p.connected, misses: p.misses, speed: p.speed, phase: G.mirrorPhase() }; })()');
+      const missAfter = w.eval('(() => { const p = G.mirrorLobbyTeam(myTeam()).players.find(x => x.playerId === ME.id); return { connected: p.connected, misses: p.misses, speed: p.speed, phase: G.mirrorPhase() }; })()');
       const missMsg = ($("#mirrorMsg") || {}).textContent || "";
       check(
         "Signal-grab miss does not connect, speeds up tile by +2, and shows wobble message",
@@ -395,7 +395,7 @@ async function fullSevenLevelGame() {
       // Step cursor into the green band and tap to connect, closing lobby into Crew Reveal
       const hitPrep = w.eval('(() => { for (let i = 0; i < 80; i++) { const c = document.querySelector("#mirrorSigCursor"); if (c && c.classList.contains("hot")) break; drawTimer(); } return document.querySelector("#mirrorSigCursor").classList.contains("hot"); })()');
       $("#mirrorSignalBtn").click(); await sleep(10);
-      const revealState = w.eval('({ phase: G.mirrorPhase(), slots: G.mirrorSetupSlots(MYTEAM), crew: G.mirrorCrew(MYTEAM) })');
+      const revealState = w.eval('({ phase: G.mirrorPhase(), slots: G.mirrorSetupSlots(myTeam()), crew: G.mirrorCrew(myTeam()) })');
       const revealText = $("#stage").textContent;
       const revealSetupRows = $$('[data-setup-slot]');
       const revealDanceRows = $$('[data-dance-player]');
@@ -440,7 +440,7 @@ async function fullSevenLevelGame() {
         await sleep(10);
       } else {
         for (let g = 0; g < 500 && !w.eval('G.didRun("runTrial")'); g++) {
-          const cur = w.eval('({ step: (G.mirrorSetupTeam(MYTEAM) || {}).currentStep, owner: (G.mirrorSetupTeam(MYTEAM) || {}).currentPlayerId, meId: ME.id })');
+          const cur = w.eval('({ step: (G.mirrorSetupTeam(myTeam()) || {}).currentStep, owner: (G.mirrorSetupTeam(myTeam()) || {}).currentPlayerId, meId: ME.id })');
           if (cur.owner === cur.meId) {
             if (cur.step === "cables") {
               w.eval(`(() => {
@@ -477,7 +477,7 @@ async function fullSevenLevelGame() {
                   const cl = G.tick();
                   if (cl.length) afterClose(cl); else drawTimer();
                 }
-                const st = G.mirrorSetupTeam(MYTEAM);
+                const st = G.mirrorSetupTeam(myTeam());
                 if (st && st.currentStep === "mic" && st.mic.sequence) {
                   const micNum = st.mic.sequence[st.mic.index];
                   const b = document.querySelector('[data-mic="' + micNum + '"]');
@@ -492,7 +492,7 @@ async function fullSevenLevelGame() {
               })()`);
             } else if (cur.step === "qa") {
               w.eval(`(() => {
-                const st = G.mirrorSetupTeam(MYTEAM);
+                const st = G.mirrorSetupTeam(myTeam());
                 if (st && st.currentStep === "qa" && st.qa.order) {
                   const item = EP.MirrorData.qaItems[st.qa.order[st.qa.index]];
                   const b = document.querySelector('[data-qa="' + item.correctIndex + '"]');
@@ -528,9 +528,9 @@ async function fullSevenLevelGame() {
             cells[4] === (r.won ? "Win" : "Loss");
         });
         const tieOk = !document.querySelector("#mirrorTieRule");
-        const lt = G.mirrorLobbyTeam(MYTEAM);
-        const st = G.mirrorSetupTeam(MYTEAM);
-        const dc = G.mirrorDanceTeam(MYTEAM);
+        const lt = G.mirrorLobbyTeam(myTeam());
+        const st = G.mirrorSetupTeam(myTeam());
+        const dc = G.mirrorDanceTeam(myTeam());
         const sumEl = document.querySelector("#mirrorTeamSummary");
         const sumLobby = (document.querySelector("#mirrorSumLobby") || {}).textContent || "";
         const sumSetup = (document.querySelector("#mirrorSumSetup") || {}).textContent || "";
@@ -540,7 +540,7 @@ async function fullSevenLevelGame() {
           sumLobby.includes(lt.players.filter(p => p.connected).length + " of " + lt.players.length) &&
           (!st || (sumSetup.includes(st.completedSteps.length + " of 5 steps done") && sumSetup.includes(hiccups + " hiccup"))) &&
           (!dc || !dc.dancers.length || sumDance.includes(dc.dancers.length + " dancer"));
-        const mine = rank.find(r => r.team === MYTEAM);
+        const mine = rank.find(r => r.team === myTeam());
         const resTxt = (document.querySelector("#mirrorResult") || {}).textContent || "";
         const winLossOk = !!mine && resTxt.includes("Team " + (mine.won ? "WIN" : "LOSS") + ". Score " + mine.base + " of 7.");
         const stg = document.querySelector("#stage").textContent;
@@ -664,7 +664,7 @@ async function fullSevenLevelGame() {
     next(); await sleep(30); // Lock in points -> roundDone
     finishTimedStep("statsUpdate"); await sleep(30);
     if (lv === 2) {
-      const s1 = w.eval('({ teams: G.teams.map(t => t.name), myTeam: MYTEAM.name, wins: MYTEAM.trialWins, lv2Win: !!MYTEAM.won, lv1Win: (MYTEAM.trialWins - (MYTEAM.won ? 1 : 0)) > 0, hearts: ME.hearts.count, glitches: ME.glitches, status: ME.boardStatus(), sortedWins: [...G.teams].sort((a, b) => b.trialWins - a.trialWins).map(t => t.trialWins) })');
+      const s1 = w.eval('({ teams: G.teams.map(t => t.name), myTeam: myTeam().name, wins: myTeam().trialWins, lv2Win: !!myTeam().won, lv1Win: (myTeam().trialWins - (myTeam().won ? 1 : 0)) > 0, hearts: ME.hearts.count, glitches: ME.glitches, status: ME.boardStatus(), sortedWins: [...G.teams].sort((a, b) => b.trialWins - a.trialWins).map(t => t.trialWins) })');
       const s1Text = $("#stage").textContent;
       const statusOk = s1.status !== "OK" && s1Text.includes(s1.status) && !/\bOK\b/.test(s1Text);
       const attrPanel = $$("#stage .panel").find(p => p.textContent.includes("Your 5 attributes"));
@@ -706,7 +706,7 @@ async function fullSevenLevelGame() {
       ready(); await sleep(30); // -> Level 3 Briefing (ready check)
       check("Start Level 3 button moves into Level 3 Briefing", w.eval('G.level === 3 && G.step === "briefing" && S.step === 5'));
     } else if (lv === 3) {
-      const p3 = w.eval('({ teams: G.teams.map(t => t.name), myTeam: MYTEAM.name, wins: MYTEAM.trialWins, trialResults: G.teamTrialResults(MYTEAM), standings: G.teamStandings().map(s => ({ name: s.team.name, wins: s.wins })), hearts: ME.hearts.count, glitches: ME.glitches, status: ME.boardStatus(), attrs: ["focus","collab","initiative","grit","composure"].map(k => ME.attrs[k]), total: ME.total() })');
+      const p3 = w.eval('({ teams: G.teams.map(t => t.name), myTeam: myTeam().name, wins: myTeam().trialWins, trialResults: G.teamTrialResults(myTeam()), standings: G.teamStandings().map(s => ({ name: s.team.name, wins: s.wins })), hearts: ME.hearts.count, glitches: ME.glitches, status: ME.boardStatus(), attrs: ["focus","collab","initiative","grit","composure"].map(k => ME.attrs[k]), total: ME.total() })');
       const p3Text = $("#stage").textContent;
       const statusOk = p3.status !== "OK" && p3Text.includes(p3.status) && !/\bOK\b/.test(p3Text);
       const attrPanel = $$("#stage .panel").find(p => p.textContent.includes("Your 5 attributes"));
@@ -2523,8 +2523,6 @@ async function mirrorStep6dCases() {
         let simNow = 9500000 + seed * 10000;
         const session = EP.Bots.soloGame({
           me: { name: "RunnerD", type: "coop", spend: EP.Bots.typicalSpend("coop") },
-          myTeam: { name: "Team Kestrel", mates: TEAM.map(p => p.n) },
-          others: OTHERS.map(o => ({ name: o.t, players: o.p })),
           rng: EP.Rng.seeded(seed),
           hooks: EP.Bots.hooks,
         });
@@ -2551,13 +2549,12 @@ async function mirrorStep6dCases() {
       }
       let navLeaveStopsLoopOk = false, attPopupBlockedKeyOk = false, fullDanceLv3EndOk = false;
       if (gameCtx) {
-        const savedG = G, savedME = ME, savedMYTEAM = MYTEAM;
+        const savedG = G, savedME = ME;
         const savedStep = S.step, savedMaxStep = S.maxStep, savedArrived = S.arrived, savedType = S.type, savedName = S.name;
         const savedTrialUI = S.trialUI;
         try {
           G = gameCtx.game;
           ME = gameCtx.me;
-          MYTEAM = gameCtx.team;
           S.type = "coop";
           S.name = ME.name;
           S.arrived = true;
@@ -2574,19 +2571,19 @@ async function mirrorStep6dCases() {
 
           // Attendance popup open: arrow key closes popup and never hits dance lane
           const attOv = [...document.querySelectorAll(".board-ov")].filter(el => el.id !== "readyPop").pop();
-          const straysBeforePopup = G.mirrorDanceTeam(MYTEAM).dancers.find(d => d.playerId === ME.id).strays;
+          const straysBeforePopup = G.mirrorDanceTeam(myTeam()).dancers.find(d => d.playerId === ME.id).strays;
           if (attOv) attOv.hidden = false;
           window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-          const straysAfterPopup = G.mirrorDanceTeam(MYTEAM).dancers.find(d => d.playerId === ME.id).strays;
+          const straysAfterPopup = G.mirrorDanceTeam(myTeam()).dancers.find(d => d.playerId === ME.id).strays;
           attPopupBlockedKeyOk = !!attOv && attOv.hidden === true && straysBeforePopup === straysAfterPopup;
 
           // Navigate away from Trial screen -> cancels dance rAF and removes keydown listener
           const cancelsBeforeLeave = cancelCount;
           const danceRafId = [...rafQueue.keys()][0];
           go(6);
-          const straysBeforeKeyAfterLeave = G.mirrorDanceTeam(MYTEAM).dancers.find(d => d.playerId === ME.id).strays;
+          const straysBeforeKeyAfterLeave = G.mirrorDanceTeam(myTeam()).dancers.find(d => d.playerId === ME.id).strays;
           window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
-          const straysAfterKeyAfterLeave = G.mirrorDanceTeam(MYTEAM).dancers.find(d => d.playerId === ME.id).strays;
+          const straysAfterKeyAfterLeave = G.mirrorDanceTeam(myTeam()).dancers.find(d => d.playerId === ME.id).strays;
           navLeaveStopsLoopOk = loopStartedOnStage &&
             cancelCount > cancelsBeforeLeave &&
             !rafQueue.has(danceRafId) &&
@@ -2605,7 +2602,7 @@ async function mirrorStep6dCases() {
           if (stageNote) {
             window.dispatchEvent(new KeyboardEvent("keydown", { key: KEY_BY_DIR[stageNote.dataset.noteDir], bubbles: true, cancelable: true }));
           }
-          const stageHitCount = G.mirrorDanceTeam(MYTEAM).dancers.find(d => d.playerId === ME.id).perfects;
+          const stageHitCount = G.mirrorDanceTeam(myTeam()).dancers.find(d => d.playerId === ME.id).perfects;
 
           for (let sec = 0; sec < 50 && !G.didRun("runTrial"); sec++) {
             gameCtx.advanceMs(1000);
@@ -2652,7 +2649,7 @@ async function mirrorStep6dCases() {
             roundDone();
         } finally {
           if (currentTrialView && currentTrialView.cleanup) currentTrialView.cleanup();
-          G = savedG; ME = savedME; MYTEAM = savedMYTEAM;
+          G = savedG; ME = savedME;
           S.step = savedStep; S.maxStep = savedMaxStep; S.arrived = savedArrived; S.type = savedType; S.name = savedName;
           S.trialUI = savedTrialUI;
           render();
@@ -2926,7 +2923,7 @@ async function mirrorStep6eCases() {
 
     // C & D. Presentation Day Complete (exact L1-L3 history after save/load, boardStatus(), attributes order,
     //        standings, Level 4 locked, Replay & Back to sign-in buttons)
-    const savedG = G, savedME = ME, savedMYTEAM = MYTEAM, savedS = S;
+    const savedG = G, savedME = ME, savedS = S;
     let pdcCoreOk = false, pdcSaveOk = false, legacyNoTrialResultsOk = false, pdcStatusesOk = false, pdcNoLeakOk = false;
     let replayWorksOk = false, signOutWorksOk = false;
 
@@ -2999,7 +2996,6 @@ async function mirrorStep6eCases() {
       const mountPdc = () => {
         G = gCReloaded;
         ME = reloadedMe;
-        MYTEAM = reloadedTeam;
         S = {
           ...savedS,
           email: "pdc@icstars.org",
@@ -3041,7 +3037,7 @@ async function mirrorStep6eCases() {
         pdcText.includes("Glitches: " + ME.glitches + "/2") &&
         pdcText.includes(ME.boardStatus()) &&
         attrsOrdered &&
-        pdcText.includes(MYTEAM.name) &&
+        pdcText.includes(myTeam().name) &&
         pdcText.includes("2 / 3 trial wins") &&
         standingsOk &&
         !!lockedBox && lockedBox.textContent.includes("Geek Week") && !/Initiative/i.test(lockedBox.textContent) &&
@@ -3081,7 +3077,7 @@ async function mirrorStep6eCases() {
         savedName("pdc@icstars.org") === reloadedMe.name;
     } finally {
       if (currentTrialView && currentTrialView.cleanup) currentTrialView.cleanup();
-      G = savedG; ME = savedME; MYTEAM = savedMYTEAM;
+      G = savedG; ME = savedME;
       S = savedS;
       render();
     }
@@ -3218,7 +3214,7 @@ async function devJumpCases() {
     sendJump(1); await sleep(15);
     w.eval('window._djG1 = G; window._djMe1 = ME; G.recordAnomaly(ME, "L");');
     sendJump(3); await sleep(15);
-    const fwd13 = w.eval('({ sameGame: G === window._djG1, sameMe: ME === window._djMe1, level: G.level, step: G.step, keptClue: G.anomaliesFor(ME).includes("L"), res1: typeof G.teamTrialResults(MYTEAM)[1] === "boolean", res2: typeof G.teamTrialResults(MYTEAM)[2] === "boolean" })');
+    const fwd13 = w.eval('({ sameGame: G === window._djG1, sameMe: ME === window._djMe1, level: G.level, step: G.step, keptClue: G.anomaliesFor(ME).includes("L"), res1: typeof G.teamTrialResults(myTeam())[1] === "boolean", res2: typeof G.teamTrialResults(myTeam())[2] === "boolean" })');
     next(); ready(); await sleep(15); // Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(15); // Mirror Lobby
     // Connect bots + human cleanly into Mirror Showtime via rules clock, then forward-jump to Level 5
@@ -3226,7 +3222,7 @@ async function devJumpCases() {
     await sleep(15);
     const inShowtimeBeforeJump = w.eval('G.mirrorPhase() === "showtime" && !!currentTrialView');
     sendJump(5); await sleep(15);
-    const fwd35 = w.eval('({ sameGame: G === window._djG1, level: G.level, gStep: G.step, sStep: S.step, noView: currentTrialView === null, isBot: ME.isBot, idle: ME.idle, res3: typeof G.teamTrialResults(MYTEAM)[3] === "boolean", res4: typeof G.teamTrialResults(MYTEAM)[4] === "boolean" })');
+    const fwd35 = w.eval('({ sameGame: G === window._djG1, level: G.level, gStep: G.step, sStep: S.step, noView: currentTrialView === null, isBot: ME.isBot, idle: ME.idle, res3: typeof G.teamTrialResults(myTeam())[3] === "boolean", res4: typeof G.teamTrialResults(myTeam())[4] === "boolean" })');
     check(
       "Forward jump keeps same Game and fast-forwards rounds (including from mid-Level 3 Showtime)",
       fwd13.sameGame && fwd13.sameMe && fwd13.level === 3 && fwd13.step === "briefing" &&
@@ -3238,14 +3234,14 @@ async function devJumpCases() {
     // 4. Same-level and backward jumps start a new Game and fast-forward; partial V[3] creation jump works
     w.eval('window._djG5 = G; G.recordAnomaly(ME, "L");');
     sendJump(5); await sleep(15); // same-level jump 5 -> 5
-    const sameLv = w.eval('({ newGame: G !== window._djG5, level: G.level, step: G.step, clearedClues: G.anomaliesFor(ME).length === 0, r1: typeof G.teamTrialResults(MYTEAM)[1] === "boolean", r4: typeof G.teamTrialResults(MYTEAM)[4] === "boolean", r5: G.teamTrialResults(MYTEAM)[5] === undefined })');
+    const sameLv = w.eval('({ newGame: G !== window._djG5, level: G.level, step: G.step, clearedClues: G.anomaliesFor(ME).length === 0, r1: typeof G.teamTrialResults(myTeam())[1] === "boolean", r4: typeof G.teamTrialResults(myTeam())[4] === "boolean", r5: G.teamTrialResults(myTeam())[5] === undefined })');
     w.eval('window._djG5b = G;');
     sendJump(2); await sleep(15); // backward jump 5 -> 2
-    const backLv = w.eval('({ newGame: G !== window._djG5b, level: G.level, step: G.step, r1: typeof G.teamTrialResults(MYTEAM)[1] === "boolean", r2: G.teamTrialResults(MYTEAM)[2] === undefined })');
+    const backLv = w.eval('({ newGame: G !== window._djG5b, level: G.level, step: G.step, r1: typeof G.teamTrialResults(myTeam())[1] === "boolean", r2: G.teamTrialResults(myTeam())[2] === undefined })');
     w.eval('endSession(); S = fresh(); S.email = "dj@icstars.org"; S.code = "CYCLE60"; S.name = "DjTest"; S.step = 3; S.maxStep = 3; S.type = "contra"; render();');
     await sleep(15);
     sendJump(3); await sleep(15);
-    const partialCreationOk = w.eval('G.level === 3 && G.step === "briefing" && S.step === 5 && ME.type.key === "contra" && spendLeft() === 0 && JSON.stringify(S.spend) === JSON.stringify(EP.Bots.typicalSpend("contra")) && typeof G.teamTrialResults(MYTEAM)[1] === "boolean" && typeof G.teamTrialResults(MYTEAM)[2] === "boolean"');
+    const partialCreationOk = w.eval('G.level === 3 && G.step === "briefing" && S.step === 5 && ME.type.key === "contra" && spendLeft() === 0 && JSON.stringify(S.spend) === JSON.stringify(EP.Bots.typicalSpend("contra")) && typeof G.teamTrialResults(myTeam())[1] === "boolean" && typeof G.teamTrialResults(myTeam())[2] === "boolean"');
     check(
       "Same-level and backward jumps start a new Game and fast-forward cleanly",
       sameLv.newGame && sameLv.level === 5 && sameLv.step === "briefing" && sameLv.clearedClues &&
@@ -3261,7 +3257,6 @@ async function devJumpCases() {
       const snap = JSON.stringify(G.toJSON());
       G = EP.Game.fromJSON(JSON.parse(snap), { hooks: EP.Bots.hooks });
       ME = G.players.find(p => p.id === ME.id);
-      MYTEAM = G.teamOf(ME);
       const snapAfter = JSON.stringify(G.toJSON());
       const stateOk = snap === snapAfter && G.level === 3 && G.step === "briefing" && G.running === true && G.timer === null;
       resetRoundUI();
@@ -3357,11 +3352,11 @@ async function mirrorStep8Cases() {
     const makeLv3Session = (seed, getNow) => {
       const sess = EP.Bots.soloGame({
         me: { name: "Step8Me", type: "coop", spend: EP.Bots.typicalSpend("coop") },
-        myTeam: { name: "Unit Alpha", mates: TEAM.map(p => p.n) },
+        myTeam: { name: "Unit Alpha", mates: [] },
         others: [
-          { name: "Unit Beta", players: ["B1", "B2", "B3", "B4"] },
-          { name: "Unit Gamma", players: ["C1", "C2", "C3", "C4"] },
-          { name: "Unit Delta", players: ["D1", "D2", "D3", "D4"] },
+          { name: "Unit Beta", players: [] },
+          { name: "Unit Gamma", players: [] },
+          { name: "Unit Delta", players: [] },
         ],
         rng: EP.Rng.seeded(seed),
         hooks: EP.Bots.hooks,
@@ -3395,7 +3390,6 @@ async function mirrorStep8Cases() {
       currentTrialView = null;
       G = game;
       ME = me;
-      MYTEAM = team;
       S = {
         ...fresh(),
         email: "step8@icstars.org",
@@ -3445,13 +3439,13 @@ async function mirrorStep8Cases() {
         drawTimer();
       }
       document.querySelector("#mirrorSignalBtn").click();
-      const earliestBotSec = Math.min(...G.mirror().botConnectTimes(MYTEAM).map(b => b.seconds));
+      const earliestBotSec = Math.min(...G.mirror().botConnectTimes(myTeam()).map(b => b.seconds));
       simNow += earliestBotSec * 1000;
       let cl = G.tick();
       if (cl.length) afterClose(cl); else drawTimer();
       const preLobbySnap = JSON.parse(JSON.stringify(G.toJSON()));
       const preBtn = document.querySelector("#mirrorSignalBtn");
-      const preBotConnectedIds = G.mirrorLobbyTeam(MYTEAM).players.filter(p => p.playerId !== ME.id && p.connected).map(p => p.playerId);
+      const preBotConnectedIds = G.mirrorLobbyTeam(myTeam()).players.filter(p => p.playerId !== ME.id && p.connected).map(p => p.playerId);
       const preSpeed = preBtn.dataset.speed;
       const preZone = preBtn.dataset.zone;
       const preSecsLeft = G.secondsLeft();
@@ -3469,7 +3463,7 @@ async function mirrorStep8Cases() {
         (document.querySelector("#lobbyCd") || {}).textContent === preSecsLeft + "s" &&
         !!postBtn && postBtn.dataset.misses === "1" &&
         postBtn.dataset.speed === preSpeed && postBtn.dataset.zone === preZone &&
-        (document.querySelector("#mirrorLobbyCount") || {}).textContent === (preBotConnectedIds.length + " of " + MYTEAM.active().length + " connected") &&
+        (document.querySelector("#mirrorLobbyCount") || {}).textContent === (preBotConnectedIds.length + " of " + myTeam().active().length + " connected") &&
         postBotTilesOk && stageClean();
 
       simNow += Math.max(0, 16 - earliestBotSec) * 1000;
@@ -3485,8 +3479,8 @@ async function mirrorStep8Cases() {
 
       // 2. Mid-reveal save/reload restores Crew Reveal and catches up into Showtime past deadline
       const snapReveal = JSON.parse(JSON.stringify(G.toJSON()));
-      const preSlots = JSON.stringify(G.mirrorSetupSlots(MYTEAM));
-      const preCrew = JSON.stringify(G.mirrorCrew(MYTEAM));
+      const preSlots = JSON.stringify(G.mirrorSetupSlots(myTeam()));
+      const preCrew = JSON.stringify(G.mirrorCrew(myTeam()));
       const revG = EP.Game.fromJSON(snapReveal, { clock: () => simNow, hooks: EP.Bots.hooks });
       const revMe = revG.players.find(p => p.id === reloadedLobbyMe.id);
       const revTeam = revG.teamOf(revMe);
@@ -3494,8 +3488,8 @@ async function mirrorStep8Cases() {
       const revealRestoredOk = G.mirrorPhase() === "reveal" &&
         !!document.querySelector("#mirrorCrewReveal") &&
         document.querySelector("#stage").textContent.includes("CREW LOCKED") &&
-        JSON.stringify(G.mirrorSetupSlots(MYTEAM)) === preSlots &&
-        JSON.stringify(G.mirrorCrew(MYTEAM)) === preCrew &&
+        JSON.stringify(G.mirrorSetupSlots(myTeam())) === preSlots &&
+        JSON.stringify(G.mirrorCrew(myTeam())) === preCrew &&
         document.querySelectorAll("[data-setup-slot]").length === JSON.parse(preSlots).length &&
         document.querySelectorAll("[data-dance-player]").length === JSON.parse(preCrew).danceIds.length &&
         stageClean();
@@ -3533,7 +3527,7 @@ async function mirrorStep8Cases() {
       }
       mountStage(setupSess.game, setupSess.me, setupSess.team, 7);
       for (let sec = 0; sec < 30; sec++) {
-        const st = G.mirrorSetupTeam(MYTEAM);
+        const st = G.mirrorSetupTeam(myTeam());
         if (st && st.currentStep === "deck") break;
         tNow += 1000;
         const c = G.tick();
@@ -3541,8 +3535,8 @@ async function mirrorStep8Cases() {
       }
       const wrongFileIdx = EP.MirrorData.files.findIndex(f => !f.correct);
       document.querySelector('[data-file="' + wrongFileIdx + '"]').click();
-      const stBeforeDeck = G.mirrorSetupTeam(MYTEAM);
-      const attBeforeDeck = Math.round(G.mirrorAttention(MYTEAM));
+      const stBeforeDeck = G.mirrorSetupTeam(myTeam());
+      const attBeforeDeck = Math.round(G.mirrorAttention(myTeam()));
       const snapSetup = JSON.parse(JSON.stringify(G.toJSON()));
       if (currentTrialView && currentTrialView.cleanup) currentTrialView.cleanup();
       currentTrialView = null;
@@ -3552,7 +3546,7 @@ async function mirrorStep8Cases() {
       const relSetupMe = relSetupG.players.find(p => p.id === setupSess.me.id);
       const relSetupTeam = relSetupG.teamOf(relSetupMe);
       mountStage(relSetupG, relSetupMe, relSetupTeam, 7);
-      const stAfterDeck = G.mirrorSetupTeam(MYTEAM);
+      const stAfterDeck = G.mirrorSetupTeam(myTeam());
       const domOrderAfter = [...document.querySelectorAll("[data-file]")].map(b => Number(b.dataset.file));
       const wrongBtnAfter = document.querySelector('[data-file="' + wrongFileIdx + '"]');
       const midSetupReloadOk = G.mirrorPhase() === "showtime" &&
@@ -3570,7 +3564,7 @@ async function mirrorStep8Cases() {
       const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
       document.querySelector('[data-file="' + signedIdx + '"]').click();
       for (let q = 0; q < EP.MirrorData.qaItems.length; q++) {
-        const stQ = G.mirrorSetupTeam(MYTEAM);
+        const stQ = G.mirrorSetupTeam(myTeam());
         if (!stQ || stQ.currentStep !== "qa") break;
         const item = EP.MirrorData.qaItems[stQ.qa.order[stQ.qa.index]];
         document.querySelector('[data-qa="' + item.correctIndex + '"]').click();
@@ -3651,8 +3645,8 @@ async function mirrorStep8Cases() {
       dNow += 5000;
       const clD5 = G.tick();
       if (clD5.length) afterClose(clD5); else drawTimer();
-      const preDanceAtt = Math.round(G.mirrorAttention(MYTEAM));
-      const preDanceTeam = G.mirrorDanceTeam(MYTEAM);
+      const preDanceAtt = Math.round(G.mirrorAttention(myTeam()));
+      const preDanceTeam = G.mirrorDanceTeam(myTeam());
       const preDanceBoostStr = (document.querySelector("#teamDanceBoost") || {}).textContent;
       const preDancePenStr = (document.querySelector("#teamDancePen") || {}).textContent;
       const snapDanceNow = dNow;
@@ -3675,8 +3669,8 @@ async function mirrorStep8Cases() {
         (document.querySelector("#teamDanceBoost") || {}).textContent === preDanceBoostStr &&
         (document.querySelector("#teamDancePen") || {}).textContent === preDancePenStr &&
         (document.querySelector("#attnPct") || {}).textContent === preDanceAtt + "%" &&
-        G.mirrorDanceTeam(MYTEAM).dancers.find(d => d.playerId === ME.id).boost === 3 &&
-        preDanceTeam.dancers.length === G.mirrorDanceTeam(MYTEAM).dancers.length &&
+        G.mirrorDanceTeam(myTeam()).dancers.find(d => d.playerId === ME.id).boost === 3 &&
+        preDanceTeam.dancers.length === G.mirrorDanceTeam(myTeam()).dancers.length &&
         document.querySelector('[data-setup-step="cables"]').dataset.stepState === "done" &&
         stageClean();
 
@@ -3690,7 +3684,7 @@ async function mirrorStep8Cases() {
       if (perfNote2) {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: KEY_BY_DIR[perfNote2.dataset.noteDir], bubbles: true, cancelable: true }));
       }
-      const boostAfter2ndHit = G.mirrorDanceTeam(MYTEAM).dancers.find(d => d.playerId === ME.id).boost;
+      const boostAfter2ndHit = G.mirrorDanceTeam(myTeam()).dancers.find(d => d.playerId === ME.id).boost;
       for (let s = 0; s < 45 && !G.didRun("runTrial"); s++) {
         rNow += 1000;
         const c = G.tick();
@@ -3738,12 +3732,12 @@ async function mirrorStep8Cases() {
       const cl30 = G.tick();
       if (cl30.length) afterClose(cl30); else drawTimer();
       const failRank = G.trialRanking();
-      const failMine = failRank.find(r => r.team === MYTEAM);
-      const failRow = document.querySelector('#mirrorRankTable tbody tr[data-team-id="' + MYTEAM.id + '"]');
+      const failMine = failRank.find(r => r.team === myTeam());
+      const failRow = document.querySelector('#mirrorRankTable tbody tr[data-team-id="' + myTeam().id + '"]');
       const failResTxt = (document.querySelector("#mirrorResult") || {}).textContent || "";
       const lobbyFailStageOk = openAt29Ok &&
         G.didRun("runTrial") &&
-        G.mirrorFailReason(MYTEAM) === "lobby" &&
+        G.mirrorFailReason(myTeam()) === "lobby" &&
         !!failMine && failMine.base === 0 && failMine.attention === 0 && failMine.failReason === "lobby" &&
         !!document.querySelector("#mirrorLobbyFailed") &&
         document.querySelector("#mirrorLobbyFailed").textContent.includes("LOBBY FAILED") &&
@@ -3766,7 +3760,7 @@ async function mirrorStep8Cases() {
       const djDanceTeam = djDanceG.teamOf(djDanceMe);
       mountStage(djDanceG, djDanceMe, djDanceTeam, 7);
       const mountedDanceOk = !!document.querySelector("#lane") && rafQueue.size === 1;
-      const oldG = G, oldTeam = MYTEAM, oldMe = ME;
+      const oldG = G, oldTeam = myTeam(), oldMe = ME;
       const oldStraysBefore = oldG.mirrorDanceTeam(oldTeam).dancers.find(d => d.playerId === oldMe.id).strays;
 
       sendJump(3); // same-level jump from mid-Level 3 Dance Showtime
@@ -3838,14 +3832,12 @@ async function attendanceClockAndTickCases() {
       let simNow = 10000000;
       const sess = EP.Bots.soloGame({
         me: { name: "AttMe", type: "coop", spend: EP.Bots.typicalSpend("coop") },
-        myTeam: { name: "Team Kestrel", mates: TEAM.map(p => p.n) },
-        others: OTHERS.map(o => ({ name: o.t, players: o.p })),
         rng: EP.Rng.seeded(105),
         hooks: EP.Bots.hooks,
       });
       const g = sess.game;
       g._timer.clock = () => simNow;
-      const human2 = sess.team.members[1];
+      const human2 = sess.team.mates(sess.me)[0];
       human2.isBot = false;
       g.start();
       g.startNextRound();
@@ -3853,7 +3845,6 @@ async function attendanceClockAndTickCases() {
 
       G = g;
       ME = sess.me;
-      MYTEAM = sess.team;
       S = {
         ...fresh(),
         email: "att@icstars.org",
@@ -4138,8 +4129,6 @@ async function mirrorStep3aSeedCases() {
     const startLv3 = (seed, getNow) => {
       const sess = EP.Bots.soloGame({
         me: { name: "Step3a", type: "coop", spend: EP.Bots.typicalSpend("coop") },
-        myTeam: { name: "Team Kestrel", mates: TEAM.map(p => p.n) },
-        others: OTHERS.map(o => ({ name: o.t, players: o.p })),
         rng: EP.Rng.seeded(seed),
         hooks: EP.Bots.hooks,
       });
@@ -4269,8 +4258,8 @@ async function mirrorStep3aSeedCases() {
     };
 
     try {
-      const a = runTrace(3102);
-      const b = runTrace(3102);
+      const a = runTrace(3101);
+      const b = runTrace(3101);
       const c = runTrace(3109);
 
       // Verify mid-showtime Game save/reload continues exact nextCable and nextSoundSpike/Jitter via Game
@@ -4345,9 +4334,7 @@ async function mirrorStep3bDeadlineCases() {
       let simNow = 35000000;
       const sess = EP.Bots.soloGame({
         me: { name: "Step3b", type: "coop", spend: EP.Bots.typicalSpend("coop") },
-        myTeam: { name: "Team Kestrel", mates: TEAM.map(p => p.n) },
-        others: OTHERS.map(o => ({ name: o.t, players: o.p })),
-        rng: EP.Rng.seeded(3201),
+        rng: EP.Rng.seeded(3200),
         hooks: EP.Bots.hooks,
       });
       const g = sess.game;
@@ -4454,8 +4441,6 @@ async function mirrorStep4DanceCases() {
       const startShow = (seed, getNow) => {
         const sess = EP.Bots.soloGame({
           me: { name: "Step4D", type: "coop", spend: EP.Bots.typicalSpend("coop") },
-          myTeam: { name: "Team Kestrel", mates: TEAM.map(p => p.n) },
-          others: OTHERS.map(o => ({ name: o.t, players: o.p })),
           rng: EP.Rng.seeded(seed),
           hooks: EP.Bots.hooks,
         });
@@ -4664,8 +4649,8 @@ async function step5CleanupCases() {
       render();
 
       // 5. Gift Window: UI human-to-bot gift is answered via Bots.hooks.onGift
-      const botTarget = MYTEAM.mates(ME).find(m => m.isBot && !m.isStuck() && m.type.canAcceptGifts()) ||
-        MYTEAM.mates(ME).find(m => m.isBot && !m.isStuck());
+      const botTarget = myTeam().mates(ME).find(m => m.isBot && !m.isStuck() && m.type.canAcceptGifts()) ||
+        myTeam().mates(ME).find(m => m.isBot && !m.isStuck());
       const giftBtn = botTarget ? document.querySelector('[data-gift="' + botTarget.name + '"][data-pts="1"]') : null;
       let giftHookOk = false;
       if (giftBtn && !giftBtn.disabled) {
@@ -4717,7 +4702,13 @@ async function step5CleanupCases() {
         !!document.querySelector("#accWait") && G.roundSummary(ME).accusation.done === true;
 
       // 8. Graduation (timed 60s): Lock in final points saves picks + waits for timer
-      devJump(7);
+      const origRandomSeed = EP.Rng.randomSeed;
+      for (let trySeed = 2026; trySeed < 2040; trySeed++) {
+        EP.Rng.randomSeed = () => trySeed;
+        devJump(7);
+        if (!ME.isStuck()) break;
+      }
+      EP.Rng.randomSeed = origRandomSeed;
       G._timer.clock = () => simNow;
       G.activity(ME);
       goForward();
@@ -4970,11 +4961,12 @@ async function level6BugBashCases() {
   check("a wrong piece counts one wrong try and says so", /One wrong try/.test(($("#bugMark") || {}).textContent || "") && w.eval("G.bugBashView(ME).puzzle.wrong") === 1);
   $('[data-bug-tok="' + pz.bug + '"]').click(); await sleep(30);
   check("the right piece opens step 2 with 3 fixes and highlights the piece", !!$("#bugFixes") && $$("[data-bug-fix]").length === 3 && !!$(".bug-tok.picked") && /Found it/.test($("#bugMark").textContent));
+  check("fix choice buttons have descriptive aria-labels", $$("[data-bug-fix]").every((b, i) => b.getAttribute("aria-label") === "Fix option " + (i + 1) + ": " + b.textContent.trim()));
   const wrongFix = $$("[data-bug-fix]").find(b => b.textContent.trim() !== pz.label);
   wrongFix.click(); await sleep(30);
   check("a wrong fix counts a wrong try and keeps step 2", /does not work/.test($("#bugMark").textContent) && w.eval("G.bugBashView(ME).puzzle.wrong") === 2 && $$("[data-bug-fix]").length === 3);
   $$("[data-bug-fix]").find(b => b.textContent.trim() === pz.label).click(); await sleep(30);
-  check("the right fix moves to puzzle 2 and shows the why note", /Puzzle 2 of 5/.test($("#stage").textContent) && !!$("#bugNotes") && $("#bugNotes").textContent.includes(pz.why) && /Fixed 1 of 5 · Your score 14/.test($("#bugMine").textContent), $("#bugMine").textContent);
+  check("the right fix moves to puzzle 2 and shows the why note", /Puzzle 2 of 5/.test($("#stage").textContent) && !!$("#bugNotes") && $("#bugNotes").textContent.includes(pz.why) && /Fixed 1 of 5 · Your score: 14 of 100 \(average of your 5 puzzles\)/.test($("#bugMine").textContent), $("#bugMine").textContent);
   pz = puzzleNow();
   $("#bugSkip").click(); await sleep(30);
   check("Skip moves on and says the puzzle comes back", /Puzzle 3 of 5/.test($("#stage").textContent) && /comes back after the others/.test($("#bugMark").textContent));
@@ -4993,6 +4985,7 @@ async function level6BugBashCases() {
   const res = $("#stage").innerHTML;
   check("Bug Bash result: rounded score, ranking, team count, why notes, All-hands enabled",
     /Team (WIN|LOSS)\. Score \d+ of 100/.test(res) && $$("#stage table.levels tbody tr").length === 4 && /Your team fixed \d+ of 20/.test(res) && $$(".bug-note").length === 5 && !$("#navNext").disabled);
+  check("Bug Bash trial result does not show the standings tie line", !res.includes("Tied teams share a place."));
 }
 
 /* Level 7 previews (in progress, dev only): the Host's riddle on the map, and the win and lose
@@ -5469,7 +5462,7 @@ async function step8PlayerReadsCases() {
       document.querySelector("#readyGo").click(); // -> glitchReport (pays trial costs)
       G.activity(ME);
       const paymentPreReload = G.roundSummary(ME).trialPayment;
-      const mateTarget = MYTEAM.mates(ME)[0];
+      const mateTarget = myTeam().mates(ME)[0];
       G.accuse(ME, mateTarget);
       const accPreReload = G.roundSummary(ME).accusation;
 
@@ -5802,7 +5795,7 @@ async function step11ScoringAndStandingsCases() {
     })()`);
     await sleep(15);
     const sopCheck = w.eval(`(() => {
-      const tv = G.trialResultView(MYTEAM);
+      const tv = G.trialResultView(myTeam());
       const cards = [...document.querySelectorAll(".built .scard")];
       return {
         ok: !!tv && tv.done && typeof tv.shownScore === "number" &&
@@ -5893,7 +5886,7 @@ async function step11ScoringAndStandingsCases() {
     const autoPreText = $("#stage").textContent;
     if (cleanTextRe.test(autoPreText)) noLeakWordsOk = false;
     finishTimedStep("geekWeek"); await sleep(15);
-    const autoRes = w.eval('({ tv: G.trialResultView(MYTEAM), text: document.querySelector("#stage").textContent })');
+    const autoRes = w.eval('({ tv: G.trialResultView(myTeam()), text: document.querySelector("#stage").textContent })');
     if (cleanTextRe.test(autoRes.text)) noLeakWordsOk = false;
     check("Geek Week trial result does not show the standings tie line", !autoRes.text.includes("Tied teams share a place."));
     sopAndAutoOk = sopCheck.ok && !!autoRes.tv && autoRes.tv.done &&
@@ -5972,12 +5965,12 @@ async function step12CleanupCases() {
       return {
         rUnchanged: r0 === r1,
         matchesRule: JSON.stringify(firstPile) === JSON.stringify(fromRule) && firstPile.length === 7,
-        boardCount: G.sopBoard(MYTEAM).length,
+        boardCount: G.sopBoard(myTeam()).length,
       };
     })()`);
     await sleep(15);
     $("#reset").click(); await sleep(15);
-    const afterReset = w.eval('({ pile: S.sop.pile.slice(), expected: G.sopOrder(), boardLen: G.sopBoard(MYTEAM).length })');
+    const afterReset = w.eval('({ pile: S.sop.pile.slice(), expected: G.sopOrder(), boardLen: G.sopBoard(myTeam()).length })');
     sopDeterminismOk = sopCheck.rUnchanged && sopCheck.matchesRule && sopCheck.boardCount === 1 &&
       afterReset.boardLen === 0 && JSON.stringify(afterReset.pile) === JSON.stringify(afterReset.expected);
 
@@ -6049,6 +6042,301 @@ async function readyCheckCases() {
   }
   check("Ready Check: #runAuto and All-hands gate AutoTrial via Ready Check", !!res && res.autoOpenOk && res.autoDoneOk && res.payOpenOk && res.payDoneOk, JSON.stringify(res));
   check("Ready Check: Level 7 Briefing Ready Check advances to Graduation and devJump/endSession clear popup", !!res && res.lv7OpenOk && res.lv7GradOk && res.beforeJumpOpen && res.afterJumpClean && res.beforeEndOpen && res.afterEndClean, JSON.stringify(res));
+}
+
+/* Step 2a: roster, map, badge, and Rook label render cleanly with non-pool names and no hardcoded team/bot lookups. */
+async function step2aTeamCountCases() {
+  let res = null;
+  try {
+    res = w.eval(`(() => {
+      // 1. Badge card before game starts shows Unassigned (no hardcoded Kestrel)
+      endSession();
+      S = fresh();
+      S.email = "roster@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "Zed";
+      S.step = 1;
+      S.menu = "badge";
+      render();
+      const badgeBefore = (document.querySelector(".badgecard") || {}).textContent || "";
+      const badgeBeforeOk = !badgeBefore.includes("Kestrel") && badgeBefore.includes("Unassigned");
+
+      // 2. Build a 17-human game (Team 0 has 5 members, all non-pool names)
+      const nonPoolNames = [
+        "Zed", "Quincy", "Vesper", "Opal", "Bram", "Cora", "Soren", "Yuki",
+        "Hana", "Milo", "Amina", "Devon", "Freya", "Gabe", "Iris", "Kofi", "Lina",
+      ];
+      const types = EP.CharacterType.all();
+      const humans = nonPoolNames.map((n, i) => new EP.Player({
+        id: i,
+        name: n,
+        type: types[i % types.length],
+        spend: EP.Bots.typicalSpend(types[i % types.length].key),
+        isBot: false,
+        look: { body: i % 2, skin: i % 10, hair: i % 12, hairC: i % 10, top: i % 10, topS: i % 5, bot: i % 6, botS: i % 3, hat: i % 7, extra: i % 6, acc: i % 10, tool: i % 6 },
+      }));
+      const teams = EP.Game.dealTeams(humans, EP.Rng.seeded(404));
+      const g = new EP.Game({ teams, rng: EP.Rng.seeded(404), hooks: EP.Bots.hooks });
+      const fiveTeam = teams.find(t => t.size() === 5);
+      const contraMe = fiveTeam.members.find(p => p.type.canSabotage()) || fiveTeam.members[0];
+      G = g;
+      ME = contraMe;
+      S.name = ME.name;
+      S.type = ME.type.key;
+      S.spend = EP.Bots.typicalSpend(ME.type.key);
+      S.av = { ...ME.look };
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+
+      // Badge card shows live team name from Game
+      S.step = 1;
+      S.menu = "badge";
+      render();
+      const badgeLive = (document.querySelector(".badgecard") || {}).textContent || "";
+      const badgeLiveOk = badgeLive.includes(myTeam().name);
+
+      // Lobby (V[4]) renders live team name, all 5 non-pool names, map sprites, and Rook label without Wren
+      S.step = 4;
+      S.maxStep = 4;
+      S.visited.allskate = true;
+      render();
+      const lobbyTxt = (document.querySelector("#stage") || {}).textContent || "";
+      const mates = myTeam().mates(ME);
+      const lobbyNamesOk = lobbyTxt.includes(myTeam().name) && myTeam().members.every(m => lobbyTxt.includes(m.name));
+      const mapNpcTexts = [...document.querySelectorAll("#wnpcs text")].map(el => el.textContent.trim());
+      const mapMatesOk = mates.every(m => mapNpcTexts.includes(m.name));
+      const mapRookOk = mapNpcTexts.includes("Rook") && !mapNpcTexts.some(t => /Rook.*Wren/i.test(t));
+
+      // Open Floor: All Skate, Kitchen (gifts), Breakout (sabotage), and Rook popup
+      g.startNextRound();
+      g.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+
+      S.room = "allskate";
+      S.panel = "room";
+      render();
+      const allSkateTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+      const allSkateOk = mates.every(m => allSkateTxt.includes(m.name)) && !/\\bbot\\b/i.test(allSkateTxt);
+
+      S.room = "kitchen";
+      S.panel = "room";
+      render();
+      const kitchenTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+      const kitchenBtns = document.querySelectorAll(".wpanel [data-gift]").length;
+      const kitchenOk = mates.every(m => kitchenTxt.includes(m.name)) && kitchenBtns >= mates.length;
+
+      S.room = "breakout";
+      S.panel = "room";
+      render();
+      const breakoutTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+      const breakoutOk = ME.type.canSabotage()
+        ? (mates.every(m => breakoutTxt.includes(m.name)) && document.querySelectorAll(".wpanel [data-sab]").length === mates.length)
+        : breakoutTxt.includes("Breakout Room");
+
+      S.panel = "npc";
+      render();
+      const rookLabel = ((document.querySelector(".wpanel .label") || {}).textContent || "").trim();
+      const rookPanelOk = rookLabel === "Rook";
+
+      return {
+        badgeBeforeOk,
+        badgeLiveOk,
+        lobbyNamesOk,
+        mapMatesOk,
+        mapRookOk,
+        allSkateOk,
+        kitchenOk,
+        breakoutOk,
+        rookPanelOk,
+        rookLabel,
+        mapNpcTexts,
+      };
+    })()`);
+  } finally {
+    w.eval('endSession(); S = fresh(); render();');
+  }
+  check("Step 2a: Badge reads live team name from Game (no hardcoded Kestrel)", !!res && res.badgeBeforeOk && res.badgeLiveOk, JSON.stringify(res));
+  check("Step 2a: Lobby, All Skate, Kitchen, Breakout, and map render cleanly with non-pool names (5-member team)", !!res && res.lobbyNamesOk && res.mapMatesOk && res.allSkateOk && res.kitchenOk && res.breakoutOk, JSON.stringify(res));
+  check("Step 2a: Hallway NPC Rook label is 'Rook' on both map and popup", !!res && res.mapRookOk && res.rookPanelOk, JSON.stringify({ rookLabel: res && res.rookLabel, mapNpcTexts: res && res.mapNpcTexts }));
+}
+
+/* Step 2b: Switch team button/popup, blocked switch messages, auto-decline pending gift,
+   Open Floor close behavior, A-17 live reads across HUD/Badge/Board/Map/Trials/Glitch Report,
+   and Stats Update copy fix. */
+async function step2bTeamSwitchCases() {
+  let res = null;
+  try {
+    res = w.eval(`(() => {
+      const mkPlayer = (id, name, typeKey) => new EP.Player({
+        id, name, type: typeKey, spend: EP.Bots.typicalSpend(typeKey), isBot: false,
+        look: { body: id % 2, skin: id % 10, hair: id % 12, hairC: id % 10, top: id % 10, topS: id % 5, bot: id % 6, botS: id % 3, hat: id % 7, extra: id % 6, acc: id % 10, tool: id % 6 },
+      });
+      // Team 0 (4): HumanMe (contra), T0a, T0b, T0c
+      const me = mkPlayer(0, "HumanMe", "contra");
+      const t0 = [me, mkPlayer(1, "T0a", "coop"), mkPlayer(2, "T0b", "coop"), mkPlayer(3, "T0c", "indep")];
+      // Team 1 (3): T1a, T1b, T1c (valid join target)
+      const t1 = [mkPlayer(4, "T1a", "coop"), mkPlayer(5, "T1b", "coop"), mkPlayer(6, "T1c", "indep")];
+      // Team 2 (5): T2a..T2e (full team, blocked join target)
+      const t2 = [mkPlayer(7, "T2a", "coop"), mkPlayer(8, "T2b", "coop"), mkPlayer(9, "T2c", "coop"), mkPlayer(10, "T2d", "coop"), mkPlayer(11, "T2e", "coop")];
+
+      const teams = [
+        new EP.Team({ id: 0, name: "Team Kestrel", members: t0 }),
+        new EP.Team({ id: 1, name: "Team Wren", members: t1 }),
+        new EP.Team({ id: 2, name: "Team Finch", members: t2 }),
+      ];
+      let simNow = 2000000;
+      const g = new EP.Game({ teams, rng: EP.Rng.seeded(2026), clock: () => simNow, attendance: { idleMs: 600000 }, hooks: EP.Bots.hooks });
+      g.start();
+      endSession();
+      G = g; ME = me;
+      S = { ...fresh(), email: "sw@icstars.org", code: "CYCLE60", name: me.name, type: "contra", spend: EP.Bots.typicalSpend("contra"), av: { ...me.look }, arrived: true, doorsDone: true, arr: "done", step: 4, maxStep: 4 };
+      render();
+      const hiddenLobby = document.querySelector("#switchBtn").hidden === true;
+
+      g.startNextRound(); // briefing
+      S.step = 5; S.maxStep = 5; render();
+      const hiddenBriefing = document.querySelector("#switchBtn").hidden === true;
+
+      g.advance(); // openFloor
+      S.step = 6; S.maxStep = 6; render();
+      const visibleOpenFloor = document.querySelector("#switchBtn").hidden === false;
+
+      // Open Switch popup
+      document.querySelector("#switchBtn").click();
+      const ov = [...document.querySelectorAll(".board-ov")].find(el => el.querySelector("#switchTitle"));
+      const openOk = !!ov && !ov.hidden && SWITCH.isOpen();
+      const rowsBefore = [...document.querySelectorAll("#switchTable tr")];
+      const listsAllTeams = rowsBefore.length === 3 &&
+        rowsBefore[0].textContent.includes("Team Kestrel") && rowsBefore[0].textContent.includes("4 members") && rowsBefore[0].textContent.includes("Your team") && !rowsBefore[0].querySelector("[data-join-team]") &&
+        rowsBefore[1].textContent.includes("Team Wren") && rowsBefore[1].textContent.includes("3 members") && !!rowsBefore[1].querySelector("[data-join-team]") &&
+        rowsBefore[2].textContent.includes("Team Finch") && rowsBefore[2].textContent.includes("5 members") && !!rowsBefore[2].querySelector("[data-join-team]");
+      const popText = ov ? ov.textContent : "";
+      const noLeaksInPopup = !/Cooperative|Independent|Contrarian|Focus|Collaboration|Initiative|Grit|Composure|Heart|isBot|\\bbot\\b/i.test(popText);
+
+      // Map keys ignored while Switch popup is open
+      const posBeforeKey = { ...S.pos };
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      const mapBlockedWhileOpen = S.pos.x === posBeforeKey.x && S.pos.y === posBeforeKey.y;
+
+      // Esc closes Switch popup
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      const escClosedOk = !SWITCH.isOpen() && !!ov && ov.hidden === true;
+
+      // Re-open, try blocked join on full team (Team Finch, id=2)
+      document.querySelector("#switchBtn").click();
+      document.querySelector('[data-join-team="2"]').click();
+      const fullErr = (document.querySelector("#switchMsg") || {}).textContent || "";
+      const blockedFullOk = fullErr.includes("full (5 members)") && g.teamOf(me).id === 0;
+
+      // Send a pending gift to T0a during Open Floor before switching
+      t0[0].setAttrsForTest({ collab: 0 });
+      const giftRes = g.gift(me, t0[1], 1); // costs 1 heart -> 2 left
+      const giftPendingBefore = giftRes.ok && giftRes.gift.status === "pending" && me.hearts.count === 2;
+
+      // Join valid target Team Wren (id=1)
+      document.querySelector('[data-join-team="1"]').click();
+      const switchedToWren = g.teamOf(me).id === 1 && myTeam() === teams[1];
+      const giftDeclinedOnSwitch = giftRes.gift.status === "declined" && me.hearts.count === 3;
+      const rowsAfter = [...document.querySelectorAll("#switchTable tr")];
+      const popupUpdatedOk = rowsAfter[0].textContent.includes("3 members") && !!rowsAfter[0].querySelector("[data-join-team]") &&
+        rowsAfter[1].textContent.includes("Your team") && rowsAfter[1].textContent.includes("4 members") && !rowsAfter[1].querySelector("[data-join-team]");
+
+      // Now Team Kestrel has 3 members: joining Team Kestrel from Team Wren leaves 3? No, Team Wren has 4, so let's test leaving a 3-member team with T1a trying to join Team Kestrel (or check saboteur block on me)
+      // Test saboteur block via UI: me sabotages T1a on Team Wren, then tries to join Team Kestrel (id=0)
+      g.sabotage(me, t1[0]);
+      document.querySelector('[data-join-team="0"]').click();
+      const sabErr = (document.querySelector("#switchMsg") || {}).textContent || "";
+      const blockedSabOk = /sabotaged this round/i.test(sabErr) && g.teamOf(me).id === 1;
+
+      // Test A-17 live reads right after switch (HUD, Board, Map NPCs, All Skate, Kitchen, Breakout, Badge)
+      const hudTeamOk = ((document.querySelector("#hudTeam") || {}).textContent || "").trim() === "Team Wren";
+      document.querySelector("#boardBtn").click();
+      const boardTxt = (document.querySelector(".board-box:not(.switch-box)") || {}).textContent || "";
+      const boardLiveOk = /HumanMe\s*Team Wren/.test(boardTxt);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+
+      const mapNpcs = [...document.querySelectorAll("#wnpcs text")].map(el => el.textContent.trim());
+      const mapUpdatedOk = t1.filter(m => m !== me).every(m => mapNpcs.includes(m.name)) && !t0.filter(m => m !== me).some(m => mapNpcs.includes(m.name));
+
+      S.room = "allskate"; S.panel = "room"; render();
+      const allSkateTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+      const allSkateUpdatedOk = t1.filter(m => m !== me).every(m => allSkateTxt.includes(m.name)) && !allSkateTxt.includes("T0a");
+
+      S.room = "kitchen"; S.panel = "room"; render();
+      const kitchenTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+      const kitchenUpdatedOk = t1.filter(m => m !== me).every(m => kitchenTxt.includes(m.name)) && !kitchenTxt.includes("T0a");
+
+      S.room = "breakout"; S.panel = "room"; render();
+      const breakoutTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+      const breakoutUpdatedOk = t1.filter(m => m !== me).every(m => breakoutTxt.includes(m.name)) && !breakoutTxt.includes("T0a");
+
+      // Re-open Switch popup and end Open Floor -> popup closes and #switchBtn hides
+      if (!SWITCH.isOpen()) document.querySelector("#switchBtn").click();
+      const openBeforeEnd = SWITCH.isOpen();
+      simNow = g.timer.deadline;
+      const closed1 = g.tick();
+      afterClose(closed1); // -> trial (SOP)
+      const closedOnOfEnd = !SWITCH.isOpen() && document.querySelector("#switchBtn").hidden === true && S.step === 7;
+
+      // SOP trial reads new team (Team Wren)
+      document.querySelector("[data-pile]").click();
+      const sopUsesNewTeam = g.sopBoard(teams[1]).length === 1 && g.sopBoard(teams[0]).length === 0;
+      simNow = g.timer.deadline;
+      afterClose(g.tick()); // closeSop -> trial done
+      const sopResultOk = (document.querySelector("#stage").textContent || "").includes("Team Wren");
+
+      // All-hands (V[8]) Glitch Report reads new team and teammates
+      g.endTrial();
+      S.step = 8; S.maxStep = 8; render();
+      const grTxt = (document.querySelector("#stage") || {}).textContent || "";
+      const accOpts = [...document.querySelectorAll("#accSel option")].map(o => o.textContent.trim());
+      const glitchReportUpdatedOk = grTxt.includes("trial: Team Wren") &&
+        t1.filter(m => m !== me).every(m => accOpts.includes(m.name)) &&
+        !accOpts.includes("T0a") &&
+        document.querySelector("#switchBtn").hidden === true;
+
+      // Glitch Report -> Gift Window -> Stats Update copy fix
+      g.skipAccusation(me);
+      simNow = g.timer.deadline; afterClose(g.tick()); // -> giftWindow
+      simNow = g.timer.deadline; afterClose(g.tick()); // -> statsUpdate (S.step === 9)
+      const suTxt = (document.querySelector("#stage") || {}).textContent || "";
+      const statsCopyOk = suTxt.includes("Points you have not placed go in automatically when the timer ends.") &&
+        !suTxt.includes("the same way bots place theirs") &&
+        document.querySelector("#switchBtn").hidden === true;
+
+      // Badge reads live team after switch
+      S.step = 1; S.menu = "badge"; render();
+      const badgeUpdatedOk = ((document.querySelector(".badgecard") || {}).textContent || "").includes("Team Wren");
+
+      // Also verify leaving a 3-member team via Switch popup shows min-size error
+      const minG = new EP.Game({ teams: [new EP.Team({ id: 0, name: "Team Kestrel", members: [mkPlayer(0, "MinMe", "coop"), mkPlayer(1, "M1", "coop"), mkPlayer(2, "M2", "coop")] }), new EP.Team({ id: 1, name: "Team Wren", members: [mkPlayer(3, "W1", "coop"), mkPlayer(4, "W2", "coop"), mkPlayer(5, "W3", "coop")] })], rng: EP.Rng.seeded(99), clock: () => 500000 });
+      minG.start(); minG.startNextRound(); minG.advance();
+      G = minG; ME = minG.players[0]; S.step = 6; S.maxStep = 6; render();
+      document.querySelector("#switchBtn").click();
+      document.querySelector('[data-join-team="1"]').click();
+      const minErr = (document.querySelector("#switchMsg") || {}).textContent || "";
+      const blockedMinOk = /below 3 members/i.test(minErr) && minG.teamOf(ME).id === 0;
+      SWITCH.close();
+
+      return {
+        hiddenLobby, hiddenBriefing, visibleOpenFloor,
+        openOk, listsAllTeams, noLeaksInPopup, mapBlockedWhileOpen, escClosedOk,
+        blockedFullOk, giftPendingBefore, switchedToWren, giftDeclinedOnSwitch, popupUpdatedOk, blockedSabOk, blockedMinOk,
+        hudTeamOk, boardLiveOk, mapUpdatedOk, allSkateUpdatedOk, kitchenUpdatedOk, breakoutUpdatedOk,
+        openBeforeEnd, closedOnOfEnd, sopUsesNewTeam, sopResultOk, glitchReportUpdatedOk, statsCopyOk, badgeUpdatedOk,
+      };
+    })()`);
+  } finally {
+    w.eval('SWITCH.close(); endSession(); S = fresh(); render();');
+  }
+  check("Step 2b: Switch button shows only during Open Floor", !!res && res.hiddenLobby && res.hiddenBriefing && res.visibleOpenFloor, JSON.stringify(res));
+  check("Step 2b: Switch popup lists teams/sizes/Your team, hides private data, blocks map keys, closes on Esc", !!res && res.openOk && res.listsAllTeams && res.noLeaksInPopup && res.mapBlockedWhileOpen && res.escClosedOk, JSON.stringify(res));
+  check("Step 2b: Blocked switches show Game reason and valid switch auto-declines pending gift", !!res && res.blockedFullOk && res.giftPendingBefore && res.switchedToWren && res.giftDeclinedOnSwitch && res.popupUpdatedOk && res.blockedSabOk && res.blockedMinOk, JSON.stringify(res));
+  check("Step 2b: Switch popup closes when Open Floor ends", !!res && res.openBeforeEnd && res.closedOnOfEnd, JSON.stringify(res));
+  check("Step 2b: A-17 live reads update HUD, Board, Badge, Map, All Skate, Kitchen, Breakout, SOP, and Glitch Report", !!res && res.hudTeamOk && res.boardLiveOk && res.badgeUpdatedOk && res.mapUpdatedOk && res.allSkateUpdatedOk && res.kitchenUpdatedOk && res.breakoutUpdatedOk && res.sopUsesNewTeam && res.sopResultOk && res.glitchReportUpdatedOk, JSON.stringify(res));
+  check("Step 2b: Stats Update shows updated auto-place copy", !!res && res.statsCopyOk, JSON.stringify(res));
 }
 
 w.addEventListener("load", async () => {
@@ -6125,7 +6413,11 @@ w.addEventListener("load", async () => {
     await level5BlindBuildCases();
     log("run 28: Level 6 Bug Bash screen");
     await level6BugBashCases();
-    log("run 29: Level 7 previews (the Host, win and lose cutscenes)");
+    log("run 29: Step 2a team count, player look, non-pool roster/map, and Rook label");
+    await step2aTeamCountCases();
+    log("run 30: Step 2b team switch popup, gift auto-decline, A-17 live reads, and Stats Update copy");
+    await step2bTeamSwitchCases();
+    log("run 31: Level 7 previews (the Host, win and lose cutscenes)");
     await level7PreviewCases();
     log("run 30: Level 7 Graduation Gauntlet on the map (rooms, puzzles, choosers, JV, B, buzzer, ghosts)");
     await level7GauntletCases();
