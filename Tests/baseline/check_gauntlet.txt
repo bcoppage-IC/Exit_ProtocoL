@@ -34,8 +34,9 @@ PASS  a finished player cannot press again
 PASS  not passing the checks when pressed: lose
 PASS  after the deadline the buzzer is refused  -> Time is up.
 PASS  timer ran out: unfinished players lose, even with graduating stats
-PASS  a completed secret path still wins at the timeout
-PASS  endings: Contract renewed for a timeout, path complete for the path
+PASS  a completed secret path does not save an unfinished run: lose at the timeout
+PASS  endings: Contract renewed for every timeout, even with a completed secret path
+PASS  a completed secret path replaces the checks at the buzzer: win, ending <path> complete  -> Lifeline complete
 PASS  ending Graduated for a buzzer win
 -- 6. Wild cards: JV at 180 s and B at 360 s, once, never after the deadline
 PASS  at 179 s no pop-ups yet
@@ -74,4 +75,4 @@ PASS  no other player's rooms or progress in the view
 PASS  the All Skate puzzle shows its statements, never the finish order (more in check_gauntlet_puzzles.js)
 PASS  the view is null for someone not in the game
 
-65 passed, 0 failed
+66 passed, 0 failed

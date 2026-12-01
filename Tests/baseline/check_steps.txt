@@ -278,7 +278,7 @@ PASS  Level 7 placement timer is 60 seconds
 PASS  Level 7 auto-placement: Round 7 bot rule (attributes below 2 first)  -> focus 2
 PASS  Level 7 auto-placement keeps points already placed
 PASS  Part 8: idle at Graduation = Contract renewed, even with graduating stats  -> Contract renewed
-PASS  Part 8: idle with a completed second path still wins  -> Exploit complete
+PASS  Part 8: idle with a completed second path, never at the buzzer: Contract renewed (the path counts only at the buzzer)  -> Contract renewed
 PASS  Not idle with graduating stats: Graduated
 PASS  Part 8: input before results() clears idle: Graduated  -> Graduated
 PASS  Ending stays locked after idle clears

@@ -53,7 +53,7 @@ classDiagram
     +recordAnomaly(p, id), anomaliesFor(p)
     +board() public view
     +results() endings
-    +exitOutcome(p)  "win" or "lose": graduation checks before the Gauntlet; then the Gauntlet's outcome (null until decided), a completed secret path always wins
+    +exitOutcome(p)  "win" or "lose": graduation checks before the Gauntlet; then the Gauntlet's outcome (null until decided); a completed secret path counts only at the buzzer, a timeout always loses
     +checkEmail(email)$, checkJoinCode(code, expected)$
     +markReady(), readyView() ready check
     +toJSON(), fromJSON()$

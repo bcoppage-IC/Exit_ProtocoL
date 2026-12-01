@@ -7616,8 +7616,8 @@ const GauntletTrial = (() => {
    stat the player picks. After SKIP_AFTER_MISTAKES mistakes the room can be skipped: pay the cost,
    no reward. Pressing the buzzer (after rooms 1 to 6, before the deadline) finishes the player and
    decides the outcome at that moment: "win" if they pass the graduation checks, else "lose".
-   A completed secret path always wins (decided). Anyone not finished when the 8:30 timer runs out
-   finishes with "lose". Wild cards hit every active, unfinished player at fixed times: JV (5
+   A completed secret path replaces the graduation checks only at the buzzer. Anyone not finished
+   when the 8:30 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
    pop-ups, one a trap whose fake close spawns 2 more; nothing else works while one is open) and B
    (scatter to another room, any open puzzle closes but keeps its progress, then a +2 or -2 coin
    the player must place before anything else). Finished players are ghosts (crown or halo).
@@ -7902,7 +7902,7 @@ class GauntletTrial extends Trial {
     st.finished = true;
     st.finishedAt = now;
     st.byBuzzer = room === "conf";
-    st.outcome = player.pathDone ? "win" : outcome;   // a completed secret path always wins (decided)
+    st.outcome = outcome;   // a completed secret path counts only at the buzzer (pressBuzzer); a timeout always loses
     if (room === "conf") st.rooms[LAST].status = "settled";
     st.ghostRoom = room || ROOMS[st.cur].id;
     st.popups = []; st.trapId = null; st.coin = null;
@@ -8000,7 +8000,7 @@ class GauntletTrial extends Trial {
     if (st.bot) st.bot.coinAt = at + this.#botMs(p, "coin", 0);
   }
 
-  /* Timer ran out: anyone not finished finishes with "lose" (a completed secret path still wins). */
+  /* Timer ran out: anyone not finished finishes with "lose" (a completed secret path does not save them). */
   close(now) {
     if (this.#closed) return;
     for (const [p, st] of this.#state) if (!st.finished) this.#finish(p, st, now, "lose", null);
@@ -9737,7 +9737,7 @@ class Game {
   _gauntletEnding(p) {
     const g = this._gauntletTrial();
     if (g.byBuzzer(p) && g.outcomeFor(p) === "win" && (!p.pathDone || p.graduates())) return { ending: "Graduated", wins: true };
-    if (p.pathDone) return { ending: p.type.pathName + " complete", wins: true };
+    if (g.byBuzzer(p) && g.outcomeFor(p) === "win" && p.pathDone) return { ending: p.type.pathName + " complete", wins: true };   // the path counts only at the buzzer
     return { ending: "Contract renewed", wins: false };
   }
   _gauntletPlayer(p) {
@@ -10748,7 +10748,6 @@ class Game {
     if (!pl) return null;
     const g = this._gauntletTrial();
     if (g && g.started) {
-      if (pl.pathDone) return "win";                 // a completed secret path still wins (decided)
       return g.outcomeFor(pl);                        // stored when decided (buzzer or timeout); null until then
     }
     return pl.wins() ? "win" : "lose";

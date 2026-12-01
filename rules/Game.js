@@ -1240,7 +1240,7 @@ class Game {
   _gauntletEnding(p) {
     const g = this._gauntletTrial();
     if (g.byBuzzer(p) && g.outcomeFor(p) === "win" && (!p.pathDone || p.graduates())) return { ending: "Graduated", wins: true };
-    if (p.pathDone) return { ending: p.type.pathName + " complete", wins: true };
+    if (g.byBuzzer(p) && g.outcomeFor(p) === "win" && p.pathDone) return { ending: p.type.pathName + " complete", wins: true };   // the path counts only at the buzzer
     return { ending: "Contract renewed", wins: false };
   }
   _gauntletPlayer(p) {
@@ -2251,7 +2251,6 @@ class Game {
     if (!pl) return null;
     const g = this._gauntletTrial();
     if (g && g.started) {
-      if (pl.pathDone) return "win";                 // a completed secret path still wins (decided)
       return g.outcomeFor(pl);                        // stored when decided (buzzer or timeout); null until then
     }
     return pl.wins() ? "win" : "lose";

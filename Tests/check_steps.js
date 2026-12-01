@@ -1088,8 +1088,8 @@ throws("Finish the round before points are placed", () => game.finishRound());
     const end = p => res.find(r => r.player === p);
     expect("Part 8: idle at Graduation = Contract renewed, even with graduating stats",
            idleGrad.graduates() && end(idleGrad).ending === "Contract renewed" && !end(idleGrad).wins, end(idleGrad).ending);
-    expect("Part 8: idle with a completed second path still wins",
-           end(idlePath).wins && end(idlePath).ending === idlePath.type.pathName + " complete", end(idlePath).ending);
+    expect("Part 8: idle with a completed second path, never at the buzzer: Contract renewed (the path counts only at the buzzer)",
+           !end(idlePath).wins && end(idlePath).ending === "Contract renewed", end(idlePath).ending);
     expect("Not idle with graduating stats: Graduated", end(activeGrad).ending === "Graduated" && end(activeGrad).wins);
     expect("Part 8: input before results() clears idle: Graduated", end(cameBack).ending === "Graduated", end(cameBack).ending);
     idleGrad.idle = false;

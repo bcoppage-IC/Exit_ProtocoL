@@ -181,10 +181,19 @@ console.log("-- 5. The buzzer and the outcome");
   expect("after the deadline the buzzer is refused", !late.ok, late.reason);
   y.g.tick(y.clock.now);
   expect("timer ran out: unfinished players lose, even with graduating stats", a.graduates() && y.g.exitOutcome(a) === "lose" && y.g.exitOutcome(c) === "lose");
-  expect("a completed secret path still wins at the timeout", y.g.exitOutcome(b) === "win");
+  expect("a completed secret path does not save an unfinished run: lose at the timeout", y.g.exitOutcome(b) === "lose");
   const res = y.g.results();
   const end = p => res.find(r2 => r2.player === p);
-  expect("endings: Contract renewed for a timeout, path complete for the path", end(a).ending === "Contract renewed" && !end(a).wins && end(b).ending === b.type.pathName + " complete" && end(b).wins);
+  expect("endings: Contract renewed for every timeout, even with a completed secret path", end(a).ending === "Contract renewed" && !end(a).wins && end(b).ending === "Contract renewed" && !end(b).wins);
+  /* the path counts at the buzzer: failing stats, completed path, buzzer in time -> win, "<path> complete" */
+  const z = mkGame(19, [0]); const tz = openGauntlet(z); const pz = z.ps[0];
+  setAll(pz, 6);
+  for (let i = 0; i < 6; i++) solveRoom(z.g, tz, pz, 0);
+  setAll(pz, 1); pz.pathDone = true;
+  z.g.gauntletOpenRoom(pz, "conf");
+  const rz = z.g.gauntletPressBuzzer(pz);
+  const endZ = z.g.results().find(r2 => r2.player === pz);
+  expect("a completed secret path replaces the checks at the buzzer: win, ending <path> complete", rz.ok && rz.outcome === "win" && !pz.graduates() && z.g.exitOutcome(pz) === "win" && endZ.ending === pz.type.pathName + " complete" && endZ.wins, endZ.ending);
   const resX = x.g.results();
   expect("ending Graduated for a buzzer win", resX.find(r2 => r2.player === me).ending === "Graduated" && resX.find(r2 => r2.player === low).ending === "Contract renewed");
 }
