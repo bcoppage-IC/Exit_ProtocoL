@@ -30,7 +30,7 @@ PASS  Unknown section is rejected  -> No such section.
 PASS  Unknown hint setting is rejected  -> No such setting.
 -- 3. Hint words across the distance tiers, feed, and the 2 s cooldown
 PASS  Hints post to the team feed with section and setting  -> {"at":1000000,"sectionId":"header","setting":"color","word":"correct","trend":null}
-PASS  Hint words at distances 3, 4, 40, 41, 65, 66, 95, 96, 135, 136  -> correct,very close,very close,very close,close,close,off,off,far,far
+PASS  Hint words at distances 3, 4, 40, 41, 65, 66, 95, 96, 135, 136  -> correct,correct,very close,very close,close,close,off,off,far,far
 PASS  Hint lands when the cooldown has passed  -> far
 PASS  A second hint inside 2 s is rejected  -> Hint cooldown: wait 2 s.
 PASS  Still rejected at 1 s  -> Hint cooldown: wait 2 s.
@@ -81,7 +81,7 @@ PASS  Distance 4 scores 98  -> 98
 PASS  Distance 25 scores 53  -> 53
 PASS  Distance 50 scores 0
 PASS  Distance 200 scores 0
-PASS  wordFor boundaries (3 is correct, 4 is very close)
+PASS  wordFor boundaries (5 is correct, 6 is very close)
 PASS  Team score is the average slider score as a percent  -> 2.89
 PASS  Page with all settings within 3 scores 100  -> teamScore=100 shown=100
 PASS  Page with one setting 25 units off scores below 100  -> teamScore=94.78 shown=95

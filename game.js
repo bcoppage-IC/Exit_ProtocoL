@@ -93,8 +93,8 @@ const BRIEFINGS={
     header:"System Briefing · Level 5",
     title:"Sprint 2: Blind Build",
     memo:"Signal needs its landing page today. One of you has seen the client's design. Everyone else has not. Client: watch the page and send hints. Builders: tune your section until it matches. The client may change their mind. Stay in sync.",
-    phase:"Weeks 6–9 (Oct 5 – Oct 30): Resolution Plan and Signal build",
-    workshops:"BW7B Verbal Presence · LW7B Self-Initiated Contribution · BW8A Workflows That Work",
+    phase:"Sprint 2, Oct 5 – Oct 30",
+    workshops:"",
   },
   6:{
     header:"System Briefing · Level 6",

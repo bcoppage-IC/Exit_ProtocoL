@@ -375,7 +375,7 @@ console.log("-- 5. Scoring curve and live team score");
   expect("Distance 25 scores 53", s(25, 50) === 53, s(25, 50));
   expect("Distance 50 scores 0", s(100, 50) === 0);
   expect("Distance 200 scores 0", s(250, 50) === 0);
-  expect("wordFor boundaries (3 is correct, 4 is very close)", BlindBuildTrial.wordFor(0) === "correct" && BlindBuildTrial.wordFor(3) === "correct" && BlindBuildTrial.wordFor(4) === "very close" &&
+  expect("wordFor boundaries (5 is correct, 6 is very close)", BlindBuildTrial.wordFor(0) === "correct" && BlindBuildTrial.wordFor(5) === "correct" && BlindBuildTrial.wordFor(6) === "very close" &&
     BlindBuildTrial.wordFor(25) === "very close" && BlindBuildTrial.wordFor(26) === "very close" &&
     BlindBuildTrial.wordFor(50) === "very close" && BlindBuildTrial.wordFor(51) === "close" &&
     BlindBuildTrial.wordFor(81) === "close" && BlindBuildTrial.wordFor(82) === "off" &&

@@ -15,7 +15,7 @@ const BLIND_BUILD = {
   SLIDER_MAX: 250,
   SLIDER_START: 125,
   MIN_TARGET_GAP: 35,          // every target starts at least this far from the start value
-  HINT_WORDS: [[3, "correct"], [50, "very close"], [81, "close"], [119, "off"], [169, "far"], [Infinity, "way off"]],   // distance limit -> word
+  HINT_WORDS: [[5, "correct"], [50, "very close"], [81, "close"], [119, "off"], [169, "far"], [Infinity, "way off"]],   // distance limit -> word
   COOLDOWN_SECONDS: 2,         // the client sends at most one hint per this many seconds
   SCORE_FULL_WITHIN: 3,        // distance up to this (the "correct" hint band) scores 100
   SCORE_ZERO_AT: 50,           // distance from here up scores 0 (even drop between)
