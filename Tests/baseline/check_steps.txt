@@ -239,7 +239,7 @@ PASS  Placed all points: no popup or glitch however long  -> glitches 0
 PASS  0 points to place: no popup or glitch however long
 PASS  After results(): everyone paused
 PASS  Endings locked at results(): no later change alters them
-PASS  Both kinds of ending were tested (some Graduated, some not)  -> R0:Contract renewed:false R1:Contract renewed:false R2:Contract renewed:false R3:Graduated:true R4:Graduated:true R5:Graduated:true R6:Graduated:true R7:Graduated:true
+PASS  Both kinds of ending were tested (some Graduated, some not)  -> R0:Contract renewed:false R1:Contract renewed:false R2:Contract renewed:false R3:Contract renewed:false R4:Graduated:true R5:Graduated:true R6:Graduated:true R7:Graduated:true
 PASS  Part 8: not idle at the start
 PASS  Part 8: a missed check-in sets idle
 PASS  Part 8: Team.active() leaves out idle players

@@ -511,7 +511,7 @@ const PathTracker = (() => {
 /* PathTracker: second path progress, graduation checks, and locked ending (Step 10).
    Rule code only. No screen code. */
 
-const GRAD_TOTAL = 24, GRAD_MIN = 2;
+const GRAD_TOTAL = 26, GRAD_MIN = 2;
 
 class PathTracker {
   #player;
@@ -10907,7 +10907,7 @@ class Game {
 
   /* Level 7 exit (in progress): "win" or "lose" for one player, for the ending cutscenes. The one
      place the exit decision lives, so the win condition can change later. Today it uses the
-     existing graduation checks through Player.wins(): graduates (not Stuck, total 24 or more,
+     existing graduation checks through Player.wins(): graduates (not Stuck, total 26 or more,
      every attribute 2 or more) and not idle, or a completed second path. Once results() has run,
      the locked ending decides. Pure rules: reads only, no screen code, no time, no randomness.
      An unknown player gives null. */

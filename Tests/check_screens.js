@@ -5080,7 +5080,7 @@ async function level7GauntletCases() {
   for (const t of order) { $(`[data-gt-team="${t}"]`).click(); await sleep(8); }
   $("#gtCheck").click(); await sleep(25);
   check("solved: the settle chooser shows pay and reward per stat, current stats and the gaps to graduate",
-    !!$(".gt-settle") && $$("[data-gt-pay]").length === 5 && $$("[data-gt-rew]").length === 5 && !!$(".gt-stats") && /To graduate/.test($(".gt-stats").textContent) && /Total \d+ of 24/.test($(".gt-total").textContent) && /Pay 1 from/.test($(".gt-settle").textContent) && /Add 1 to/.test($(".gt-settle").textContent));
+    !!$(".gt-settle") && $$("[data-gt-pay]").length === 5 && $$("[data-gt-rew]").length === 5 && !!$(".gt-stats") && /To graduate/.test($(".gt-stats").textContent) && /Total \d+ of 26/.test($(".gt-total").textContent) && /Pay 1 from/.test($(".gt-settle").textContent) && /Add 1 to/.test($(".gt-settle").textContent));
   await settle();
   check("Confirm calls Game: All Skate settled, the next room is Reception", me().rooms[1].status === "settled" && gv().currentRoom === "reception" && !$(".gt-settle"), ($("#gtMsg") || {}).textContent || me().rooms[1].status);
   check("ATTEMPT_01 fades in near All Skate with its line, and the clue moves on",
