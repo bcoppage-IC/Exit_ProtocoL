@@ -7028,9 +7028,10 @@ const GAUNTLET_BANKS = (() => {
    reception  Badge Barcode: 4 to 6 letter words that point to the Kitchen. Each puzzle gets its own
               seeded key (letter -> 4-bar pattern of thick "1" and thin "0" bars) with decoy letters.
    kitchen    Eavesdrop: single beginner tech words; 4 at a time flash for GAUNTLET.FLASH_MS each.
-   breakout   Wiped Board: 6 boxes in a flow, each with a faint hint ("_" is a wiped letter; the hint
-              keeps the label's length and spaces), plus 2 decoy labels that fit no hint. A note
-              sharpens when the board is right and points to the Wellness Room.
+   breakout   Wiped Board: 6 boxes in a flow, each with a faint hint (1 or 2 letters kept, "_" for each
+              wiped letter, so the length shows), plus 2 decoys as long as some real label. A hint may fit
+              2 labels, but exactly one placement of 6 of the 8 labels fits every hint. A note sharpens
+              when the board is right and points to the Wellness Room.
    wellness   Soften the Message: phrases of a stressed message; 3 are harsh, each with 3 replacements
               (the first listed is the right one; the puzzle shuffles them). The sign-off is fixed.
    hightea    Escape the Loop: the sponsor's opening, a short story with facts, and a flowchart from
@@ -7094,25 +7095,25 @@ const GAUNTLET_BANKS = {
     title: "Wiped Board",
     prompt: "Someone wiped the sticky-note flow. Put the right label in each box. Two labels do not belong.",
     flows: [
-      { name: "Sprint board",
-        boxes: [{ label: "Backlog", hint: "B__k___" }, { label: "Plan", hint: "_la_" }, { label: "Build", hint: "B___d" },
-                { label: "Test", hint: "T__t" }, { label: "Demo", hint: "D__o" }, { label: "Retro", hint: "R___o" }],
-        decoys: ["Budget", "Deploy"],
+      { name: "Sprint board",                    // Test/Rest and Show/Ship share a hint each
+        boxes: [{ label: "Plan", hint: "P___" }, { label: "Code", hint: "C___" }, { label: "Test", hint: "_e__" },
+                { label: "Show", hint: "S___" }, { label: "Ship", hint: "__i_" }, { label: "Rest", hint: "R___" }],
+        decoys: ["Docs", "Task"],
         note: "Every sprint ends with rest. The Wellness Room is next." },
-      { name: "Bug fix",
-        boxes: [{ label: "Report", hint: "R_p_r_" }, { label: "Reproduce", hint: "R____d__e" }, { label: "Find cause", hint: "F___ c____" },
-                { label: "Fix", hint: "F_x" }, { label: "Retest", hint: "R_t___" }, { label: "Close", hint: "C___e" }],
-        decoys: ["Refactor", "Fix later"],
+      { name: "Bug fix",                         // Report/Repeat and Repeat/Retest: a chain
+        boxes: [{ label: "Report", hint: "__p___" }, { label: "Repeat", hint: "___e__" }, { label: "Debug", hint: "__b__" },
+                { label: "Patch", hint: "P____" }, { label: "Retest", hint: "__t___" }, { label: "Close", hint: "C____" }],
+        decoys: ["Ignore", "Delay"],
         note: "After the fix, take a breath. The Wellness Room is the next stop." },
-      { name: "New feature",
-        boxes: [{ label: "Idea", hint: "I__a" }, { label: "Sketch", hint: "S__t_h" }, { label: "Code", hint: "C__e" },
-                { label: "Review", hint: "R____w" }, { label: "Merge", hint: "M___e" }, { label: "Release", hint: "R___a_e" }],
-        decoys: ["Rewrite", "Meeting"],
+      { name: "New feature",                     // Mock/Code and Review/Revise share a hint each
+        boxes: [{ label: "Idea", hint: "I___" }, { label: "Mock", hint: "M___" }, { label: "Code", hint: "_o__" },
+                { label: "Review", hint: "__v___" }, { label: "Revise", hint: "____s_" }, { label: "Release", hint: "__l____" }],
+        decoys: ["Rewrite", "Remove"],
         note: "Shipped it? Good. Now rest. The Wellness Room is waiting." },
-      { name: "First week",
-        boxes: [{ label: "Sign in", hint: "S___ _n" }, { label: "Read SOP", hint: "R___ S__" }, { label: "Meet team", hint: "M___ t___" },
-                { label: "Shadow", hint: "S_a___" }, { label: "Practice", hint: "P_____c_" }, { label: "Check in", hint: "C____ i_" }],
-        decoys: ["Sign out", "Skip lunch"],
+      { name: "First week",                      // Setup/Share, Login/Learn and Learn/Share: a chain
+        boxes: [{ label: "Badge", hint: "B____" }, { label: "Setup", hint: "S____" }, { label: "Login", hint: "_o___" },
+                { label: "Lunch", hint: "_u___" }, { label: "Learn", hint: "____n" }, { label: "Share", hint: "___r_" }],
+        decoys: ["Leave", "Label"],
         note: "A good week ends with a pause. Find the Wellness Room." },
     ],
   },

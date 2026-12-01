@@ -11,10 +11,13 @@ PASS  every word in the bank comes up  -> 8 of 8
 PASS  at least 16 distinct single words  -> 20 words
 PASS  every set has 4 distinct bank words (50 seeds x 6 sets)
 PASS  FLASH_MS starts at 1500 ms; the Watcher (NULL) points to the Breakout Room
--- A4. Breakout Room (Wiped Board): each hint fits exactly one label; no decoy fits any hint
-PASS  at least 3 flows, each 6 boxes and 2 decoys  -> 4 flows
-PASS  every hint fits exactly its own label, no decoy fits any hint, decoys share a first letter with a real label  -> Sprint board:true Bug fix:true New feature:true First week:true
-PASS  every sharpened note points to the Wellness Room
+-- A4. Breakout Room (Wiped Board): 1 or 2 letters per hint; exactly one placement of 6 of the 8 labels fits every hint
+PASS  at least 4 flows, each 6 boxes, 8 distinct labels (2 decoys)  -> 4 flows
+PASS  every hint keeps 1 or 2 letters and shows the length; labels are single work words
+PASS  all placements tried: exactly one fits every hint, and it is the real flow  -> Sprint board: 20160 placements, 1 fit; hints fit 112211  |  Bug fix: 20160 placements, 1 fit; hints fit 221111  |  New feature: 20160 placements, 1 fit; hints fit 112211  |  First week: 20160 placements, 1 fit; hints fit 121122
+PASS  each decoy is as long as some real label
+PASS  at least 2 hints per flow fit 2 labels; none fits more than 2
+PASS  every sharpened note names the Wellness Room
 -- A5. Wellness Room (Soften the Message): exactly 3 harsh phrases, each with exactly 1 right replacement
 PASS  at least 3 messages  -> 4
 PASS  each message: 3 harsh phrases, 3 distinct choices each, the bank's first is the one right choice, some calm phrases
@@ -84,4 +87,4 @@ PASS  bot mistakes went through the real puzzles (Kitchen: one new set per mista
 PASS  bots draw nothing from the Rng after the start
 PASS  every bot finished by the buzzer before the deadline  -> 16 of 16 by buzzer
 
-70 passed, 0 failed
+73 passed, 0 failed

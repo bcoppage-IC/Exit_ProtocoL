@@ -101,23 +101,37 @@ console.log("-- A3. Kitchen (Eavesdrop): at least 16 distinct beginner words; se
     GAUNTLET.FLASH_MS === 1500 && BK.kitchen.note.from === "NULL" && BK.kitchen.note.text === "Someone keeps slipping in and out of the Breakout Room.");
 }
 
-console.log("-- A4. Breakout Room (Wiped Board): each hint fits exactly one label; no decoy fits any hint");
+console.log("-- A4. Breakout Room (Wiped Board): 1 or 2 letters per hint; exactly one placement of 6 of the 8 labels fits every hint");
 {
   const F = BK.breakout.flows;
-  expect("at least 3 flows, each 6 boxes and 2 decoys", F.length >= 3 && F.every(f => f.boxes.length === 6 && f.decoys.length === 2), F.length + " flows");
+  expect("at least 4 flows, each 6 boxes, 8 distinct labels (2 decoys)", F.length >= 4 && F.every(f => f.boxes.length === 6 && f.decoys.length === 2 && new Set([...f.boxes.map(b => b.label), ...f.decoys]).size === 8), F.length + " flows");
   const fits = GP.WipedBoardPuzzle.fits;
   const report = [];
-  const ok = F.every(f => {
+  let shapeOk = true, uniqueOk = true, lenOk = true, ambOk = true, wordsOk = true;
+  for (const f of F) {
     const labels = [...f.boxes.map(b => b.label), ...f.decoys];
-    const each = f.boxes.every(b => labels.filter(l => fits(l, b.hint)).length === 1 && fits(b.label, b.hint));
-    const decoys = f.decoys.every(d => f.boxes.every(b => !fits(d, b.hint)));
-    const plausible = f.decoys.every(d => f.boxes.some(b => b.label[0].toLowerCase() === d[0].toLowerCase()));
-    const hinted = f.boxes.every(b => /_/.test(b.hint) && /[^_ ]/.test(b.hint));
-    report.push(f.name + ":" + (each && decoys && plausible && hinted));
-    return each && decoys && plausible && hinted && new Set(labels).size === 8;
-  });
-  expect("every hint fits exactly its own label, no decoy fits any hint, decoys share a first letter with a real label", ok, report.join(" "));
-  expect("every sharpened note points to the Wellness Room", F.every(f => /Wellness Room/.test(f.note)));
+    /* each hint: same length as its label, 1 or 2 letters kept, the rest "_"; it fits its own label */
+    if (!f.boxes.every(b => b.hint.length === b.label.length && /^[_A-Za-z]+$/.test(b.hint) && [1, 2].includes(b.hint.replace(/_/g, "").length) && fits(b.label, b.hint))) shapeOk = false;
+    if (!labels.every(l => /^[A-Z][a-z]+$/.test(l))) wordsOk = false;
+    /* every way of placing 6 of the 8 labels into the 6 boxes (8x7x6x5x4x3 = 20160) */
+    let count = 0, tried = 0, found = null;
+    const used = new Array(labels.length).fill(false), pick = [];
+    const go = i => {
+      if (i === f.boxes.length) { tried++; if (pick.every((li, k) => fits(labels[li], f.boxes[k].hint))) { count++; found = pick.map(li => labels[li]); } return; }
+      for (let li = 0; li < labels.length; li++) if (!used[li]) { used[li] = true; pick.push(li); go(i + 1); pick.pop(); used[li] = false; }
+    };
+    go(0);
+    if (count !== 1 || found.join() !== f.boxes.map(b => b.label).join()) uniqueOk = false;
+    if (!f.decoys.every(d => f.boxes.some(b => b.label.length === d.length))) lenOk = false;
+    const fitCounts = f.boxes.map(b => labels.filter(l => fits(l, b.hint)).length);
+    if (fitCounts.filter(n => n > 1).length < 2 || fitCounts.some(n => n > 2)) ambOk = false;
+    report.push(f.name + ": " + tried + " placements, " + count + " fit; hints fit " + fitCounts.join(""));
+  }
+  expect("every hint keeps 1 or 2 letters and shows the length; labels are single work words", shapeOk && wordsOk);
+  expect("all placements tried: exactly one fits every hint, and it is the real flow", uniqueOk, report.join("  |  "));
+  expect("each decoy is as long as some real label", lenOk);
+  expect("at least 2 hints per flow fit 2 labels; none fits more than 2", ambOk);
+  expect("every sharpened note names the Wellness Room", F.every(f => /Wellness Room/.test(f.note)));
 }
 
 console.log("-- A5. Wellness Room (Soften the Message): exactly 3 harsh phrases, each with exactly 1 right replacement");
