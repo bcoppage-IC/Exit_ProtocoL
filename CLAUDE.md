@@ -4,17 +4,12 @@ Build partner for Exit_ProtocoL, a team game. We are updating the local prototyp
 
 ## Current work
 
-At the start of every task, read `CLAUDE.md` and `docs/screen-state-plan.md`.
+At the start of every task, read `CLAUDE.md`.
 
-Two parallel tracks:
-- Ben: screen state cleanup on `screen-state-cleanup`, one step per task from `docs/screen-state-plan.md`.
-- Hannah: Levels 4, 5 and 6 on `levels-4-6` (branched from `screen-state-cleanup`). Hannah's designs are final for those levels.
-
-Hannah's file boundaries:
-- New files for each level: rules (for example `rules/Level4Parts.js`), data (for example `rules/level4Data.js`), and screen (for example `level4-view.js`). Same pattern as Level 3.
-- Shared files she may edit, with small, listed changes only: `rules/Game.js` (trial dispatch sites `TIMER_SECONDS`, `_makeTimer`, `timerName`, `tick`, `_closeTimerPhase`, `advance`, `setTrialForTest`, `jumpToLevel`, `trialResultView`; one-line pass-throughs; new player-scoped views), `rules/index.js` (exports), `rules/Round.js` (`LEVELS` entries), `rules/Trial.js` (new `Trial` subclass registration only), `rules/bots.js` (bot hooks for her trials), `game.js` (`TRIAL_SCREENS`, `TIMER_LABELS`, level unlocks, `BRIEFINGS`/`LEVEL_HINTS`/`FAC_BY_LEVEL`/end-screen copy for her levels), `index.html` (script tag for her screen), `styles.css` (new prefixed style blocks), `tools/baseline.js` (register her tests), `docs/class-diagram.md` (class updates), `Tests/` (new check files; list updates in `check_save.js`, `check_screens.js`, `check_screen_rules.js`), `judged-view.js` and `pages/vote-test.js` (hidden-math cleanup and Step 7).
-- If a design needs a change to a shared rule (hearts, step order, costs, glitch, gifts, accusations, vote math), stop and report it. Do not build it.
-- Every commit on `levels-4-6` must pass `npm run build`, `npm test`, `npm run test:screens`, and the new-files guard test.
+- Levels 1 to 7 are built and merged into `main`. The screen-state cleanup and the Levels 4 to 7 tracks are finished.
+- Current work: multiplayer on Base44, on branch `base44-setup`, one step per agent session.
+- Every commit passes `npm run build`, `npm test`, `npm run test:screens`, and the new-files guard test. Any change to an existing baseline stops and goes to Ben.
+- If a task needs a change to a shared rule (hearts, step order, costs, glitch, gifts, accusations, vote math), stop and report it. Do not build it.
 
 ## How to work with me
 
@@ -29,7 +24,8 @@ Hannah's file boundaries:
 ## Where the code lives
 
 - Repo: `C:\Users\shcop\projects\exit-protocol`.
-- Branch: `screen-state-cleanup` (from `level3-mirror`). The 9 Level 2 QA bugs are fixed per `docs/screen-state-plan.md`. Never push to `main` directly; merge by PR after team review. Never create a branch differing from an existing one only by letter case.
+- Branches: `main` holds the finished game. Base44 work is on `base44-setup`. Never push to `main` directly; merge by PR after team review. Never create a branch differing from an existing one only by letter case.
+- Base44 app: Exit_ProtocoL in the personal workspace "Workspace". `base44/config.jsonc` is tracked; `base44/.app.jsonc` is local only (in `.gitignore`). A fresh clone runs `base44 link` and picks the app.
 - Word documents stay off GitHub. Do not edit `docs/design/Mock_Interview*` (partner's file).
 - Do not change Level 1 behavior unless the step says so.
 - Update `docs/class-diagram.md` (Mermaid) in the same commit whenever a class in `rules/` changes, including the commit it was made from.
@@ -63,6 +59,7 @@ Hannah's file boundaries:
 - Actor sends each player only their own stats/type plus `Game.board()` fields; hidden types and other players' stats never leave the server.
 - Login uses Base44 auth (old `@icstars.org` rule replaced; see Decided, not built yet: Base44 "invited users only"). Server must run `Attendance.check()` for every player. Dev jump (`Ctrl+Shift+1` to `7`): flag off in real game, on in test copy, never removed.
 - **Lobby and bots:** join with room code and login, then create character. (Old `@icstars.org` and Host Start replaced; see Decided, not built yet: invited users only, lobby starts only on the 120 s timer.) Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Bot Level 6 answers: 15 pre-written per prompt after final prompts are set. Dropped connections follow the idle rule (60 s + 15 s popup).
+- Client design A: screens keep calling `G` and `ME`. On Base44 these become a thin proxy that sends player actions to the actor and reads back that player's own view (about 55 call sites change).
 
 ## Code structure and file map
 
@@ -219,10 +216,13 @@ These rules are approved, but the code does not do them yet. Do not build them u
 - Final Results may show endings (Lifeline, Auditor, Exploit).
 - Login is Base44 "invited users only."
 - Shared walking on Open Floor is must-ship. It runs on its own channel, outside `Game` rules and the save.
+- On Briefing and Intermission, attendance runs for players who have not clicked Ready. A missed check-in there sets idle only, with no glitch. Idle players do not count in the Ready Check.
+- Open Floor attendance stays as is. Add a check that the 15 s "Still there?" popup shows in full, even across the switch from Open Floor to Trial.
+- Display names are unique, ignoring capitals. No other name rule.
 
 ## Parked (not in this build)
 
-- Host mode controls (replaced: no human host); difficulty dials (R6 cost 7, graduation 23); clue system and special abilities; engine auto-dials; no-repeat prompts across games (L6); Ollama prompt generation (L6).
+- Host mode controls (replaced: no human host); difficulty dials (R6 cost 7, graduation 23); clue system and special abilities; engine auto-dials; no-repeat prompts across games (L6); Ollama prompt generation (L6); SOP click fix (the page scrolls while clicking steps, so steps can land in the wrong place).
 
 ## Known limits (do not try to fix now)
 
