@@ -7086,7 +7086,7 @@ const GAUNTLET = (() => {
 const GAUNTLET = {
   LEVEL_SECONDS: 510,          // 8:30; closes only when the timer runs out
   ROOM_COST: 1,                // paid from a stat the player picks, when settling or skipping a room
-  REWARD_BASE: 3,              // reward for a solved room with no mistakes
+  REWARD_BASE: 2,              // reward for a solved room with no mistakes
   REWARD_PER_MISTAKE: 1,       // minus this per mistake in that room
   SKIP_AFTER_MISTAKES: 5,      // a room can be skipped once it has this many mistakes
   JV_AT_SECONDS: 180,          // wild card JV: the pop-up storm

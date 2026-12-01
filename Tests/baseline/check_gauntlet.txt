@@ -12,13 +12,13 @@ PASS  the current room opens
 PASS  the next room stays shut until this one is settled  -> Settle All Skate first.
 PASS  after settling, the next room opens
 -- 3. Settle: cost from the stat you pick, reward to the stat you pick, never below the cost
-PASS  reward 3 / 2 / 1 / 1 / 1 for 0 / 1 / 2 / 3 / 6 mistakes (floor = cost 1)  -> 3,2,1,1,1
-PASS  1 mistake: pay 1 from grit, 2 placed in focus  -> {"ok":true,"roomId":"allskate","paid":1,"waived":false,"reward":2,"placed":2,"keycard":false,"next":"reception"}
+PASS  reward 2 / 1 / 1 / 1 / 1 for 0 / 1 / 2 / 3 / 6 mistakes (floor = cost 1)  -> 2,1,1,1,1
+PASS  1 mistake: pay 1 from grit, 1 placed in focus  -> {"ok":true,"roomId":"allskate","paid":1,"waived":false,"reward":1,"placed":1,"keycard":false,"next":"reception"}
 PASS  4 mistakes: the reward floors at the cost (1)  -> {"ok":true,"roomId":"reception","paid":1,"waived":false,"reward":1,"placed":1,"keycard":false,"next":"kitchen"}
 PASS  mistakes are counted per room
 PASS  a stat at 0 with no hearts cannot pay: refused  -> That stat cannot pay 1 (even with hearts). Pick another.
 PASS  another stat pays
-PASS  a full stat can take the reward once the cost is paid from it (room after paying)  -> {"ok":true,"roomId":"allskate","paid":1,"waived":false,"reward":3,"placed":1,"keycard":false,"next":"reception"}
+PASS  a full stat can take the reward once the cost is paid from it (room after paying)  -> {"ok":true,"roomId":"allskate","paid":1,"waived":false,"reward":2,"placed":1,"keycard":false,"next":"reception"}
 -- 4. Skip only after 5 mistakes, no reward; High Tea still gives the keycard
 PASS  4 mistakes: skip refused  -> Skip opens after 5 mistakes in this room.
 PASS  5 mistakes: skip allowed, pays the cost, no reward, next room  -> {"ok":true,"roomId":"allskate","paid":1,"waived":false,"reward":0,"keycard":false,"next":"reception"}

@@ -100,13 +100,13 @@ console.log("-- 2. Rooms open only in order");
 
 console.log("-- 3. Settle: cost from the stat you pick, reward to the stat you pick, never below the cost");
 {
-  expect("reward 3 / 2 / 1 / 1 / 1 for 0 / 1 / 2 / 3 / 6 mistakes (floor = cost 1)",
-    [0, 1, 2, 3, 6].map(GauntletTrial.reward).join(",") === "3,2,1,1,1", [0, 1, 2, 3, 6].map(GauntletTrial.reward).join(","));
+  expect("reward 2 / 1 / 1 / 1 / 1 for 0 / 1 / 2 / 3 / 6 mistakes (floor = cost 1)",
+    [0, 1, 2, 3, 6].map(GauntletTrial.reward).join(",") === "2,1,1,1,1", [0, 1, 2, 3, 6].map(GauntletTrial.reward).join(","));
   const x = mkGame(4, [0]); const t = openGauntlet(x); const me = x.ps[0];
   setAll(me, 3);
   const before = { ...me.attrs };
   const r = solveRoom(x.g, t, me, 1, "grit", "focus");
-  expect("1 mistake: pay 1 from grit, 2 placed in focus", r.ok && r.paid === 1 && r.reward === 2 && me.attrs.grit === before.grit - 1 && me.attrs.focus === before.focus + 2, JSON.stringify(r));
+  expect("1 mistake: pay 1 from grit, 1 placed in focus", r.ok && r.paid === 1 && r.reward === 1 && me.attrs.grit === before.grit - 1 && me.attrs.focus === before.focus + 1, JSON.stringify(r));
   const r2 = solveRoom(x.g, t, me, 4, "grit", "collab");
   expect("4 mistakes: the reward floors at the cost (1)", r2.ok && r2.reward === 1 && r2.placed === 1, JSON.stringify(r2));
   expect("mistakes are counted per room", x.g.gauntletView(me).rooms[1].mistakes === 1 && x.g.gauntletView(me).rooms[2].mistakes === 4);
