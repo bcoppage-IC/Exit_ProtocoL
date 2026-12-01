@@ -104,7 +104,7 @@ const BRIEFINGS={
   7:{
     header:"System Briefing · Level 7",
     title:"Graduation: Final Performance Review",
-    memo:"Week 14. Floor 60 reaches its final review. Place your final 3 points and face the exit check: 24 or more total points, every attribute at least 2, and not Stuck. A completed secret path also counts as a win.",
+    memo:`Week 14. Floor 60 reaches its final review. Place your final 3 points and face the exit check: ${EP.Player.GRAD_TOTAL} or more total points, every attribute at least ${EP.Player.GRAD_MIN}, and not Stuck. A completed secret path also counts as a win.`,
     phase:"Week 14 (Nov 30 – Dec 1): Dry run and final Medline presentation",
     workshops:"Final Performance Review",
   },
@@ -160,7 +160,7 @@ const LEVEL_HINTS={
   },
   7:{
     ghosts:{
-      "USER_???":"Every attribute at 2 or higher. Total 24. Do the math.",
+      "USER_???":`Every attribute at ${EP.Player.GRAD_MIN} or higher. Total ${EP.Player.GRAD_TOTAL}. Do the math.`,
       "ATTEMPT_01":"The elevator remembers everyone who stayed.",
       "NULL":"Even if the numbers miss, a second path still opens the door.",
     },
@@ -197,7 +197,7 @@ const FAC_BY_LEVEL={
   },
   7:{
     5:["Final review: no trial cost. Players go straight to Graduation to place their final 3 points."],
-    9:["Graduation check: 24+ total points, every attribute 2+, not Stuck, or a completed secret path. Lock in final points or wait out the 60-second timer to see endings."],
+    9:[`Graduation check: ${EP.Player.GRAD_TOTAL}+ total points, every attribute ${EP.Player.GRAD_MIN}+, not Stuck, or a completed secret path. Lock in final points or wait out the 60-second timer to see endings.`],
   },
 };
 const currentLevel=()=>G&&G.level?G.level:1;

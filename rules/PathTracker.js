@@ -1,7 +1,7 @@
 /* PathTracker: second path progress, graduation checks, and locked ending (Step 10).
    Rule code only. No screen code. */
 
-const GRAD_TOTAL = 24, GRAD_MIN = 2;
+const GRAD_TOTAL = 26, GRAD_MIN = 2;
 
 class PathTracker {
   #player;
