@@ -54,7 +54,7 @@ function playGame(hc, spending, rng) {
     at += size;
     return t;
   });
-  const game = new EP.Game({ teams, rng });
+  const game = new EP.Game({ teams, rng, hooks: { onTickTo: (g, l, i) => EP.Bots.gauntlet(g, l, i) } })   // Level 7: typical bots play the Graduation Gauntlet when results() runs it;
   const out = { sabotages: 0, caught: 0, l1Won: new Map(), laterWins: new Map() };
   teams.forEach(t => out.laterWins.set(t, 0));
 

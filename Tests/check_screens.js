@@ -210,8 +210,9 @@ async function fullSevenLevelGame() {
     if (lv === 7) {
       check("Level 7 reaches Graduation screen", w.eval('S.step === 9 && G.step === "graduation"') && $("#stage").textContent.includes("Graduation check"));
       for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(2); }
-      next(); await sleep(30); // Lock in final points -> Final Results
-      finishTimedStep("graduation"); await sleep(30);
+      next(); await sleep(30); // Lock in final points -> the Gauntlet starts on the same step
+      check("Locking the final points starts the Graduation Gauntlet (placeholder screen)", w.eval('G.step === "graduation" && G.timer.name === "gauntlet" && G.gauntletView(ME).started') && !!$("#gauntletPlaceholder") && $("#stage").textContent.includes("Graduation Gauntlet"));
+      finishTimedStep("gauntlet"); await sleep(30); // the 8:30 runs out -> Final Results
       const fin = w.eval('({ over: G.over, ending: ME.ending(), players: G.players.length, teams: G.teams.map(t => t.name) })');
       const finalText = $("#stage").textContent;
       check(
@@ -3196,7 +3197,8 @@ async function devJumpCases() {
         const gradOk = w.eval('G.step === "graduation" && S.step === 9 && document.querySelector("#stage").textContent.includes("Final Performance Review")');
         for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(x => !x.disabled); if (!b) break; b.click(); await sleep(2); }
         next(); await sleep(15);
-        finishTimedStep("graduation"); await sleep(15);
+        finishTimedStep("graduation"); await sleep(15);   // only if someone still had points to place
+        finishTimedStep("gauntlet"); await sleep(15);
         level7ReachedOver = gradOk && w.eval('G.over === true') &&
           /You exited Floor 60|Contract renewed/.test($("#stage").textContent) &&
           !/Cooperative|Independent|Contrarian|Lifeline|Auditor|Exploit/i.test($("#stage").textContent.split(w.eval("G.results().find(r => r.player === ME).ending")).join("").replace(/Secret path[\s\S]*?(?=Team standings)/, "").replace(/Cohort endings[\s\S]*$/, ""));   // your own ending (for example "Lifeline complete") is yours to see
@@ -4725,11 +4727,11 @@ async function step5CleanupCases() {
         b.click();
       }
       goForward(); // Lock in final points
+      render();
       const gradWaitOk = G.step === "graduation" && !G.over &&
         ME.earned === 0 && ME.placedThisRound > 0 &&
-        G.timerView() && G.timerView().name === "graduation" &&
-        !document.querySelector("#banner").hidden &&
-        !!document.querySelector("#gradWait");
+        G.timerView() && G.timerView().name === "gauntlet" &&
+        !!document.querySelector("#gauntletPlaceholder");
       simNow = G.timer.deadline;
       afterClose(G.tick());
       const gradClosedOnTimer = G.over === true && G.step === "graduation";
@@ -4760,7 +4762,7 @@ async function step5CleanupCases() {
   check("Glitch Report Accuse and Skip save choice and wait for timer", res.glitchReportWaitOk);
   check("Human-to-bot gift is answered via Bots.hooks.onGift", res.giftHookOk);
   check("Stats Update Lock In saves points and waits for timer", res.statsWaitOk);
-  check("Graduation Lock In saves final points and waits for timer", res.gradWaitOk);
+  check("Graduation Lock In saves final points; with everyone locked, the Gauntlet starts and closes at its timer", res.gradWaitOk);
 }
 
 /* Step 6: Split Brief pass-throughs, player-scoped view privacy, and no G.round.trial in splitbrief-view.js. */
@@ -5001,9 +5003,11 @@ async function level7PreviewCases() {
   key(8); await sleep(40);
   const hp = $("#hostPrev");
   check("Ctrl+Shift+8 opens the Host on the map with his speech box",
-    !!hp && !!hp.querySelector('svg[aria-label="the Host"]') && /the Host/.test(hp.textContent) && /Welcome, intern! I'm the Host/.test(hp.querySelector(".vnl").textContent));
+    !!hp && !!hp.querySelector('svg[aria-label="the Host"]') && /the Host/.test(hp.textContent) && /Welcome, intern! Rules in a riddle/.test(hp.querySelector(".vnl").textContent));
   $("#hostNext").click(); await sleep(30);
-  check("Continue shows the riddle that points to All Skate", /named for skating/.test($("#hostPrev .vnl").textContent) && /Done/.test($("#hostNext").textContent));
+  check("Continue shows the second rules line (skip, the 8:30 clock)", /8:30/.test($("#hostPrev .vnl").textContent) && !/Done/.test($("#hostNext").textContent));
+  $("#hostNext").click(); await sleep(30);
+  check("Continue shows the riddle that points to All Skate", /skates with no wheels/.test($("#hostPrev .vnl").textContent) && /Done/.test($("#hostNext").textContent));
   $("#hostNext").click(); await sleep(30);
   check("Done closes the Host preview", !$("#hostPrev"));
   key(9); await sleep(60);

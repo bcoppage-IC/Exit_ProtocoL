@@ -1,6 +1,8 @@
-/* Level 7 (in progress) rules checks: Game.exitOutcome(p) gives "win" or "lose" from the existing
-   graduation checks (Player.wins(): graduates and not idle, or a completed second path; locked
-   after results()), never changes the game, and the Host reference photo folder is ignored by git.
+/* Level 7 (in progress) rules checks: before the Graduation Gauntlet starts, Game.exitOutcome(p)
+   gives "win" or "lose" from the graduation checks (Player.wins(): graduates and not idle, or a
+   completed second path); once the Gauntlet runs, it gives the Gauntlet's outcome (buzzer in time
+   plus the checks, or a secret path; tests in check_gauntlet.js). It never changes the game, is
+   locked after results(), and the Host reference photo folder is ignored by git.
    Fixed seeds throughout. Run from the repo folder:  node Tests/check_level7.js */
 const { spawnSync } = require("child_process");
 const path = require("path");
@@ -12,11 +14,11 @@ function expect(label, ok, detail) {
   console.log((ok ? "PASS  " : "FAIL  ") + label + (detail !== undefined ? "  -> " + detail : ""));
   ok ? pass++ : fail++;
 }
-function mkGame(seed) {
+function mkGame(seed, hooks = {}) {
   const ps = Array.from({ length: 12 }, (_, i) => Bots.makePlayer(800 + i, "L7_" + i, ["coop", "indep", "contra"][i % 3]));
   const teams = [0, 1, 2].map(i => new Team({ id: "l7T" + i, name: "L7 Team " + i, members: ps.slice(i * 4, i * 4 + 4) }));
   const clock = { now: 1000000 };
-  const g = new Game({ teams, rng: Rng.seeded(seed), clock: () => clock.now });
+  const g = new Game({ teams, rng: Rng.seeded(seed), clock: () => clock.now, hooks });
   return { g, ps, clock };
 }
 /* Graduating stats: every attribute 5 (total 25), inside every type's maxes. */
@@ -56,12 +58,12 @@ console.log("-- 2. exitOutcome only reads the game");
 
 console.log("-- 3. After results() the locked ending decides");
 {
-  const { g, ps, clock } = mkGame(92);
+  const { g, ps, clock } = mkGame(92, { onTickTo: (gg, l, i) => Bots.gauntlet(gg, l, i) });   // bots play the Gauntlet
   g.jumpToLevel(7);
-  g.advance();                                     // briefing -> graduation
   const me = ps[0];
   me.setAttrsForTest(GRAD);
-  g.results();
+  g.advance();                                     // briefing -> graduation
+  g.results();                                     // runs the Gauntlet to its end: the bot presses the buzzer
   const locked = g.exitOutcome(me);
   me.setAttrsForTest({ focus: 1, collab: 1, initiative: 1, grit: 1, composure: 1 });   // a later change cannot alter it
   expect("after results(), a later stat change does not change the outcome", locked === "win" && g.exitOutcome(me) === "win", locked + " -> " + g.exitOutcome(me));

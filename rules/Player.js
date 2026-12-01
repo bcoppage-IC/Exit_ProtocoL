@@ -180,6 +180,8 @@ class Player {
   }
 
   lose(k, n) { this.#attributes.lose(k, n); }
+  /* Level 7 Gauntlet rewards and the coin flip: add points to one stat (the caller checks the max). */
+  gainPoints(k, n) { this.#attributes.addAttr(k, n); }
   cover(k) { return this.#attributes.cover(k); }
   payTrial(k, cost) { return this.#attributes.payTrial(k, cost); }
   takeFromHighest(n) { this.#attributes.takeFromHighest(n); }
@@ -242,7 +244,7 @@ class Player {
   creditPath(event) { return this.#pathTracker.creditPath(event); }
   gradChecks() { return this.#pathTracker.gradChecks(); }
   graduates() { return this.#pathTracker.graduates(); }
-  lockEnding() { this.#pathTracker.lockEnding(); }
+  lockEnding(decided = null) { this.#pathTracker.lockEnding(decided); }
   wins() { return this.#pathTracker.wins(); }
   ending() { return this.#pathTracker.ending(); }
 

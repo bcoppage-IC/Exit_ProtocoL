@@ -203,7 +203,9 @@ const FAC_BY_LEVEL={
   },
 };
 const currentLevel=()=>G&&G.level?G.level:1;
-function ghostHint(name){const h=LEVEL_HINTS[currentLevel()]||LEVEL_HINTS[1];return (h.ghosts&&h.ghosts[name])||LEVEL_HINTS[1].ghosts[name]||"";}
+/* Level 7: once All Skate is done, ATTEMPT_01 says this instead of the level hint. */
+const GAUNTLET_ATTEMPT_LINE="Attempt 1 is logged and fades away. Pursue Attempt 2.";
+function ghostHint(name){if(name==="ATTEMPT_01"&&G&&ME&&G.level===7&&G.gauntletView){const gv=G.gauntletView(ME);if(gv&&gv.started&&gv.rooms&&["settled","skipped"].includes(gv.rooms[1].status))return GAUNTLET_ATTEMPT_LINE}const h=LEVEL_HINTS[currentLevel()]||LEVEL_HINTS[1];return (h.ghosts&&h.ghosts[name])||LEVEL_HINTS[1].ghosts[name]||"";}
 function teaHint(){const h=LEVEL_HINTS[currentLevel()]||LEVEL_HINTS[1];return h.tea||LEVEL_HINTS[1].tea;}
 function facLines(step,level,phase){const byLv=FAC_BY_LEVEL[level],entry=byLv&&byLv[step];if(entry&&!Array.isArray(entry)){const p=phase||(G&&G.mirrorPhase?G.mirrorPhase():null);if(p==="lobby")return entry.lobby;if(p==="reveal"||p==="showtime")return entry.showtime;return [...entry.lobby,...entry.showtime]}return entry||FAC[step]||[];}
 
@@ -415,7 +417,7 @@ function updateNav(){
 const TIMER_LABELS={
   intermission:"Intermission",openFloor:"Open Floor",
   sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",blindBuild:"The Trial",bugBash:"The Trial",writing:"The Trial",
-  glitchReport:"Glitch Report",giftWindow:"Gift Window",statsUpdate:"Stats Update",graduation:"Graduation"
+  glitchReport:"Glitch Report",giftWindow:"Gift Window",statsUpdate:"Stats Update",graduation:"Graduation",gauntlet:"Graduation Gauntlet"
 };
 function chrome(){
   const inGame=S.step>=5;
@@ -768,11 +770,20 @@ const END_SCREENS={
   7:()=>finalResultsScreen(),
 };
 function pointBuyHTML(){return `<div class="buy">${A.map(a=>{const v=ME.attrs[a.k]+(ME.draft[a.k]||0);return `<div class="brow"><span class="nm">${a.n}${isBonus(a.k)?'<span class="tag b">bonus</span>':""}</span><span class="step"><button class="minus" data-pdec="${a.k}" aria-label="Remove from ${a.n}" ${!ME.canUnplace(ME.draft,a.k)?"disabled":""}>−</button><span class="val">${v}</span><button class="plus" data-pinc="${a.k}" aria-label="Add to ${a.n}" ${!ME.canPlace(ME.draft,a.k)?"disabled":""}>+</button></span><span class="fin">max ${maxOf(a.k)}</span></div>`}).join("")}</div>`}
+/* Level 7 Graduation Gauntlet: PLACEHOLDER screen (the room screens come next session). The run
+   plays out in the rules (rooms, settles, wild cards, buzzer); this only shows where you are. */
+function gauntletPlaceholder(gv){
+  const label={settled:"done",skipped:"skipped",solved:"solved",open:"open",available:"next",locked:"locked"};
+  return `<div><span class="chip g">Graduation Gauntlet</span><h2 style="margin-top:8px">Crack the simulation, ${esc(S.name)}</h2></div>
+  <div class="panel" id="gauntletPlaceholder"><div class="row" style="justify-content:space-between"><span class="label">Placeholder · room screens coming next</span><span class="label">Time left <span class="counter">${fmt(gv.secondsLeft||0)}</span></span></div>
+  <p>${gv.finished?"You are done. Your run is over.":"Your current room: <b>"+esc(gv.currentRoomName)+"</b>."} The Gauntlet runs in the rules for now; its screens are being built.</p>
+  <div class="cols">${gv.rooms.filter(r=>r.id!=="host").map(r=>`<div class="row" style="justify-content:space-between"><span>${esc(r.name)}</span><b>${label[r.status]||r.status}</b></div>`).join("")}</div></div>`}
 V[9]=()=>{
   if(G&&G.over)return END_SCREENS[7]();
   if((R().n===2||R().n===3)&&roundDone())return END_SCREENS[R().n]();
   const left=placeLeft();const t=T();const got=ME.earned+ME.placedThisRound;const nx=EP.Round.LEVELS[R().n]||null;
   if(R().isFinal){
+    const gv=G.gauntletView(ME);if(gv&&gv.started)return gauntletPlaceholder(gv);
     return `<div><span class="chip g">Graduation</span><h2 style="margin-top:8px">Final Performance Review, ${esc(S.name)}</h2></div>
     <div class="result"><b>${ME.isStuck()?"You are Stuck and watch the final review.":ME.earned>0?`You have ${ME.earned} final point${ME.earned===1?"":"s"} to place.`:`Final points locked in (${ME.placedThisRound} placed).`}</b><span class="hint">Graduate with ${EP.Player.GRAD_TOTAL}+ total points, every attribute ${EP.Player.GRAD_MIN}+, and not Stuck (or a completed secret path).</span></div>
     ${ME.isStuck()||ME.earned===0?`<p class="hint" id="gradWait">${ME.placedThisRound>0?"Your final points are locked in. ":""}Waiting for the Graduation timer to finish.</p>`
@@ -1024,8 +1035,9 @@ addEventListener("keydown",e=>{if(!DEV_JUMP)return;const lv=devJumpLevel(e);if(!
    Ctrl+Shift+L (or Ctrl+Shift+0) = the lose cutscene (also devHostRiddle(), devExitCutscene("win" | "lose")).
    Previews only read the game; they never change it. */
 const HOST_LINES=[
-  "Welcome, intern! I'm the Host. Ready to crack the simulation?",
-  "Riddle me this: I have no wheels, yet I'm named for skating. The cohort gathers here to look back and plan ahead. Where am I?"];
+  "Welcome, intern! Rules in a riddle: run alone, room by room, in order. Solve one, pay a point from a stat you pick, place your reward where you like.",
+  "Too many mistakes? You may skip, but the reward slips away. The clock reads 8:30, so don't delay.",
+  "Every build begins the same: align your team before you aim. Roll to the room that skates with no wheels."];
 const HOST_AT={x:420,y:740};
 let hostLine=0;
 function hostMapSVG(){

@@ -14,7 +14,8 @@
    finishRound puts the game in intermission (no round running, Attendance paused) until startNextRound.
    The game also starts in intermission, before Level 1.
    startNextRound also gives the quiet heart buff (Part 6) to small teams.
-   Level 7: startNextRound (briefing) > advance > graduation: place points (autoPlacePoints after 60 s) > results.
+   Level 7: startNextRound (briefing) > advance > graduation: place the 3 final points (autoPlacePoints after 60 s);
+   when everyone has locked in, the Graduation Gauntlet runs on the same step (8:30, rooms, buzzer) > results.
    Idle (Part 8): any missed Attendance check sets p.idle; any input (activity) clears it. Idle players take no
    optional actions (gifts, answering gifts, accusations, sabotage, votes); the rule classes refuse them.
    Trial costs are paid as normal. Their points are placed when the timer ends, like anyone else's. */
@@ -74,7 +75,8 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
      statsUpdate     after earnings                         ends: unplaced points by the bot rule, finishRound
-     graduation      Level 7                                ends: unplaced points by the bot rule, results
+     graduation      Level 7, placing the 3 final points    ends: unplaced points by the bot rule, the Gauntlet starts
+     gauntlet        Level 7, 510 s Graduation Gauntlet     ends: closeGauntlet (never closes early), results
    A timer that ends opens the next one from its own deadline (decided), so a game that slept
    catches up exactly as if it never stopped. */
 const TIMER_SECONDS = {
@@ -86,6 +88,7 @@ const TIMER_SECONDS = {
   geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 120,
   blindBuild: Trial.BlindBuildTrial ? Trial.BlindBuildTrial.TRIAL_SECONDS : 150,
   bugBash: Trial.BugBashTrial ? Trial.BugBashTrial.TRIAL_SECONDS : 150,
+  gauntlet: Trial.GauntletTrial ? Trial.GauntletTrial.LEVEL_SECONDS : 510,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -168,7 +171,12 @@ class Game {
     }
     if (s === "glitchReport") return this.didRun("endGlitchReport") ? null : "glitchReport";
     if (s === "statsUpdate") return this.didRun("computeEarnings") ? "statsUpdate" : null;
-    if (s === "graduation") return this.over ? null : "graduation";
+    if (s === "graduation") {
+      if (this.over) return null;
+      const g = this._gauntletTrial();
+      if (g && g.started) return g.closed ? null : "gauntlet";
+      return "graduation";
+    }
     return null;
   }
   refreshTimer() { this._timer.refresh(); }
@@ -210,6 +218,7 @@ class Game {
     closed.push(...this._timer.tick(now));
     this._blindBuildClock(now);   // Level 5: runs to the tick time, capped at the trial deadline
     this._bugBashClock(now);      // Level 6: the same, for Bug Bash bots
+    this._gauntletClock(now);     // Level 7: wild cards and Gauntlet bots, in time order, capped at the deadline
     this._checkTwist(now);
     if (this._isMirrorShowtimeActive()) {
       const cur = this._timer.current;
@@ -224,6 +233,7 @@ class Game {
       if (this._advanceMirrorShowtime(now) && hadShowtimeTimer) closed.push("mirrorShowtime");
     }
     if (this._maybeCloseVote()) closed.push("vote");
+    if (this._maybeStartGauntlet(now)) closed.push("graduation");
     this._recheckReady();
     return closed;
   }
@@ -255,7 +265,14 @@ class Game {
       case "glitchReport": this.closeGlitchReport(); break;
       case "giftWindow": this.closeGiftWindow(); break;
       case "statsUpdate": this.placeAllRemaining(); this.finishRound(); break;
-      case "graduation": this.placeAllRemaining(); this.results(); break;
+      case "graduation": this.placeAllRemaining(); if (this._gauntletTrial()) this._startGauntlet(); else this.results(); break;
+      case "gauntlet": {    // catch up to the close time, never past the deadline, then the end
+        const end = this._timer.current ? this._timer.current.deadline : this.now();
+        this._gauntletClock(Math.min(this.now(), end));
+        this.closeGauntlet(Math.min(this.now(), end));
+        this.results();
+        break;
+      }
     }
   }
   /* Timer ran out at Stats Update or Graduation: everyone's unplaced points go in by the bot rule.
@@ -270,7 +287,11 @@ class Game {
      - the game is over (results() ran). */
   attendancePausedFor(p) {
     if (PAUSED_STEPS.includes(this.step)) return true;
-    if (this.step === "graduation") return this.over || p.earned === 0;
+    if (this.step === "graduation") {
+      const g = this._gauntletTrial();
+      if (g && g.started) return this.over || g.finished(p);   // the Gauntlet: input counts until you finish
+      return this.over || p.earned === 0;
+    }
     return false;
   }
   /* Called on every step change, and for each player before every Attendance check
@@ -460,6 +481,7 @@ class Game {
     this.syncAttendance();
     this.refreshTimer();
     this._syncReady();
+    if (step === "graduation") this._maybeStartGauntlet();
     return step;
   }
   setTrialForTest(trial) {
@@ -494,7 +516,7 @@ class Game {
     if (this.round && !this.didRun("finishRound")) throw new Error("Finish this round first (finishRound).");
     this.level += 1;
     this.round = new Round(this.level);
-    if (!this.round.isFinal) this.round.trial = Trial.forRound(this.round, this.rng);
+    if (!this.round.isFinal || this.round.trialKind === "gauntlet") this.round.trial = Trial.forRound(this.round, this.rng);
     this.players.forEach(p => p.resetRoundFlags());
     this.teams.forEach(t => t.resetRound());
     if (this.round.isFinal) {
@@ -1161,6 +1183,125 @@ class Game {
       mine,
     };
   }
+  /* ----- Level 7 Graduation Gauntlet (rooms in order, settle, skip, buzzer, wild cards) ----- */
+  _gauntletTrial() {
+    const t = this.round && this.round.isFinal ? this.round.trial : null;
+    return Trial.GauntletTrial && t instanceof Trial.GauntletTrial ? t : null;
+  }
+  gauntlet() {
+    this.mustBe("graduation");
+    const g = this._gauntletTrial();
+    if (!g) throw new Error("This level has no Gauntlet.");
+    return g;
+  }
+  /* The Gauntlet starts on the Graduation step once every player has locked their final points
+     (or the 60 s placement timer ran out and placed the rest). No screen switch. */
+  _startGauntlet() {
+    const g = this._gauntletTrial();
+    if (!g || g.started) return false;
+    g.start(this.teams, this.now());
+    this.syncAttendance();
+    this.refreshTimer();
+    return true;
+  }
+  /* Everyone has placed (Stuck players have nothing to place): end the placement step now. */
+  _maybeStartGauntlet(now = this.now()) {
+    const g = this._gauntletTrial();
+    if (!g || g.started || this.step !== "graduation" || this.over) return false;
+    if (!this.players.every(p => p.isStuck() || p.earned === 0)) return false;
+    if (this._timer.current && this._timer.current.name === "graduation") this.closeTimer(now);
+    else this._startGauntlet();
+    return true;
+  }
+  /* Level 7 clock: the wild cards are rules, so Game fires them on its own clock; bot actions due
+     before each wild card act first (onTickTo), then it fires, then the rest act. `now` is capped
+     at the deadline: nothing happens after the 8:30 runs out. */
+  _gauntletClock(now) {
+    const g = this._gauntletTrial();
+    if (!g || !g.started || g.closed) return;
+    now = Math.min(now, g.endsAt);
+    for (let guard = 0; guard < 4; guard++) {
+      const w = g.wildPendingAt;
+      if (w == null || w > now) break;
+      if (this.hooks.onTickTo) this.hooks.onTickTo(this, w, false);
+      g.fireWild(w);
+    }
+    if (this.hooks.onTickTo) this.hooks.onTickTo(this, now, true);
+  }
+  /* The timer ran out: everyone still running finishes with "lose" (a completed secret path still wins). */
+  closeGauntlet(at = this.now()) {
+    const g = this.gauntlet();
+    g.close(at);
+    this.syncAttendance();
+    return g;
+  }
+  /* Level 7 ending from the Gauntlet: "Graduated" (buzzer in time and the checks passed),
+     "<path> complete" (a completed secret path), else "Contract renewed". */
+  _gauntletEnding(p) {
+    const g = this._gauntletTrial();
+    if (g.byBuzzer(p) && g.outcomeFor(p) === "win" && (!p.pathDone || p.graduates())) return { ending: "Graduated", wins: true };
+    if (p.pathDone) return { ending: p.type.pathName + " complete", wins: true };
+    return { ending: "Contract renewed", wins: false };
+  }
+  _gauntletPlayer(p) {
+    const why = this.wrongStep("graduation") || (this.over ? "The game is over." : null);
+    if (why) return { why };
+    const g = this._gauntletTrial();
+    if (!g) return { why: "This level has no Gauntlet." };
+    if (!g.started) return { why: "The Gauntlet starts when everyone has locked their final points." };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { why: "Unknown player." };
+    return { pl, g };
+  }
+  _gauntletDo(p, fn) {
+    const { pl, g, why } = this._gauntletPlayer(p);
+    if (why) return { ok: false, reason: why };
+    if (pl.isStuck()) return { ok: false, reason: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { ok: false, reason: "Idle players cannot act." };
+    this.activity(pl);
+    return fn(g, pl, this.now());
+  }
+  /* Open your current room (only that one). Your position on the floor stays a screen matter. */
+  gauntletOpenRoom(p, roomId) { return this._gauntletDo(p, (g, pl, now) => g.openRoom(pl, roomId, now)); }
+  /* Answer the open room's puzzle: { correct } or a mistake (counted per room). */
+  gauntletAnswer(p, input) { return this._gauntletDo(p, (g, pl, now) => g.answer(pl, input, now)); }
+  /* Settle a solved room: pay ROOM_COST from payStat, the reward goes to rewardStat. */
+  gauntletSettle(p, payStat, rewardStat) { return this._gauntletDo(p, (g, pl, now) => g.settle(pl, payStat, rewardStat, now)); }
+  /* Skip after SKIP_AFTER_MISTAKES mistakes: pay the cost, no reward, the next room unlocks. */
+  gauntletSkip(p, payStat) { return this._gauntletDo(p, (g, pl, now) => g.skip(pl, payStat, now)); }
+  /* The buzzer in the Conference Room: finishes you and decides your outcome now. */
+  gauntletPressBuzzer(p) { return this._gauntletDo(p, (g, pl, now) => g.pressBuzzer(pl, now)); }
+  /* JV pop-ups: press one of a pop-up's buttons. */
+  gauntletClosePopup(p, popupId, targetId) { return this._gauntletDo(p, (g, pl, now) => g.closePopup(pl, popupId, targetId, now)); }
+  /* B coin flip: place +2 in, or pay -2 from, a stat you pick. */
+  gauntletApplyCoin(p, stat) { return this._gauntletDo(p, (g, pl, now) => g.applyCoin(pl, stat, now)); }
+  /* Finished players (ghosts) report which room they drift into. */
+  gauntletGhostRoom(p, roomId) {
+    const { pl, g, why } = this._gauntletPlayer(p);
+    if (why) return { ok: false, reason: why };
+    return g.ghostRoom(pl, roomId);
+  }
+  /* Player-scoped view: your own rooms, puzzle (no answers), mistakes, skip, pending settle, pop-ups
+     (ids and buttons only, never which is fake), scatter room, coin, keycard, finished, your outcome
+     once decided, and the public ghost list (name, room, crown or halo). Never other players' stats
+     or progress, exact times of other players, or bot flags. */
+  gauntletView(p) {
+    const g = this._gauntletTrial();
+    const pl = this._resolvePlayer(p);
+    if (!g || !pl || !this.teamOf(pl)) return null;
+    const base = {
+      kind: "gauntlet",
+      started: g.started,
+      closed: g.closed,
+      secondsLeft: this.running && g.started && !g.closed ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.GauntletTrial.LEVEL_SECONDS,
+      canAct: g.started && !g.closed && !this.over && pl.isActive(),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+    };
+    if (!g.started) return { ...base, ghosts: [] };
+    return { ...base, ...g.viewFor(pl), ghosts: g.ghosts() };
+  }
   _mirrorWhy() {
     return this.wrongStep("trial") || (!(this.round.trial instanceof Trial.MirrorTrial) ? "This level has no Mirror trial." : null);
   }
@@ -1798,7 +1939,9 @@ class Game {
   lockPoints(p) {
     const why = this.placingWhy();
     if (why) return { ok: false, reason: why };
-    return this.economy.lockPoints(p);
+    const r = this.economy.lockPoints(p);
+    if (r.ok) this._maybeStartGauntlet();
+    return r;
   }
   /* Cash Out adds 1 to p.earned. Only after earnings, before the round ends. */
   cashOut(p) {
@@ -2082,7 +2225,14 @@ class Game {
   results() {
     this.mustBe("graduation");
     if (!this.round.done) {
-      for (const p of this.players) p.lockEnding();
+      /* The Gauntlet decides Level 7: if it has not run yet, place what is left, run it to its
+         deadline (bots play through their hooks) and close it, then lock each ending from it. */
+      const g = this._gauntletTrial();
+      if (g) {
+        if (!g.started) { this.placeAllRemaining(); this._startGauntlet(); }
+        if (!g.closed) { this._gauntletClock(g.endsAt); this.closeGauntlet(g.endsAt); }
+      }
+      for (const p of this.players) p.lockEnding(g ? this._gauntletEnding(p) : null);
       this.round.done = true;
       this.syncAttendance();
       this.refreshTimer();
@@ -2099,6 +2249,11 @@ class Game {
   exitOutcome(p) {
     const pl = this._resolvePlayer(p);
     if (!pl) return null;
+    const g = this._gauntletTrial();
+    if (g && g.started) {
+      if (pl.pathDone) return "win";                 // a completed secret path still wins (decided)
+      return g.outcomeFor(pl);                        // stored when decided (buzzer or timeout); null until then
+    }
     return pl.wins() ? "win" : "lose";
   }
 

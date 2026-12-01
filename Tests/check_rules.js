@@ -21,7 +21,7 @@ for (let g = 0; g < GAMES; g++) {
   for (let i = types.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [types[i], types[j]] = [types[j], types[i]]; }
   const players = types.map((t, i) => EP.Bots.makePlayer(i, "Bot " + i, t));
   const teams = [0, 1, 2, 3].map(i => new EP.Team({ id: i, name: "Team " + i, members: players.slice(i * 4, i * 4 + 4) }));
-  const game = new EP.Game({ teams, rng });
+  const game = new EP.Game({ teams, rng, hooks: { onTickTo: (g, l, i) => EP.Bots.gauntlet(g, l, i) } })   // Level 7: typical bots play the Graduation Gauntlet when results() runs it;
 
   for (let level = 1; level <= 6; level++) {
     game.startNextRound(); game.advance();

@@ -56,7 +56,7 @@ function playGame(opts, rng) {
     return t;
   });
   const startSize = new Map(players.map(p => [p, teams.find(t => t.has(p)).size()]));
-  const game = new EP.Game({ teams, rng });
+  const game = new EP.Game({ teams, rng, hooks: { onTickTo: (g, l, i) => EP.Bots.gauntlet(g, l, i) } })   // Level 7: typical bots play the Graduation Gauntlet when results() runs it;
 
   for (let level = 1; level <= 6; level++) {
     game.startNextRound(); game.advance();   // startNextRound gives the Part 6 quiet heart buff

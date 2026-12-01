@@ -365,7 +365,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build (Level 5) and Bug Bash (Level 6) bots act up to a time Game gives (never past the trial deadline).
+     onTickTo: Blind Build (Level 5), Bug Bash (Level 6) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -382,6 +382,7 @@ const Bots = {
       else if (name === "geekWeek") Bots.geekWeek(game, game.now());
       else if (name === "blindBuild") Bots.blindBuild(game, game.now());
       else if (name === "bugBash") Bots.bugBash(game, game.now());
+      else if (name === "gauntlet") Bots.gauntlet(game, game.now());
       else if (name === "mirrorLobby" || name === "mirrorShowtime") Bots.mirror(game, game.now());
       else if (name === "writing") Bots.submit(game);
       else if (name === "giftWindow") Bots.gifts(game, game.rng);
@@ -403,6 +404,7 @@ const Bots = {
     onTickTo(game, limit, inclusive) {
       Bots.blindBuild(game, limit, inclusive);
       Bots.bugBash(game, limit, inclusive);
+      Bots.gauntlet(game, limit, inclusive);
     },
     onGift(game, gift) {
       Bots.answer(game, gift, game.rng);
@@ -471,6 +473,29 @@ const Bots = {
     let guard = 0;
     for (;;) {
       if (++guard > 1000) throw new Error("Bug Bash bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
+      }
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      t.botAct(best, bestAt);
+    }
+  },
+
+  /* Level 7 Gauntlet bots: each bot runs its rooms on a seeded schedule (per-room times, mistakes
+     and a skip chance from the bot profile in rules/gauntletData.js), settles by paying from its
+     largest surplus stat and rewarding its largest gap, closes pop-ups and places the coin on
+     seeded delays, and presses the buzzer when it reaches it. All pacing comes from GauntletTrial
+     hashes, zero Rng draws. Applies every action due by `limit`, oldest first; Game never passes a
+     limit past the deadline. */
+  gauntlet(game, limit, inclusive = true) {
+    const t = game.round && game.round.trial;
+    if (!(Trial.GauntletTrial && t instanceof Trial.GauntletTrial) || !t.started || t.closed) return;
+    let guard = 0;
+    for (;;) {
+      if (++guard > 4000) throw new Error("Gauntlet bot loop.");
       let best = null, bestAt = Infinity;
       for (const p of game.players) {
         if (!p.isBot || p.isStuck() || p.idle) continue;

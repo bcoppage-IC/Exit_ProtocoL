@@ -26,6 +26,8 @@ export { BLIND_BUILD } from "./blindBuildData.js";
 export { BlindBuildTrial } from "./Level5Parts.js";
 export { BUG_BASH } from "./bugBashData.js";
 export { BugBashTrial } from "./Level6Parts.js";
+export { GAUNTLET } from "./gauntletData.js";
+export { GauntletTrial } from "./Level7Parts.js";
 export { Attendance } from "./Attendance.js";
 export { Timer } from "./Timer.js";
 export { Economy } from "./Economy.js";

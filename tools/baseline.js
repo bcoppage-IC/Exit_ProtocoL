@@ -31,6 +31,7 @@ const TESTS = [
   "check_bug_bash",
   "check_bug_bash_bank",
   "check_level7",
+  "check_gauntlet",
   "check_screen_rules",
   "check_rules_guard",
 ];

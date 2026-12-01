@@ -895,7 +895,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
   [placing, placer, maxed].forEach(p => { p.isBot = false; });
   const ts = [0, 1].map(i => new EP.Team({ id: i, name: "RT" + i, members: ps.slice(i * 4, i * 4 + 4) }));
   const clock = { now: 0 };
-  const g = new EP.Game({ teams: ts, rng: NO, clock: () => clock.now });
+  const g = new EP.Game({ teams: ts, rng: NO, clock: () => clock.now, hooks: { onTickTo: (gg, l, i) => EP.Bots.gauntlet(gg, l, i) } });   // Level 7: bots play the Gauntlet
   g.startNextRound(); g.level = 6; g.round = null;                // jump straight to Level 7
   for (const k of EP.Player.KEYS) maxed.setAttrsForTest({ [k]: maxed.max(k) });  // no room: 0 points to place
   g.startNextRound();
@@ -946,7 +946,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
     ps[0].isBot = false;   // the one human
     const ts = [0, 1].map(i => new EP.Team({ id: i, name: "IT" + i, members: ps.slice(i * 4, i * 4 + 4) }));
     const clock = { now: 0 };
-    const g = new EP.Game({ teams: ts, rng: NO, clock: () => clock.now });
+    const g = new EP.Game({ teams: ts, rng: NO, clock: () => clock.now, hooks: { onTickTo: (gg, l, i) => EP.Bots.gauntlet(gg, l, i) } });   // Level 7: bots play the Gauntlet
     return { g, ps, ts, me: ps[0], contra: ps[1], indep: ps[2], coopMate: ps[3] };
   };
   // Input at t - 75 s, popup at t - 15 s, missed at t.
@@ -1234,9 +1234,9 @@ throws("Finish the round before points are placed", () => game.finishRound());
       while (me.placeLeft(me.draft) > 0 && me.canPlace(me.draft, k)) g.draftPoint(me, k, 1);
     }
     const gradRes = g.lockPoints(me);
-    expect("lockPoints on Graduation saves final picks without closing Graduation timer",
+    expect("lockPoints on Graduation: once everyone has locked in, the Gauntlet starts on the same step",
            gradRes.ok && me.earned === 0 && me.placedThisRound > 0 && g.step === "graduation" &&
-           !g.over && g.timerView().name === "graduation");
+           !g.over && g.timerView().name === "gauntlet");
   }
 }
 

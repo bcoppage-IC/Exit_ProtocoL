@@ -43,7 +43,7 @@ function playGame(hc, rng) {
     members.forEach(p => sizeOf.set(p, size));
     return new EP.Team({ id: i, name: "Team " + i, members });
   });
-  const game = new EP.Game({ teams, rng });
+  const game = new EP.Game({ teams, rng, hooks: { onTickTo: (g, l, i) => EP.Bots.gauntlet(g, l, i) } })   // Level 7: typical bots play the Graduation Gauntlet when results() runs it;
   const trialWins = new Map(teams.map(t => [t, 0]));
 
   for (let level = 1; level <= 6; level++) {

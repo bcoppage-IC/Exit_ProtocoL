@@ -45,6 +45,7 @@ classDiagram
     +mirrorPhase(), mirrorAttention(), mirrorScore(), mirrorLobbyTeam(), mirrorLobbyCursorStart(), mirrorCrew(), mirrorSetupSlots(), mirrorRole(), mirrorFailReason(), mirrorSetupTeam(), mirrorSetupView(), mirrorDanceTeam(), mirrorDanceView()
     +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
     +bugBashClick(), bugBashPickFix(), bugBashSkip(), bugBashView(), closeBugBash()  Level 6
+    +gauntlet(), gauntletOpenRoom(), gauntletAnswer(), gauntletSettle(), gauntletSkip(), gauntletPressBuzzer(), gauntletClosePopup(), gauntletApplyCoin(), gauntletGhostRoom(), gauntletView(), closeGauntlet()  Level 7 (starts on Graduation once everyone has locked in)
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
     +computeEarnings(), draftPoint(), lockPoints(), autoPlacePoints(), cashOut()
@@ -52,7 +53,7 @@ classDiagram
     +recordAnomaly(p, id), anomaliesFor(p)
     +board() public view
     +results() endings
-    +exitOutcome(p)  "win" or "lose" from the graduation checks (Level 7, in progress)
+    +exitOutcome(p)  "win" or "lose": graduation checks before the Gauntlet; then the Gauntlet's outcome (null until decided), a completed secret path always wins
     +checkEmail(email)$, checkJoinCode(code, expected)$
     +markReady(), readyView() ready check
     +toJSON(), fromJSON()$
@@ -115,8 +116,8 @@ classDiagram
     +round flags, attendance times
     +payTrial(), lose(), cover(), takeFromHighest(), giftTarget(), receiveGift()
     +lockIn(), lockAttendanceGlitch(), reboot()
-    +placePoints(), canCashOut(), cashOut(), takeSkim()
-    +creditPath(), gradChecks(), graduates(), lockEnding(), wins(), ending()
+    +placePoints(), gainPoints(k, n), canCashOut(), cashOut(), takeSkim()
+    +creditPath(), gradChecks(), graduates(), lockEnding(decided), wins(), ending()
     +recordAnomaly(id), anomalies()
     +rollAbility(), abilityLines(draft), voteWeight(), flag(), boardStatus()
     +toJSON(), fromJSON(data)$
@@ -379,6 +380,32 @@ classDiagram
     +rank(round, teams) team score plus influence
     +toJSON(), fromJSON(data, opts)$
   }
+  class GauntletTrial {
+    Level 7 Graduation Gauntlet (Level7Parts.js)
+    -int #seed
+    -Map #state  per player: current room, room statuses and mistakes, 6 puzzles, keycard, pop-ups, scatter, coin, outcome, ghost room, bot due times
+    +int LEVEL_SECONDS = 510$
+    +reward(mistakes)$  REWARD_BASE - REWARD_PER_MISTAKE per mistake, never below ROOM_COST
+    +registerPuzzle(kind, Class)$  puzzle plug-in: create(rng, opts)$, view(), answer(input, now), botSolve(), tick(now), solved, toJSON(), fromJSON(d)$
+    +start(teams, now)  draws every player's puzzles and wild-card picks once (seeded Rng)
+    +openRoom(), answer(), settle(payStat, rewardStat), skip(payStat) after 5 mistakes, pressBuzzer()
+    +fireWild(at)  JV pop-ups at 180 s, B scatter and coin at 360 s, once each
+    +closePopup(), applyCoin(), ghostRoom(), close(now)
+    +outcomeFor(), finished(), byBuzzer(), ghosts()  crown or halo
+    +viewFor(player)  own run only, no answers, no trap
+    +setBotProfile(name), botDueAt(player), botAct(player, at)
+    +rank() returns []  (no team ranking)
+    +toJSON(), fromJSON(data, opts)$
+  }
+  class PlaceholderPuzzle {
+    Level7Parts.js, until the room puzzles are built
+    -int #correct
+    -bool #solved
+  }
+  class GauntletData {
+    <<data, gauntletData.js>>
+    +GAUNTLET  LEVEL_SECONDS, ROOM_COST, REWARD_BASE, REWARD_PER_MISTAKE, SKIP_AFTER_MISTAKES, JV_AT_SECONDS, B_AT_SECONDS, COIN_POINTS, POPUPS, ROOMS, BOT_PROFILES
+  }
   class BugBashData {
     <<data, bugBashData.js>>
     +BUG_BASH  seconds, series, scoring, bot pacing
@@ -488,12 +515,15 @@ classDiagram
   Trial <|-- GeekWeekTrial
   Trial <|-- BlindBuildTrial
   Trial <|-- BugBashTrial
+  Trial <|-- GauntletTrial
   Trial <|-- SplitBriefTrial
   Trial <|-- MirrorTrial
   Trial <|-- JudgedTrial
   GeekWeekTrial ..> Level4Data : reads puzzle data
   BlindBuildTrial ..> BlindBuildData : reads constants
   BugBashTrial ..> BugBashData : reads constants and puzzles
+  GauntletTrial ..> GauntletData : reads constants and rooms
+  GauntletTrial *-- PlaceholderPuzzle : one per room (plug-in)
   SplitBriefTrial ..> Scenarios : reads scenario data
   MirrorTrial "1" *-- "1" MirrorLobby : #lobby
   MirrorTrial "1" *-- "1" SetupCrew : #setup
@@ -515,7 +545,7 @@ classDiagram
   Game ..> Attributes : reads TIE_ORDER and ABILITY
   Bots ..> Sabotage : cost
   Bots ..> Gift : cost, pending
-  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, BugBashTrial, JudgedTrial
+  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, BugBashTrial, GauntletTrial, JudgedTrial
   Bots ..> MirrorData : boostCap
 
   Round ..> Sabotage : apply

@@ -37,10 +37,11 @@ class PathTracker {
     const p = this.#player;
     return !p.isStuck() && p.total() >= GRAD_TOTAL && p.lowest() >= GRAD_MIN;
   }
-  /* After Game.results() the ending is locked: wins() and ending() return the locked values. */
-  lockEnding() {
+  /* After Game.results() the ending is locked: wins() and ending() return the locked values.
+     decided (optional, Level 7 Gauntlet): { ending, wins } already decided by the trial. */
+  lockEnding(decided = null) {
     if (this.#locked) return;
-    const ending = this.ending(), wins = this.wins();
+    const ending = decided ? decided.ending : this.ending(), wins = decided ? !!decided.wins : this.wins();
     this.#locked = Object.freeze({ ending, wins });
   }
   /* Idle at Graduation (when results() runs): Contract renewed, even if the stats would graduate.
