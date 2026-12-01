@@ -73,8 +73,10 @@ const GauntletView=(()=>{
   function markSVG(mark){return mark==="crown"
     ?`<path class="gt-crown" d="M-15 -114 V-126 L-8 -119 L0 -130 L8 -119 L15 -126 V-114Z" fill="#f2b84b" stroke="#0b0e13" stroke-width="3"/>`
     :`<ellipse class="gt-halo" cx="0" cy="-118" rx="17" ry="5" fill="none" stroke="#fff3a8" stroke-width="4"/>`}
-  const GHOST_LOOK=n=>{let h=0;for(const c of String(n))h=(h*31+c.charCodeAt(0))>>>0;return{body:h%2,skin:h%10,hair:h%11,hairC:(h>>3)%10,top:(h>>5)%10,topS:(h>>7)%5,bot:(h>>9)%6,botS:(h>>11)%3,hat:0,extra:0,acc:0}};
-  function lookFor(name){const t=(typeof TEAM!=="undefined"?TEAM:[]).find(x=>x.n===name);return t&&t.av?t.av:GHOST_LOOK(name)}
+  /* Fallback look from the name (unsigned shifts, so every index stays in range). */
+  const GHOST_LOOK=n=>{let h=0;for(const c of String(n))h=(h*31+c.charCodeAt(0))>>>0;return{body:h%2,skin:h%10,hair:h%11,hairC:(h>>>3)%10,top:(h>>>5)%10,topS:(h>>>7)%5,bot:(h>>>9)%6,botS:(h>>>11)%3,hat:0,extra:0,acc:0}};
+  /* A ghost wears the player's own look (Game.playerLook), else the fallback. */
+  function lookFor(name){const p=G&&G.players?G.players.find(x=>x.name===name):null;const look=p&&G.playerLook?G.playerLook(p):null;return look&&Number.isInteger(look.skin)?look:GHOST_LOOK(name)}
   function ghostSVG(av,name,mark){return `${avatarSVG(av,{label:name+" (ghost)",holo:true,ghost:true,holoC:"#e9ecff",extra:' x="-30" y="-100" width="60" height="101"'})}${markSVG(mark)}<text y="22" text-anchor="middle" font-family="Pixelify Sans,monospace" font-weight="700" font-size="15" fill="#e9ecff" stroke="#0b0e13" stroke-width="4" paint-order="stroke" opacity=".9">${esc(name)} · ghost</text>`}
   function roomOf(id){return WROOMS.find(r=>r.id===id)}
   function driftFor(g){
