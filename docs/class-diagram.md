@@ -215,7 +215,7 @@ classDiagram
   class Attendance {
     +settings  idleMs 60000, popupMs 15000, maxPerRound 1
     +DEFAULTS$
-    +set(settings), activity(p, now), pause(p, now), resume(p, now), check(p, now)
+    +set(settings), activity(p, now), pause(p, now), resume(p, now), check(p, now, opts)
   }
 
   class Rng {
@@ -616,5 +616,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `team-count` (branched from `main` commit `2464ada`).
+Made from the rules code on branch `base44-setup` (updated from commit `25633e0`).
 Update this diagram whenever a class in `rules/` changes.

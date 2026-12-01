@@ -829,8 +829,8 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("Round can finish after auto-place", g.step === "intermission");
 }
 
-// Game decides Attendance pausing from its own steps (no screen). Briefing and intermission: paused.
-// Every other step: running. Checked at every step of Levels 1 to 7.
+// Game decides Attendance pausing from its own steps (no screen). Glitch Report and Stats Update: paused.
+// Briefing and Intermission: running for unready players once started, paused after Ready. Checked Levels 1 to 7.
 {
   const rng = EP.Rng.seeded(7);
   const ps = Array.from({ length: 12 }, (_, i) => EP.Bots.makePlayer(300 + i, "G" + i, ["coop", "indep", "contra"][i % 3]));
@@ -838,8 +838,8 @@ throws("Finish the round before points are placed", () => game.finishRound());
   const clock = { now: 0 };
   const g = new EP.Game({ teams: ts, rng, clock: () => clock.now });
   const me = ps[0];
-  expect("Paused steps are kept in Game: briefing, intermission, Glitch Report, Stats Update",
-         JSON.stringify(EP.Game.PAUSED_STEPS) === JSON.stringify(["briefing", "intermission", "glitchReport", "statsUpdate"]));
+  expect("Paused steps are kept in Game: Glitch Report, Stats Update",
+         JSON.stringify(EP.Game.PAUSED_STEPS) === JSON.stringify(["glitchReport", "statsUpdate"]));
   expect("Glitch Report and Stats Update end on their own after 30 s",
          EP.Game.AUTO_ADVANCE_SECONDS.glitchReport === 30 && EP.Game.AUTO_ADVANCE_SECONDS.statsUpdate === 30);
   const allPaused = () => g.players.every(p => p.attendancePaused);
@@ -853,10 +853,11 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("New game starts in intermission (covers the intro), paused", g.step === "intermission" && allPaused());
   for (let lv = 1; lv <= 6; lv++) {
     clock.now += 1000;
-    g.startNextRound();                 at("briefing", true);
+    g.startNextRound();                 at("briefing", false);
     if (lv === 1) {
       refusedResult("Gift during the briefing is refused", g.gift(ps[1], ps[2], 1));
-      expect("Check during the briefing: nothing, however long", g.attendance.check(me, 10 ** 9).state === "paused");
+      g.markReady(me);
+      expect("Check during the briefing after Ready: paused, however long", g.attendance.check(me, 10 ** 9).state === "paused");
     }
     clock.now += 1000;
     const resumeAt = clock.now;
@@ -870,9 +871,9 @@ throws("Finish the round before points are placed", () => game.finishRound());
     g.lockIn(); g.advance();            at("Stats Update", true);
     g.computeEarnings(); EP.Bots.statsUpdate(g);
     clock.now += 1000;
-    g.finishRound();                    at("intermission", true);
+    g.finishRound();                    at("intermission", false);
   }
-  g.startNextRound();                   at("Level 7 briefing", true);
+  g.startNextRound();                   at("Level 7 briefing", false);
   g.advance();
   // Graduation: running only for players with Round 7 points to place (Stuck players have 0: paused).
   const gradOk = () => g.players.every(p => p.attendancePaused === (p.earned === 0));
@@ -884,7 +885,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
   expect("Every step was visited, Levels 1 to 7",
          ["briefing", "openFloor", "trial", "glitchReport", "giftWindow", "lockIn", "statsUpdate", "intermission", "graduation"]
            .every(k => seen[k]), Object.keys(seen).join(","));
-  expect("Paused in every briefing, intermission, Glitch Report and Stats Update; running in every other step", bad.length === 0, bad.join("; "));
+  expect("Paused in every Glitch Report and Stats Update; running for unready players in every other step", bad.length === 0, bad.join("; "));
 }
 
 // Graduation: Attendance runs only until a player has placed all Round 7 points. Endings lock at results().
@@ -899,7 +900,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
   g.startNextRound(); g.level = 6; g.round = null;                // jump straight to Level 7
   for (const k of EP.Player.KEYS) maxed.setAttrsForTest({ [k]: maxed.max(k) });  // no room: 0 points to place
   g.startNextRound();
-  expect("Level 7 opens with a briefing, everyone paused", g.step === "briefing" && g.players.every(p => p.attendancePaused));
+  expect("Level 7 opens with a briefing, running for unready players", g.step === "briefing" && g.players.every(p => !p.attendancePaused));
   clock.now = s(1000);
   g.advance();
   expect("Graduation step", g.step === "graduation", g.step);
@@ -1341,6 +1342,259 @@ throws("Finish the round before points are placed", () => game.finishRound());
   g7.advance(); g7.advance();   // -> Geek Week
   g7.closeGeekWeek();
   expect("Ready: closeGeekWeek opens trialPay", g7.readyView(g7.players[0]) && g7.readyView(g7.players[0]).step === "trialPay");
+}
+
+// Attendance & Ready Check deadlock fixes: idle-only misses on Briefing/Intermission,
+// pause on Ready, fresh timer after pause, idle excluded (0 active humans advances),
+// input restores Ready Check participation, and 15 s popup across Open Floor -> Trial.
+{
+  const s = n => n * 1000;
+  const mkGame = ({ humans = [0, 6], bots = 14, hooked = true, startAt = 10000 } = {}) => {
+    const total = humans.length + bots;
+    const ps = Array.from({ length: total }, (_, i) => {
+      const p = EP.Bots.makePlayer(1000 + i, "AR" + i, "coop");
+      if (humans.includes(i)) p.isBot = false;
+      return p;
+    });
+    const ts = [];
+    for (let i = 0; i < total; i += 4) ts.push(new EP.Team({ id: ts.length, name: "ART" + ts.length, members: ps.slice(i, i + 4) }));
+    const clock = { now: startAt };
+    const g = new EP.Game({
+      teams: ts,
+      rng: EP.Rng.seeded(4242),
+      clock: () => clock.now,
+      ...(hooked ? { hooks: EP.Bots.hooks } : {}),
+    });
+    return { g, ps, clock, humans: humans.map(i => ps[i]) };
+  };
+
+  // 1a. Level 0 Intermission before start() stays paused; after start() runs idle-only for unready humans.
+  {
+    const { g, clock, humans } = mkGame({ humans: [0, 6], bots: 14, hooked: true, startAt: s(10) });
+    const [h1, h2] = humans;
+    expect("Rule 1: Level 0 Intermission before start() keeps attendance paused",
+           !g.running && h1.attendancePaused && g.checkAttendance(s(1000)).length === 0 && !h1.idle && h1.glitches === 0);
+
+    clock.now = s(20);
+    g.start();
+    expect("Rule 1: start() resumes attendance on Level 0 Intermission for unready humans",
+           g.running && !h1.attendancePaused && !h2.attendancePaused && h1.attendanceResumeAt === s(20));
+
+    clock.now = s(79);
+    expect("Rule 1: no popup before 60 s after start()", g.checkAttendance(clock.now).length === 0);
+    clock.now = s(80);
+    const pop = g.checkAttendance(clock.now);
+    expect("Rule 1: popup opens 60 s after start() for unready humans",
+           pop.length === 2 && pop.every(r => r.state === "popup" && r.msLeft === s(15)));
+
+    g.activity(h2, s(85));
+    clock.now = s(95);
+    const miss = g.checkAttendance(clock.now);
+    const m1 = miss.find(r => r.player === h1);
+    expect("Rule 1: missed check-in on Intermission sets idle only (no glitch, no Glitching)",
+           !!m1 && m1.state === "missed" && !m1.counted && !m1.pending && !m1.locked &&
+           h1.idle === true && h1.glitches === 0 && !h1.attendancePending && !h1.isGlitchingAny() &&
+           h1.boardStatus() === "Idle" && h1.flag() !== "Glitching" && h1.attendanceMissesThisRound === 0);
+  }
+
+  // 1b. Briefing and post-round Intermission: idle-only miss, no glitch, does not consume per-round cap.
+  {
+    const { g, clock, humans } = mkGame({ humans: [0, 6], bots: 14, hooked: true, startAt: 0 });
+    const [h1, h2] = humans;
+    g.start();
+    g.markReady(h1); g.markReady(h2);   // -> Level 1 briefing
+    expect("Rule 1: Level 1 briefing opens with unready humans unpaused",
+           g.level === 1 && g.step === "briefing" && !h1.attendancePaused && !h2.attendancePaused);
+
+    clock.now = s(60);
+    const pop = g.checkAttendance(clock.now);
+    expect("Rule 1: Briefing popup opens at 60 s", pop.some(r => r.player === h1 && r.state === "popup"));
+    g.activity(h2, s(65));
+    clock.now = s(75);
+    const miss = g.checkAttendance(clock.now);
+    const m1 = miss.find(r => r.player === h1);
+    expect("Rule 1: missed check-in on Briefing sets idle only (no glitch, no Glitching, cap unused)",
+           !!m1 && m1.state === "missed" && !m1.counted && !m1.pending && !m1.locked &&
+           h1.idle && h1.glitches === 0 && !h1.attendancePending && h1.boardStatus() === "Idle" &&
+           h1.attendanceMissesThisRound === 0);
+
+    g.activity(h1, s(80));
+    g.markReady(h1); g.markReady(h2);   // -> Open Floor
+    clock.now = s(140); g.checkAttendance(clock.now);
+    clock.now = s(155);
+    const ofMiss = g.checkAttendance(clock.now).find(r => r.player === h1);
+    expect("Rule 1: Briefing miss did not use round cap (Open Floor miss still counts as pending glitch)",
+           !!ofMiss && ofMiss.counted && ofMiss.pending && h1.attendancePending && h1.attendanceMissesThisRound === 1);
+
+    // Play out Round 1 into Level 1 Intermission (untimed, after finishRound).
+    g.activity(h1, s(156)); g.activity(h2, s(156));
+    g.advance(); g.closeSop(); g.payTrialCosts(); g.advance(); g.endGlitchReport(); g.advance(); g.advance();
+    g.lockIn(); g.advance(); g.computeEarnings(); EP.Bots.statsUpdate(g);
+    g.autoPlacePoints(h1, {}); g.autoPlacePoints(h2, {});
+    clock.now = s(200);
+    g.finishRound();
+    expect("Rule 1: post-round Intermission runs attendance for unready humans",
+           g.step === "intermission" && g.level === 1 && !h1.attendancePaused && !h2.attendancePaused);
+    g.activity(h2, s(250));
+    clock.now = s(260); g.checkAttendance(clock.now);
+    clock.now = s(275);
+    const imMiss = g.checkAttendance(clock.now).find(r => r.player === h1);
+    expect("Rule 1: missed check-in on post-round Intermission sets idle only (no glitch, no Glitching)",
+           !!imMiss && imMiss.state === "missed" && !imMiss.counted && !imMiss.pending && !imMiss.locked &&
+           h1.idle && h1.glitches === 1 && !h1.attendancePending && h1.boardStatus() === "Idle");
+  }
+
+  // 2. Attendance pauses for a player once they click Ready (closing any open popup with no glitch).
+  {
+    const { g, clock, humans } = mkGame({ humans: [0, 6], bots: 14, hooked: true, startAt: 0 });
+    const [h1, h2] = humans;
+    g.start();
+    g.markReady(h1); g.markReady(h2);   // -> Level 1 briefing at t = 0
+    clock.now = s(60);
+    const pop = g.checkAttendance(clock.now);
+    expect("Rule 2: popup open before Ready", pop.some(r => r.player === h1 && r.state === "popup"));
+    const mr = g.markReady(h1);
+    expect("Rule 2: clicking Ready pauses attendance and closes open popup cleanly",
+           mr.ok && !mr.advanced && h1.attendancePaused === true && h1.attendancePopupAt === null &&
+           !h2.attendancePaused && !h1.idle && h1.glitches === 0);
+    g.activity(h2, s(65));
+    clock.now = s(125);
+    const late = g.checkAttendance(clock.now);
+    expect("Rule 2: Ready player gets no popup or miss while waiting; unready player still gets popup",
+           g.step === "briefing" && !late.some(r => r.player === h1) &&
+           late.some(r => r.player === h2 && r.state === "popup") && !h1.idle && h1.glitches === 0);
+  }
+
+  // 3. When a paused attendance step (or Ready-paused player on Briefing) ends, the 60 s timer starts fresh.
+  {
+    const { g, clock, humans } = mkGame({ humans: [0, 6], bots: 14, hooked: true, startAt: 0 });
+    const [h1, h2] = humans;
+    g.start();
+    g.markReady(h1); g.markReady(h2);   // -> Level 1 briefing
+    clock.now = s(10);
+    g.markReady(h1);                    // h1 paused on Briefing at t = 10 s
+    clock.now = s(100);
+    g.markReady(h2);                    // last Ready advances to Open Floor at t = 100 s
+    expect("Rule 3: both earlier-Ready and last-Ready players get fresh 60 s clock on Open Floor",
+           g.step === "openFloor" && !h1.attendancePaused && !h2.attendancePaused &&
+           h1.attendanceResumeAt === s(100) && h2.attendanceResumeAt === s(100));
+    clock.now = s(159);
+    expect("Rule 3: no popup at 59 s after leaving Briefing", g.checkAttendance(clock.now).length === 0);
+    clock.now = s(160);
+    expect("Rule 3: popup opens at exactly 60 s after leaving Briefing",
+           g.checkAttendance(clock.now).length === 2);
+
+    // Also test a step-level paused step: input at t = 165, enter Glitch Report at t = 215, exit at t = 245.
+    g.activity(h1, s(165)); g.activity(h2, s(165));
+    g.advance(); g.closeSop(); g.payTrialCosts();
+    clock.now = s(215);
+    g.advance();                        // -> Glitch Report (paused)
+    expect("Rule 3: Glitch Report pauses everyone", h1.attendancePaused && h2.attendancePaused);
+    g.endGlitchReport();
+    clock.now = s(245);
+    g.advance();                        // -> Gift window (resumed at 245 s)
+    expect("Rule 3: leaving Glitch Report sets resumeAt = 245 s (not counted from t = 165 s)",
+           !h1.attendancePaused && h1.attendanceResumeAt === s(245));
+    clock.now = s(304);
+    expect("Rule 3: no popup at 59 s after Glitch Report ended", g.checkAttendance(clock.now).length === 0);
+    clock.now = s(305);
+    expect("Rule 3: popup opens at exactly 60 s after Glitch Report ended",
+           g.checkAttendance(clock.now).every(r => r.state === "popup"));
+  }
+
+  // 4. Idle players do not count in Ready Check; if no human is active, Ready Check passes and step advances.
+  {
+    // 4a. 2 humans + 14 bots (bots ready at once): h2 Ready, h1 misses check-in on Intermission -> advances to Level 1 Briefing.
+    const a = mkGame({ humans: [0, 6], bots: 14, hooked: true, startAt: 0 });
+    const [h1, h2] = a.humans;
+    a.g.start();
+    a.g.markReady(h2);
+    a.clock.now = s(60); a.g.checkAttendance(a.clock.now);
+    a.clock.now = s(75); a.g.checkAttendance(a.clock.now);
+    expect("Rule 4: last waiting human goes idle on Intermission (bots ready) -> advances to Level 1 Briefing",
+           a.g.level === 1 && a.g.step === "briefing" && h1.idle && h1.glitches === 0);
+
+    // 4b. With h1 still idle, h2 misses check-in on Briefing -> no human is active -> advances to Open Floor.
+    a.clock.now = s(135); a.g.checkAttendance(a.clock.now);
+    a.clock.now = s(150); a.g.checkAttendance(a.clock.now);
+    expect("Rule 4: no human active on Briefing (bots ready) -> Ready Check passes and advances to Open Floor",
+           a.g.step === "openFloor" && a.humans.every(h => h.idle && h.glitches === 0));
+
+    // 4c. All-human game (0 bots): all humans go idle on Briefing -> advances to Open Floor.
+    const b = mkGame({ humans: [0, 1, 2, 3], bots: 0, hooked: false, startAt: 0 });
+    b.g.start();
+    b.g.players.forEach(p => b.g.markReady(p));   // -> Level 1 briefing
+    b.clock.now = s(60); b.g.checkAttendance(b.clock.now);
+    b.clock.now = s(75); b.g.checkAttendance(b.clock.now);
+    expect("Rule 4: 0-bot game with all humans going idle advances Briefing -> Open Floor",
+           b.g.step === "openFloor" && b.humans.every(h => h.idle && h.glitches === 0));
+  }
+
+  // 5. An idle player who gives input becomes active again and counts in the Ready Check again.
+  {
+    const { g, clock, humans } = mkGame({ humans: [0, 6], bots: 14, hooked: true, startAt: 0 });
+    const [h1, h2] = humans;
+    g.start();
+    g.markReady(h1); g.markReady(h2);   // -> Level 1 briefing
+    clock.now = s(60); g.checkAttendance(clock.now);
+    g.activity(h2, s(65));
+    clock.now = s(75); g.checkAttendance(clock.now);   // h1 goes idle, h2 still active
+    const vIdle = g.readyView(h2);
+    expect("Rule 5: idle human is excluded from Ready Check total (14/15)",
+           g.step === "briefing" && h1.idle && vIdle && vIdle.readyCount === 14 && vIdle.total === 15);
+    g.activity(h1, s(80));
+    const vBack = g.readyView(h1);
+    expect("Rule 5: input clears idle and restores human to Ready Check total (14/16)",
+           !h1.idle && h1.isActive() && vBack && vBack.readyCount === 14 && vBack.total === 16 && !vBack.iAmReady);
+    const r2 = g.markReady(h2);
+    expect("Rule 5: h2 Ready waits at 15/16 until returning h1 clicks Ready",
+           r2.ok && !r2.advanced && g.step === "briefing" && g.readyView(h1).readyCount === 15 && g.readyView(h1).total === 16);
+    const r1 = g.markReady(h1);
+    expect("Rule 5: returning h1 clicking Ready completes 16/16 and advances to Open Floor",
+           r1.ok && r1.advanced && g.step === "openFloor");
+  }
+
+  // 6. 15 s "Still there?" popup shows in full even when Open Floor switches to Trial during the popup.
+  {
+    const a = mkGame({ humans: [0, 6], bots: 14, hooked: true, startAt: 0 });
+    const [h1, h2] = a.humans;
+    a.g.start();
+    a.g.markReady(h1); a.g.markReady(h2);   // -> Level 1 briefing
+    a.clock.now = s(10);
+    a.g.markReady(h1); a.g.markReady(h2);   // -> Open Floor (90 s timer: deadline = s(100))
+    a.clock.now = s(35);
+    a.g.activity(h1, s(35));
+    a.g.activity(h2, s(90));
+    a.clock.now = s(95);
+    const popAt95 = a.g.checkAttendance(a.clock.now).find(r => r.player === h1);
+    expect("Rule 6: Open Floor opens full 15 s popup at 60 s quiet (t = 95 s)",
+           !!popAt95 && popAt95.state === "popup" && popAt95.msLeft === s(15) && h1.glitches === 0);
+
+    a.clock.now = s(100);
+    a.g.tick(a.clock.now);                 // Open Floor -> Trial at t = 100 s (5 s into popup)
+    const atSwitch = a.g.checkAttendance(a.clock.now).find(r => r.player === h1);
+    expect("Rule 6: switching Open Floor -> Trial keeps popup open with 10 s remaining and no glitch",
+           a.g.step === "trial" && !!atSwitch && atSwitch.state === "popup" && atSwitch.msLeft === s(10) && !h1.idle && h1.glitches === 0);
+
+    a.clock.now = s(109);
+    const at109 = a.g.checkAttendance(a.clock.now).find(r => r.player === h1);
+    expect("Rule 6: popup still open at 14 s (1 s left) in Trial with no glitch",
+           !!at109 && at109.state === "popup" && at109.msLeft === s(1) && !h1.idle && !h1.attendancePending);
+
+    a.clock.now = s(110);
+    const at110 = a.g.checkAttendance(a.clock.now).find(r => r.player === h1);
+    expect("Rule 6: miss happens only after the full 15 s countdown completes in Trial",
+           !!at110 && at110.state === "missed" && at110.pending && h1.idle && h1.attendancePending);
+
+    // Answering during Trial closes the popup cleanly with no glitch.
+    a.clock.now = s(150);
+    const h2Pop = a.g.checkAttendance(a.clock.now).find(r => r.player === h2);
+    a.clock.now = s(155);
+    a.g.activity(h2, s(155));
+    expect("Rule 6: answering popup in Trial closes it with no glitch",
+           !!h2Pop && h2Pop.state === "popup" && h2Pop.msLeft === s(15) &&
+           a.g.checkAttendance(s(156)).filter(r => r.player === h2).length === 0 && !h2.idle && !h2.attendancePending);
+  }
 }
 
 console.log("\n" + pass + " passed, " + fail + " failed");

@@ -218,17 +218,17 @@ PASS  Auto-place refused before Stats Update work is ready  -> Not allowed now. 
 PASS  Auto-place keeps the player's own pick and places the rest  -> {"collab":1,"composure":2,"grit":1} earned 4
 PASS  Stats Update: no Attendance popup or miss
 PASS  Round can finish after auto-place
-PASS  Paused steps are kept in Game: briefing, intermission, Glitch Report, Stats Update
+PASS  Paused steps are kept in Game: Glitch Report, Stats Update
 PASS  Glitch Report and Stats Update end on their own after 30 s
 PASS  New game starts in intermission (covers the intro), paused
 PASS  Gift during the briefing is refused  -> Not allowed now. Gifts happen in Open Floor or the Gift window; the game is in Briefing.
-PASS  Check during the briefing: nothing, however long
+PASS  Check during the briefing after Ready: paused, however long
 PASS  Leaving the briefing starts a fresh clock (resume time = Game's clock)  -> 2000 vs 2000
 PASS  Graduation: running for players with points to place, paused for players with 0  -> 3R 3R 3R 3R 3R 3R 3R 3R 3R 3R 0P 3R
 PASS  Graduation: everyone paused once all points are placed
 PASS  Every step was visited, Levels 1 to 7  -> briefing,openFloor,trial,glitchReport,giftWindow,lockIn,statsUpdate,intermission,graduation
-PASS  Paused in every briefing, intermission, Glitch Report and Stats Update; running in every other step
-PASS  Level 7 opens with a briefing, everyone paused
+PASS  Paused in every Glitch Report and Stats Update; running for unready players in every other step
+PASS  Level 7 opens with a briefing, running for unready players
 PASS  Graduation step  -> graduation
 PASS  0 points to place: paused from the start of Graduation
 PASS  Players with points to place: running
@@ -339,5 +339,38 @@ PASS  Ready: jumpToLevel lands on briefing with bots ready and humans waiting  -
 PASS  Ready: closeSplitBrief opens trialPay
 PASS  Ready: closeMirror opens trialPay
 PASS  Ready: closeGeekWeek opens trialPay
+PASS  Rule 1: Level 0 Intermission before start() keeps attendance paused
+PASS  Rule 1: start() resumes attendance on Level 0 Intermission for unready humans
+PASS  Rule 1: no popup before 60 s after start()
+PASS  Rule 1: popup opens 60 s after start() for unready humans
+PASS  Rule 1: missed check-in on Intermission sets idle only (no glitch, no Glitching)
+PASS  Rule 1: Level 1 briefing opens with unready humans unpaused
+PASS  Rule 1: Briefing popup opens at 60 s
+PASS  Rule 1: missed check-in on Briefing sets idle only (no glitch, no Glitching, cap unused)
+PASS  Rule 1: Briefing miss did not use round cap (Open Floor miss still counts as pending glitch)
+PASS  Rule 1: post-round Intermission runs attendance for unready humans
+PASS  Rule 1: missed check-in on post-round Intermission sets idle only (no glitch, no Glitching)
+PASS  Rule 2: popup open before Ready
+PASS  Rule 2: clicking Ready pauses attendance and closes open popup cleanly
+PASS  Rule 2: Ready player gets no popup or miss while waiting; unready player still gets popup
+PASS  Rule 3: both earlier-Ready and last-Ready players get fresh 60 s clock on Open Floor
+PASS  Rule 3: no popup at 59 s after leaving Briefing
+PASS  Rule 3: popup opens at exactly 60 s after leaving Briefing
+PASS  Rule 3: Glitch Report pauses everyone
+PASS  Rule 3: leaving Glitch Report sets resumeAt = 245 s (not counted from t = 165 s)
+PASS  Rule 3: no popup at 59 s after Glitch Report ended
+PASS  Rule 3: popup opens at exactly 60 s after Glitch Report ended
+PASS  Rule 4: last waiting human goes idle on Intermission (bots ready) -> advances to Level 1 Briefing
+PASS  Rule 4: no human active on Briefing (bots ready) -> Ready Check passes and advances to Open Floor
+PASS  Rule 4: 0-bot game with all humans going idle advances Briefing -> Open Floor
+PASS  Rule 5: idle human is excluded from Ready Check total (14/15)
+PASS  Rule 5: input clears idle and restores human to Ready Check total (14/16)
+PASS  Rule 5: h2 Ready waits at 15/16 until returning h1 clicks Ready
+PASS  Rule 5: returning h1 clicking Ready completes 16/16 and advances to Open Floor
+PASS  Rule 6: Open Floor opens full 15 s popup at 60 s quiet (t = 95 s)
+PASS  Rule 6: switching Open Floor -> Trial keeps popup open with 10 s remaining and no glitch
+PASS  Rule 6: popup still open at 14 s (1 s left) in Trial with no glitch
+PASS  Rule 6: miss happens only after the full 15 s countdown completes in Trial
+PASS  Rule 6: answering popup in Trial closes it with no glitch
 
-341 passed, 0 failed
+374 passed, 0 failed

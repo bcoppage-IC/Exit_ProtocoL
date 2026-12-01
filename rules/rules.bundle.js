@@ -8326,8 +8326,8 @@ const Attendance = (() => {
    still counts). Two locked glitches of any kind = Stuck. An attendance glitch never changes ANOMALIES.
    Rule code only. No screen code, no clock: the caller passes the time (ms) in, so tests can fake it.
    The screen calls activity() on every input and check() about once a second.
-   The timer runs only on screens that need input: the screen calls pause() when the intro, a briefing or
-   an intermission opens, and resume() when it closes. */
+   The timer runs on input screens and for unready players on Briefing/Intermission (countMiss: false sets idle only),
+   and pauses when a paused step opens or a player clicks Ready; resume() starts a fresh idleMs clock. */
 
 // Host dials. Defaults: 60 s idle, 15 s popup, 1 counted miss per player per round.
 const DEFAULTS = { idleMs: 60000, popupMs: 15000, maxPerRound: 1 };
@@ -8378,9 +8378,10 @@ class Attendance {
      { state: "popup", msLeft }              popup open, time left to answer
      { state: "missed", counted }            countdown ran out; timer restarts from now
      A miss only happens popupMs after the popup opened, so the player always sees the full countdown.
-     counted: true if this player was under the per-round max. Game then sends a counted miss down the
-     glitch path (Game.attendanceMiss). This class never changes the glitch count itself. */
-  check(p, now) {
+     counted: true when countMiss is true and this player was under the per-round max (false on Briefing/Intermission,
+     where a miss sets idle only with no glitch). Game then sends a counted miss down the glitch path
+     (Game.attendanceMiss). This class never changes the glitch count itself. */
+  check(p, now, { countMiss = true } = {}) {
     if (p.isStuck()) return { state: "off" };
     if (p.attendancePaused) return { state: "paused" };
     if (p.lastActivity == null && p.attendanceResumeAt == null) p.markActive(now);   // first check starts the clock
@@ -8398,7 +8399,7 @@ class Attendance {
     if (left > 0) return { state: "popup", msLeft: left };
     p.attendancePopupAt = null;
     p.attendanceMissAt = now;
-    const counted = p.attendanceMissesThisRound < maxPerRound;
+    const counted = countMiss && p.attendanceMissesThisRound < maxPerRound;
     if (counted) p.attendanceMissesThisRound += 1;
     return { state: "missed", counted };
   }
@@ -8657,10 +8658,11 @@ const STEP_NAME = { openFloor: "Open Floor", trial: "Trial", glitchReport: "Glit
                     giftWindow: "Gift window", lockIn: "Lock-in", statsUpdate: "Stats Update",
                     graduation: "Graduation", briefing: "Briefing", intermission: "Intermission" };
 
-// Steps where Attendance does not fire. Game pauses the Attendance timer for every player while in one,
-// and resumes it (fresh 60 s clock) on entering any other step. Applies to every level.
-// Briefing and intermission have no player input. Glitch Report and Stats Update end on their own (AUTO_ADVANCE).
-const PAUSED_STEPS = ["briefing", "intermission", "glitchReport", "statsUpdate"];
+// Steps where Attendance does not fire for any player. Game pauses Attendance for every player while in one,
+// and resumes it (fresh 60 s clock) when the paused state ends. Applies to every level.
+// Glitch Report and Stats Update end on their own (AUTO_ADVANCE). Briefing and Intermission run attendance
+// (idle-only misses) for unready players once the game is running, and pause per player on Ready.
+const PAUSED_STEPS = ["glitchReport", "statsUpdate"];
 
 // Steps that end on their own after this many seconds. The screen shows the countdown.
 // Glitch Report: anyone who has not accused skips. Stats Update: unplaced points are placed by the bot rule.
@@ -8733,8 +8735,8 @@ class Game {
     this._fastForwarding = false;
     this._timer = this._makeTimer(clock);
     this._ready = new ReadyCheck();
-    this.syncAttendance();   // starts in intermission: paused
     this._syncReady();
+    this.syncAttendance();   // starts in intermission before start(): paused
   }
 
   _makeTimer(clock) {
@@ -8764,7 +8766,7 @@ class Game {
   get timer() { return this._timer.current ? { ...this._timer.current } : null; }
   get running() { return this._timer.running; }
   now() { return this._timer.now(); }
-  start() { return this._timer.start(); }
+  start() { const t = this._timer.start(); this.syncAttendance(); return t; }
   /* Which timed phase should be running right now, or null. */
   timerName() {
     const s = this.step;
@@ -8899,17 +8901,26 @@ class Game {
   }
 
   /* True if this player's Attendance timer should be paused right now:
-     - a briefing or intermission (no input), or
-     - Graduation, once the player has no Round 7 points left to place (placed them all, or had 0 to place), or
-     - the game is over (results() ran). */
+     - the game is over (results() ran),
+     - Glitch Report or Stats Update (auto-advance steps),
+     - Level 0 Intermission before the game starts (intro), or Intermission after Level 7,
+     - this player already clicked Ready on the current Ready Check, or
+     - Graduation, once the player has no Round 7 points left to place (placed them all, or had 0 to place). */
   attendancePausedFor(p) {
+    if (this.over) return true;
     if (PAUSED_STEPS.includes(this.step)) return true;
+    if (this.step === "intermission" && ((this.level === 0 && !this.running) || this.level >= 7)) return true;
+    if (this._ready.key && this._ready.has(p.id)) return true;
     if (this.step === "graduation") {
       const g = this._gauntletTrial();
-      if (g && g.started) return this.over || g.finished(p);   // the Gauntlet: input counts until you finish
-      return this.over || p.earned === 0;
+      if (g && g.started) return g.finished(p);   // the Gauntlet: input counts until you finish
+      return p.earned === 0;
     }
     return false;
+  }
+  /* True when missed check-ins only set idle with no glitch (Briefing and Intermission). */
+  _attendanceIdleOnly() {
+    return this.step === "briefing" || this.step === "intermission";
   }
   /* Called on every step change, and for each player before every Attendance check
      (that is how Graduation notices points were placed). Resume gives a fresh 60 s clock. */
@@ -8930,9 +8941,10 @@ class Game {
   checkAttendance(now = this.now()) {
     const out = [];
     this.syncAttendance(now);
+    const idleOnly = this._attendanceIdleOnly();
     for (const p of this.players) {
       if (p.isBot) continue;
-      let r = this.attendance.check(p, now);
+      let r = this.attendance.check(p, now, { countMiss: !idleOnly });
       if (r.state === "missed") {
         p.idle = true;   // Part 8: any miss, counted or not; the next input clears it
         r = { ...r, ...this.attendanceMiss(p, r.counted) };
@@ -9032,7 +9044,10 @@ class Game {
   _syncReady() {
     if (this._fastForwarding) { this._ready.clear(); return; }
     const key = this._readyKey();
-    if (this._ready.openFor(key) && key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+    if (this._ready.openFor(key)) {
+      if (key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+      this.syncAttendance();
+    }
   }
   _readyActive() { return this.players.filter(p => p.isActive()); }
   /* Every active player ready (0 active: advance at once). Runs the step's normal advance. */
@@ -9052,6 +9067,7 @@ class Game {
     if (p.idle) return { ok: false, reason: "Idle players cannot ready up." };
     if (this._ready.has(p.id)) return { ok: false, reason: "Already ready." };
     this._ready.add(p.id);
+    this.syncAttendance();
     const done = this._recheckReady();
     return { ok: true, advanced: !!done, result: done ? done.result : null };
   }
@@ -9095,9 +9111,9 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.BugBashTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
+    this._syncReady();
     this.syncAttendance();
     this.refreshTimer();
-    this._syncReady();
     if (step === "graduation") this._maybeStartGauntlet();
     return step;
   }
@@ -9140,9 +9156,9 @@ class Game {
       for (const p of this.players) if (!p.isStuck()) p.earned = Math.min(Economy.POINTS.final, p.roomLeft());
     }
     this.quietHeartBuff();
-    this.syncAttendance();   // briefing: paused
-    this.refreshTimer();
     this._syncReady();
+    this.syncAttendance();
+    this.refreshTimer();
     return this.round;
   }
 
@@ -9304,10 +9320,10 @@ class Game {
         if (p.attendanceResumeAt != null && p.attendanceResumeAt > now) p.attendanceResumeAt = now;
         if (p.attendanceMissAt != null && p.attendanceMissAt > now) p.attendanceMissAt = now;
       }
-      this.syncAttendance(now);
-      this.refreshTimer();
       this._fastForwarding = false;
       this._syncReady();
+      this.syncAttendance(now);
+      this.refreshTimer();
     }
     return this.round;
   }
@@ -10589,7 +10605,6 @@ class Game {
     const unplaced = this.players.find(p => !p.isStuck() && p.earned > 0);
     if (unplaced) throw new Error(unplaced.name + " has not placed their points.");
     this.once("finishRound");
-    this.syncAttendance();   // intermission: paused
     const gritBonus = [];
     for (const p of this.players) {
       if (p.isStuck()) continue;
@@ -10600,6 +10615,7 @@ class Game {
     this.round.gritBonus = gritBonus;
     this.refreshTimer();
     this._syncReady();
+    this.syncAttendance();
     return gritBonus;
   }
 

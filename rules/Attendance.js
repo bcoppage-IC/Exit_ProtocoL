@@ -7,8 +7,8 @@
    still counts). Two locked glitches of any kind = Stuck. An attendance glitch never changes ANOMALIES.
    Rule code only. No screen code, no clock: the caller passes the time (ms) in, so tests can fake it.
    The screen calls activity() on every input and check() about once a second.
-   The timer runs only on screens that need input: the screen calls pause() when the intro, a briefing or
-   an intermission opens, and resume() when it closes. */
+   The timer runs on input screens and for unready players on Briefing/Intermission (countMiss: false sets idle only),
+   and pauses when a paused step opens or a player clicks Ready; resume() starts a fresh idleMs clock. */
 
 // Host dials. Defaults: 60 s idle, 15 s popup, 1 counted miss per player per round.
 const DEFAULTS = { idleMs: 60000, popupMs: 15000, maxPerRound: 1 };
@@ -59,9 +59,10 @@ class Attendance {
      { state: "popup", msLeft }              popup open, time left to answer
      { state: "missed", counted }            countdown ran out; timer restarts from now
      A miss only happens popupMs after the popup opened, so the player always sees the full countdown.
-     counted: true if this player was under the per-round max. Game then sends a counted miss down the
-     glitch path (Game.attendanceMiss). This class never changes the glitch count itself. */
-  check(p, now) {
+     counted: true when countMiss is true and this player was under the per-round max (false on Briefing/Intermission,
+     where a miss sets idle only with no glitch). Game then sends a counted miss down the glitch path
+     (Game.attendanceMiss). This class never changes the glitch count itself. */
+  check(p, now, { countMiss = true } = {}) {
     if (p.isStuck()) return { state: "off" };
     if (p.attendancePaused) return { state: "paused" };
     if (p.lastActivity == null && p.attendanceResumeAt == null) p.markActive(now);   // first check starts the clock
@@ -79,7 +80,7 @@ class Attendance {
     if (left > 0) return { state: "popup", msLeft: left };
     p.attendancePopupAt = null;
     p.attendanceMissAt = now;
-    const counted = p.attendanceMissesThisRound < maxPerRound;
+    const counted = countMiss && p.attendanceMissesThisRound < maxPerRound;
     if (counted) p.attendanceMissesThisRound += 1;
     return { state: "missed", counted };
   }
