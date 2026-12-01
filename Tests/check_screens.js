@@ -3204,7 +3204,7 @@ async function devJumpCases() {
         if ($("#xcsSkip")) { $("#xcsSkip").click(); await sleep(15); }   // the timeout's lose cutscene, then the end
         level7ReachedOver = gradOk && w.eval('G.over === true') &&
           /You exited Floor 60|Contract renewed/.test($("#stage").textContent) &&
-          !/Cooperative|Independent|Contrarian|Lifeline|Auditor|Exploit/i.test($("#stage").textContent.split(w.eval("G.results().find(r => r.player === ME).ending")).join("").replace(/Secret path[\s\S]*?(?=Team standings)/, "").replace(/Cohort endings[\s\S]*$/, ""));   // your own ending (for example "Lifeline complete") is yours to see
+          !/Cooperative|Independent|Contrarian|Lifeline|Auditor|Exploit/i.test($("#stage").textContent.split(w.eval("G.results().find(r => r.player === ME).ending")).join("").replace(/Secret path[\s\S]*?(?=Team standings)/, ""));   // your own ending (for example "Lifeline complete") is yours to see; other interns show only Exited or Contract renewed
         if (!level7ReachedOver) {
           allSevenWorked = false; sevenDetail += " grad7";
         }

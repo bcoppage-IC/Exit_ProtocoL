@@ -734,7 +734,7 @@ function finalResultsScreen(){
     <div class="panel"><span class="label">Secret path · ${t.path}</span><span>${ME.pathDone?"Complete. This counts as a win.":`Progress ${ME.pathProgress} / ${t.goal}`}</span></div>
   </div>
   <div class="panel tw"><span class="label">Team standings</span><table class="levels"><thead><tr><th>Place</th><th>Team</th><th>Trial wins</th></tr></thead><tbody>${standings.map(s=>`<tr><td class="n">${s.place}</td><td>${esc(s.team.name)}${s.team===MYTEAM?" (you)":""}</td><td class="n">${s.wins} / 6</td></tr>`).join("")}</tbody></table><span class="hint">Tied teams share a place.</span></div>
-  <div class="panel tw"><span class="label">Cohort endings</span><table class="levels"><thead><tr><th>Intern</th><th>Team</th><th>Outcome</th></tr></thead><tbody>${res.map(r=>`<tr><td>${esc(r.player.name)}${r.player===ME?" (you)":""}</td><td>${esc(G.teamOf(r.player).name)}</td><td>${esc(r.ending)}</td></tr>`).join("")}</tbody></table></div>
+  <div class="panel tw"><span class="label">Cohort endings</span><table class="levels"><thead><tr><th>Intern</th><th>Team</th><th>Outcome</th></tr></thead><tbody>${res.map(r=>`<tr><td>${esc(r.player.name)}${r.player===ME?" (you)":""}</td><td>${esc(G.teamOf(r.player).name)}</td><td>${esc(r.player===ME?r.ending:r.wins?"Exited":"Contract renewed")}</td></tr>`).join("")}</tbody></table><span class="hint">Other interns show only whether they got out.</span></div>
   <div class="row"><button class="btn blue" id="replay">Play again</button><button class="btn soft" id="restart">Back to sign-in</button></div>`;
 }
 function milestoneCompleteScreen({title,levelCount,locked,nextDetail}){
