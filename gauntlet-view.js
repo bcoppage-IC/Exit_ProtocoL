@@ -2,7 +2,9 @@
    The Gauntlet plays on the map, with no screen switch: a short glitch, the Host's intro, a Clue panel
    (latest clue, mistakes in this room, time left), "Investigate" in your current room, the six puzzle
    pop-ups (gauntlet-puzzles-view.js), the settle and skip choosers, JV's pop-ups, B's scatter and coin,
-   the Conference Room buzzer, and finished players as ghosts with a crown or a halo.
+   the Conference Room buzzer, the ending cutscene (exit-cutscenes.js) once your outcome is decided, and
+   finished players as ghosts with a crown or a halo. When the trial closes, the game's end screen waits
+   until your own cutscene finishes or is skipped.
 
    Data rule: reads only Game.gauntletView(ME) (with its public ghost list) and your own stats for the
    chooser, the same ME stats the HUD shows; acts only through Game.gauntlet* methods (and the existing
@@ -23,6 +25,7 @@ const GauntletView=(()=>{
   };
   const TARGET_LABEL={x:"✕",close:"Close"};
   let cache=null,cacheAt=-1e9,lastSig=null,lastGhosts=null,frameT=0;
+  let cut=null,cutGame=null;    // the ending cutscene now playing (display only) and the game it belongs to
   const drift=new Map();        // cosmetic ghost drift: name -> {x,y,dx,dy,room}
 
   const now=()=>performance.now();
@@ -52,8 +55,8 @@ const GauntletView=(()=>{
       case "conf":return{who:"Keycard",text:"Keycard in hand. The big red button waits where the meetings happen."};
       default:return{who:"Floor 60",text:"Keep moving."};
     }}
-  /* Placeholder outcome line (the ending cutscenes are wired next session). */
-  function outcomeLine(v){return v.outcome==="win"?"You won. Buzzer pressed in time, checks passed. (The ending plays here next session.)":"Your run is over: contract renewed. (The ending plays here next session.)"}
+  /* The Clue panel line once your run is over. */
+  function outcomeLine(v){return v.outcome==="win"?"You got out. Wander the floor as a ghost until the timer ends.":"Contract renewed. Wander the floor as a ghost until the timer ends."}
 
   /* ---------- sprites: JV and B (original, same sprite grid and palette as everyone) ---------- */
   const JV_PRESET={body:0,skin:3,hair:0,hairC:7,top:9,topS:2,bot:2,botS:2,hat:1,extra:5,acc:4};
@@ -101,7 +104,7 @@ const GauntletView=(()=>{
 
   /* ---------- the map's use button ---------- */
   function freeze(){const v=view();if(!v)return false;const x=u();
-    return !!(v.popups.length||v.coin!=null||v.pendingSettle||(!x.hostDone&&!v.finished)||(x.open&&v.roomOpen&&!v.finished)||x.showOutcome)}
+    return !!(v.popups.length||v.coin!=null||v.pendingSettle||(!x.hostDone&&!v.finished)||(x.open&&v.roomOpen&&!v.finished)||cut!==null)}
   function useAction(rid){
     const v=view();if(!v||v.finished||freeze())return{label:"USE",ok:false};
     if(!v.canAct||v.isIdle||v.isStuck)return{label:"Investigate",ok:false};
@@ -170,9 +173,20 @@ const GauntletView=(()=>{
       <button type="button" class="xclose" id="gtClose" aria-label="Close">✕</button>
       <span class="label">Conference Room · Emergency button</span><p class="gt-instr">Press the big red button to end your run. The checks are read the moment you press.</p>
       <button type="button" class="gt-buzzer" id="gtBuzzer" aria-label="Press the big red buzzer">PRESS</button></div></div>`}
-  function outcomeHTML(v){return `<div class="gt-ov" role="dialog" aria-modal="true" aria-label="Your outcome"><div class="gt-modal gt-out">
-      <span class="label">Outcome · placeholder</span><h3 class="gt-outh ${v.outcome==="win"?"win":"lose"}">${v.outcome==="win"?"WIN":"LOSE"}</h3><p>${esc(outcomeLine(v))}</p>
-      <div class="row"><button type="button" class="btn green" id="gtOutClose">Walk the floor as a ghost</button></div></div></div>`}
+  /* ---------- the ending cutscene ----------
+     Plays once per run, as soon as the rules have decided your outcome: at the buzzer, or when the
+     timer closes on an unfinished run (always "lose" then). It only reads the decided outcome. */
+  function needCut(v){return !!(v&&v.started&&v.finished&&(v.outcome==="win"||v.outcome==="lose")&&!u().cutSeen)}
+  function startCut(v){
+    if(typeof ExitCutscenes==="undefined")return;
+    u().cutSeen=true;cutGame=G;
+    cut=ExitCutscenes.play({outcome:v.outcome,avatar:()=>avatarSVG(S.av,{label:S.name}),
+      elevator:typeof elevatorPreviewHTML==="function"?elevatorPreviewHTML:null,
+      onDone:()=>{const same=cutGame===G;cut=null;cutGame=null;if(same)render()}})}
+  function playing(){return cut!==null}
+  /* After the trial closes: hold the end screen while your cutscene plays (or is about to). */
+  function endHold(){if(cut)return true;if(!G||!ME||!G.over)return false;fresh();return needCut(view())}
+  function endHoldHTML(){return `<div><span class="chip g">Graduation Gauntlet</span><h2 style="margin-top:8px">Time is up</h2></div><p class="hint" id="gtEndHold">Your ending plays first. The results follow when it ends.</p>`}
   function hostHTML(){const x=u(),i=Math.min(x.hostLine||0,HOST_LINES.length-1),last=i>=HOST_LINES.length-1,d=Math.round(since(x.hostStart));
     return `<div class="gt-glitch" style="animation-delay:-${d}ms" aria-hidden="true"></div>
     <div class="gt-host" style="animation-delay:-${d}ms" role="dialog" aria-label="The Host">${vnBox("the Host","Level 7 · Graduation Gauntlet",`<div class="vnportrait">${hostSVG({head:true})}</div>`,HOST_LINES[i],i,HOST_LINES.length,`<div class="row"><button type="button" class="btn ${last?"red":"green"} sm" id="gtHostNext">${last?"Start ▶":"Continue ▶"}</button></div>`)}</div>`}
@@ -185,7 +199,6 @@ const GauntletView=(()=>{
     else if(v.coin!=null)top=coinHTML(v);
     else if(v.pendingSettle)top=settleHTML(v);
     else if(!x.hostDone&&!v.finished)top=hostHTML();
-    else if(x.showOutcome&&v.finished)top=outcomeHTML(v);
     else if(x.open&&v.roomOpen&&!v.finished)top=v.currentRoom==="conf"?(v.buzzerReady?buzzerHTML():""):v.puzzle?puzzleHTML(v):"";
     const b=x.bAt!=null&&since(x.bAt)<5000?`<div class="gt-b" style="animation-delay:-${Math.round(since(x.bAt))}ms" aria-live="polite">${bSVG()}<b class="gt-tag">B</b><span class="gt-bubble">${esc(B_LINE)}</span></div>`:"";
     const att=x.attemptAt!=null&&since(x.attemptAt)<7000?`<div class="gt-attempt" style="animation-delay:-${Math.round(since(x.attemptAt))}ms" aria-live="polite"><b>ATTEMPT_01:</b> “${esc(ATTEMPT_LINE)}”</div>`:"";
@@ -200,7 +213,7 @@ const GauntletView=(()=>{
     if(v.popups.length&&!x.jvSeen){x.jvSeen=true;x.jvAt=now();x.open=false}
     if(v.scatter&&!x.bSeen){x.bSeen=true;x.bAt=now();x.open=false;x.skipMode=false;const r=roomOf(v.scatter);if(r){S.pos={x:r.spots[0][0],y:r.spots[0][1]}}}
     if(v.rooms[1]&&["settled","skipped"].includes(v.rooms[1].status)&&!x.attemptSeen){x.attemptSeen=true;x.attemptAt=now()}
-    if(v.finished&&!x.outSeen){x.outSeen=true;x.showOutcome=true;x.open=false}}
+    if(v.finished)x.open=false}
   function screenHTML(){fresh();const v=view();sync(v);
     return `<div class="row gt-head"><div><span class="chip g">Graduation Gauntlet</span><h2 style="margin-top:8px">Crack the simulation, ${esc(S.name)}</h2></div></div>${worldHTML("gauntlet")}`}
 
@@ -211,9 +224,10 @@ const GauntletView=(()=>{
   /* Pop-ups go to a top-level box so they sit above the stat bar and the bottom bar (the map's
      scroll area is its own layer). Cleared on every redraw. */
   function topBox(){let t=document.getElementById("gtTop");if(!t){t=document.createElement("div");t.id="gtTop";document.body.appendChild(t)}return t}
-  function cleanup(){const t=document.getElementById("gtTop");if(t)t.innerHTML=""}
+  function cleanup(){const t=document.getElementById("gtTop");if(t)t.innerHTML="";if(cut&&cutGame!==G)cut.skip()}   /* a new game never inherits an old cutscene */
   function hoist(){const t=topBox();t.innerHTML="";for(const el of document.querySelectorAll("#world .gt-ov, #world .gt-jv, #world .gt-host, #world .gt-glitch, #world .gt-b"))t.appendChild(el)}
   function bind(){
+    fresh();{const v=view();if(needCut(v))startCut(v)}   /* your outcome was just decided: play your ending */
     if(!on())return;hoist();const v=view(),x=u();lastSig=sig(v);lastGhosts=JSON.stringify(otherGhosts(v));
     const hn=$("#gtHostNext");if(hn){hn.onclick=()=>{if((x.hostLine||0)>=HOST_LINES.length-1){x.hostDone=true;toast("New clue on the Clue panel.")}else{x.hostLine=(x.hostLine||0)+1;sndCall("sfx","advance")}render()};hn.focus()}
     on1("#gtClose",()=>{x.open=false;x.msg="";x.skipMode=false;render()});
@@ -225,7 +239,6 @@ const GauntletView=(()=>{
     $$("[data-gt-coin]").forEach(b=>b.onclick=()=>{const r=G.gauntletApplyCoin(ME,b.dataset.gtCoin);fresh();x.msg=r.ok?"":r.reason;render()});
     $$("[data-gt-pop]").forEach(b=>b.onclick=()=>{G.gauntletClosePopup(ME,b.dataset.gtPop,b.dataset.gtTgt);fresh();render()});
     on1("#gtBuzzer",()=>{const r=G.gauntletPressBuzzer(ME);fresh();if(!r.ok)toast(r.reason);sndCall("sfx",r.ok?"advance":"error");render()});
-    on1("#gtOutClose",()=>{x.showOutcome=false;render()});
     if(v&&v.puzzle&&x.open&&!v.pendingSettle&&!v.popups.length&&v.coin==null)GauntletPuzzlesView.bind(v.puzzle,x,answer,render);
     const first=document.querySelector(".gt-ov input:not([disabled])");if(first&&!first.value)first.focus()}
   function on1(sel,fn){const e=$(sel);if(e)e.onclick=fn}
@@ -245,7 +258,7 @@ const GauntletView=(()=>{
 
   addEventListener("keydown",e=>{if(e.key!=="Escape"&&e.key!=="Esc")return;if(!on())return;const x=u(),v=view();
     if(v&&v.popups.length)return;   /* pop-ups close only with their own buttons */
-    if(x.open){x.open=false;x.msg="";x.skipMode=false;render()}else if(x.showOutcome){x.showOutcome=false;render()}});
+    if(x.open){x.open=false;x.msg="";x.skipMode=false;render()}});
 
-  return {on,view,cleanup,screenHTML,layerHTML,svgLayer,meGhost,frame,freeze,useAction,use,onRoom,bind,pulse,devPlaceInRoom};
+  return {on,view,cleanup,endHold,endHoldHTML,playing,screenHTML,layerHTML,svgLayer,meGhost,frame,freeze,useAction,use,onRoom,bind,pulse,devPlaceInRoom};
 })();

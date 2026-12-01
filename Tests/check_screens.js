@@ -212,7 +212,9 @@ async function fullSevenLevelGame() {
       for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(2); }
       next(); await sleep(30); // Lock in final points -> the Gauntlet starts on the same step
       check("Locking the final points starts the Graduation Gauntlet on the map", w.eval('G.step === "graduation" && G.timer.name === "gauntlet" && G.gauntletView(ME).started') && !!$("#world") && !!$("#gtClue") && $("#stage").textContent.includes("Graduation Gauntlet"));
-      finishTimedStep("gauntlet"); await sleep(30); // the 8:30 runs out -> Final Results
+      finishTimedStep("gauntlet"); await sleep(30); // the 8:30 runs out: your (lose) cutscene first
+      check("Level 7 timeout: your ending cutscene (lose, or win with a completed secret path) plays before the end screen", !!$(".xcs") && $(".xcs").dataset.outcome === w.eval("G.exitOutcome(ME)") && !!$("#gtEndHold") && !/Game over/.test($("#stage").textContent), w.eval("G.exitOutcome(ME)"));
+      $("#xcsSkip").click(); await sleep(30);                    // Skip -> Final Results
       const fin = w.eval('({ over: G.over, ending: ME.ending(), players: G.players.length, teams: G.teams.map(t => t.name) })');
       const finalText = $("#stage").textContent;
       check(
@@ -3199,6 +3201,7 @@ async function devJumpCases() {
         next(); await sleep(15);
         finishTimedStep("graduation"); await sleep(15);   // only if someone still had points to place
         finishTimedStep("gauntlet"); await sleep(15);
+        if ($("#xcsSkip")) { $("#xcsSkip").click(); await sleep(15); }   // the timeout's lose cutscene, then the end
         level7ReachedOver = gradOk && w.eval('G.over === true') &&
           /You exited Floor 60|Contract renewed/.test($("#stage").textContent) &&
           !/Cooperative|Independent|Contrarian|Lifeline|Auditor|Exploit/i.test($("#stage").textContent.split(w.eval("G.results().find(r => r.player === ME).ending")).join("").replace(/Secret path[\s\S]*?(?=Team standings)/, "").replace(/Cohort endings[\s\S]*$/, ""));   // your own ending (for example "Lifeline complete") is yours to see
@@ -5040,7 +5043,7 @@ async function level7GauntletCases() {
   next(); await sleep(40);                                        // lock in: everyone has placed -> the Gauntlet starts
   w.eval("window.__t = G.now(); G._timer.clock = () => window.__t; window.__t0 = window.__t;");
   /* move the clock; the tester counts as active (a real player clicks and types the whole time) */
-  const at = s => w.eval(`window.__t = window.__t0 + ${s * 1000}; G.activity(ME); G.tick(window.__t); GauntletView.pulse();`);
+  const at = s => w.eval(`window.__t = window.__t0 + ${s * 1000}; G.activity(ME); const c = G.tick(window.__t); if (c.length) afterClose(c); else GauntletView.pulse();`);
   const st = () => w.eval("JSON.stringify(G.round.trial.toJSON().players.find(([id]) => id === ME.id)[1])");
   const me = () => JSON.parse(st());
   const pz = () => { const s = me(); return s.puzzles[s.cur]; };
@@ -5210,8 +5213,8 @@ async function level7GauntletCases() {
   check("Conference Room: Investigate shows a big red buzzer", !!$("#gtBuzzer") && /emergency button/i.test($(".gt-buzz").textContent));
   $("#gtBuzzer").click(); await sleep(30);
   const out = gv();
-  check("the buzzer calls Game and the placeholder outcome shows", out.finished && !!$(".gt-out") && $(".gt-outh").textContent === (out.outcome === "win" ? "WIN" : "LOSE") && /next session/.test($(".gt-out").textContent), out.outcome);
-  $("#gtOutClose").click(); await sleep(25);
+  check("the buzzer calls Game and your ending cutscene plays (the outcome the rules decided)", out.finished && !!$(".xcs") && $(".xcs").dataset.outcome === out.outcome, out.outcome);
+  $("#xcsSkip").click(); await sleep(25);
   check("finished: your avatar is a translucent ghost with a crown or halo, and cannot interact",
     !!$("#wme .gt-me-ghost") && !!$(out.outcome === "win" ? "#wme .gt-crown" : "#wme .gt-halo") && !w.eval("useAction().ok") && !w.eval("GauntletView.freeze()"));
   w.eval('GauntletView.devPlaceInRoom("kitchen")'); await sleep(60);
@@ -5229,6 +5232,98 @@ async function level7GauntletCases() {
   check("the screen never wrote game state: answers and choices all went through Game.gauntlet* (rules saved them)", me().finished && me().rooms.slice(1, 7).every(r => ["settled", "skipped"].includes(r.status)));
   w.eval("G._timer.clock = () => Date.now() + (G._testClockOffset || 0);");
   finishTimedStep("gauntlet"); await sleep(40);
+  check("the trial closes after your cutscene already played: straight to the end screen", !$(".xcs") && /Game over/.test($("#stage").textContent));
+}
+
+/* Level 7 endings: Level 6 unlocks Level 7; the buzzer plays the win or lose cutscene (Skip works, the
+   lose one runs to the elevator scene), the player comes back as a crowned or haloed ghost, a timeout
+   plays the lose cutscene before the end screen, and a cutscene still playing when the timer ends
+   finishes (or is skipped) before the end screen. The clock moves with G.tick(time); each jump also
+   counts as input so the attendance check never marks the tester idle. */
+async function level7EndingCases() {
+  /* Level 6 ending unlocks Level 7 */
+  w.eval("devJump(6);"); await sleep(30);
+  next(); ready(); await sleep(20);                         // -> Open Floor
+  finishTimedStep("openFloor"); await sleep(20);            // -> Bug Bash
+  finishTimedStep("bugBash"); await sleep(20);
+  next(); ready(); await sleep(20);                         // All-hands -> Glitch Report
+  if ($("#skipAcc")) { $("#skipAcc").click(); await sleep(15); }
+  finishTimedStep("glitchReport"); await sleep(20);
+  finishTimedStep("giftWindow"); await sleep(20);           // -> Stats Update
+  for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(x => !x.disabled); if (!b) break; b.click(); await sleep(2); }
+  next(); await sleep(20);
+  finishTimedStep("statsUpdate"); await sleep(30);
+  check("Level 6 ending unlocks Level 7: Start Level 7 is ready", /Start Level 7/.test($("#navNext").textContent) && !$("#navNext").disabled, $("#navNext").textContent);
+  next(); ready(); await sleep(30);
+  check("Start Level 7 opens the Level 7 briefing", w.eval('G.level === 7 && G.step === "briefing"'));
+
+  /* a fresh Level 7 run up to the Gauntlet, with the clock under test control */
+  const start = async () => {
+    w.eval("devJump(7);"); await sleep(30);
+    next(); ready(); await sleep(30);
+    for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(x => !x.disabled); if (!b) break; b.click(); await sleep(2); }
+    next(); await sleep(40);
+    for (let i = 0; i < 3 && $("#gtHostNext"); i++) { $("#gtHostNext").click(); await sleep(15); }
+    w.eval("window.__t = G.now(); window.__t0 = window.__t; G._timer.clock = () => window.__t;");
+  };
+  const at = s => w.eval(`window.__t = window.__t0 + ${s * 1000}; G.activity(ME); const c = G.tick(window.__t); if (c.length) afterClose(c); else GauntletView.pulse();`);
+  /* clear rooms 1 to 6 through Game (test shortcut), then Investigate the Conference Room on screen */
+  const toConf = async () => {
+    w.eval(`(() => { const cur = () => G.round.trial.toJSON().players.find(([id]) => id === ME.id)[1];
+      for (let r = 1; r <= 6; r++) { const s = cur(); G.gauntletOpenRoom(ME, EP.GAUNTLET.ROOMS[s.cur].id);
+        for (let k = 0; k < 40; k++) { const s2 = cur(); const res = G.gauntletAnswer(ME, EP.GauntletPuzzles.fromJSON(s2.puzzles[s2.cur]).botMove(false)); if (!res.ok || res.correct) break; }
+        const pay = EP.Player.KEYS.reduce((m, k) => (ME.attrs[k] > ME.attrs[m] ? k : m), "focus");
+        const rew = EP.Player.KEYS.find(k => ME.max(k) - ME.attrs[k] >= 3) || EP.Player.KEYS.find(k => ME.max(k) > ME.attrs[k]) || "focus";
+        G.gauntletSettle(ME, pay, rew); } })(); render();`);
+    await sleep(20);
+    w.eval('GauntletView.devPlaceInRoom("conf"); doUse();'); await sleep(25);
+  };
+  const graduating = () => w.eval("ME.pathDone = false; EP.Player.KEYS.forEach(k => ME.setAttrsForTest({ [k]: Math.min(6, ME.max(k)) }));");
+  const failing = () => w.eval("ME.pathDone = false; EP.Player.KEYS.forEach(k => ME.setAttrsForTest({ [k]: 1 }));");
+  const waitFor = async (fn, ms) => { for (let t = 0; t < ms; t += 200) { if (fn()) return true; await sleep(200); } return fn(); };
+
+  /* 1. buzzer -> win */
+  await start(); await toConf(); graduating();
+  $("#gtBuzzer").click(); await sleep(40);
+  check("buzzer with graduating stats: the win cutscene plays (the Conference Room first)", !!$(".xcs") && $(".xcs").dataset.outcome === "win" && /Conference Room/.test($("#xcsCap").textContent) && w.eval('G.gauntletView(ME).outcome') === "win");
+  check("the cutscene only reads the game: nothing to act on while it plays", w.eval("GauntletView.freeze() && !useAction().ok"));
+  $("#xcsSkip").click(); await sleep(40);
+  check("Skip ends it; the player is back on the map as a crowned ghost while the timer runs", !$(".xcs") && !w.eval("G.over") && !!$("#wme .gt-me-ghost") && !!$("#wme .gt-crown") && /You got out/.test($("#gtClueText").textContent));
+  at(511); await sleep(40);
+  check("the timer closes: the game reaches its end screen (no second cutscene)", !$(".xcs") && /Game over/.test($("#stage").textContent) && /You exited Floor 60/.test($("#stage").textContent) && /Graduated/.test($("#stage").textContent));
+  const fin = $("#stage").innerHTML;
+  check("the final results show no exact scores, no other players' stats and no bot flags", !/isBot|\bbot\b|Score \d|score \d/i.test(fin) && $$("#stage table.levels").length === 2 && !/data-attr|"attrs"/.test(fin));
+
+  /* 2. buzzer -> lose, played through to the elevator scene */
+  await start(); await toConf(); failing();
+  $("#gtBuzzer").click(); await sleep(40);
+  check("buzzer without the checks: the lose cutscene plays", !!$(".xcs") && $(".xcs").dataset.outcome === "lose" && w.eval('G.gauntletView(ME).outcome') === "lose");
+  log("letting the lose cutscene play (about 20 s)");
+  const elev = await waitFor(() => !!$(".xcs .xcs-elev"), 22000);
+  check("the lose cutscene plays through to the elevator arrival scene", elev && /Floor 60|▲/.test($(".xcs").textContent));
+  const ended = await waitFor(() => !$(".xcs"), 8000);
+  check("after it ends, a ghost with a halo on the map while the timer runs", ended && !w.eval("G.over") && !!$("#wme .gt-me-ghost") && !!$("#wme .gt-halo") && /Contract renewed/.test($("#gtClueText").textContent));
+  at(511); await sleep(40);
+  check("the timer closes: end screen, Contract renewed", /Game over/.test($("#stage").textContent) && /Contract renewed/.test($("#stage").textContent) && !$(".xcs"));
+
+  /* 3. the timer ends before the player finishes (no completed secret path: that would still win) */
+  await start(); w.eval("ME.pathDone = false;");
+  at(511); await sleep(40);
+  check("timeout before finishing: the lose cutscene plays and the end screen waits", !!$(".xcs") && $(".xcs").dataset.outcome === "lose" && !!$("#gtEndHold") && !/Game over/.test($("#stage").textContent),
+    JSON.stringify({ xcs: !!$(".xcs"), hold: !!$("#gtEndHold"), over: w.eval("G.over"), step: w.eval("S.step"), gstep: w.eval("G.step"), fin: w.eval("(G.gauntletView(ME) || {}).finished"), seen: w.eval("JSON.stringify(S.trialUI.gt && S.trialUI.gt.cutSeen)"), stage: $("#stage").textContent.slice(0, 80) }));
+  $("#xcsSkip").click(); await sleep(40);
+  check("after Skip: the game's end screen", !$(".xcs") && /Game over/.test($("#stage").textContent));
+
+  /* 4. a cutscene still playing when the timer ends */
+  await start(); await toConf(); graduating();
+  $("#gtBuzzer").click(); await sleep(40);                  // the cutscene runs in real time...
+  at(511); await sleep(60);                                 // ...while the game clock jumps past the deadline
+  check("the timer ends mid-cutscene: the cutscene keeps playing and the end screen waits", !!$(".xcs") && $(".xcs").dataset.outcome === "win" && w.eval("G.over") && !!$("#gtEndHold") && !/Game over/.test($("#stage").textContent));
+  await sleep(600);
+  check("still playing a moment later (never cut off by the timer)", !!$(".xcs") && !!$("#gtEndHold"));
+  $("#xcsSkip").click(); await sleep(40);
+  check("once it is skipped, the end screen shows", !$(".xcs") && /Game over/.test($("#stage").textContent) && /You exited Floor 60/.test($("#stage").textContent));
+  w.eval("G._timer.clock = () => Date.now();");
 }
 
 /* Step 7: Level 6 writing/vote owned by Game, Bots.hooks, castVote close rules, judgedView privacy, and clean screens. */
@@ -5812,6 +5907,7 @@ async function step11ScoringAndStandingsCases() {
       G.placeAllRemaining();
       G.results();
       S.step = 9; render();
+      const skip = document.querySelector("#xcsSkip"); if (skip) skip.click();   // the Level 7 ending cutscene plays first
     })()`);
     await sleep(15);
     const finalPlaces = $$("#stage table.levels tbody tr")[0] ?
@@ -5964,7 +6060,7 @@ w.addEventListener("load", async () => {
     const nm = $("#nm"); nm.value = "Tester"; nm.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(50);
     next(); await sleep(50);
     await creation();
-    if (process.env.SCREENS_ONLY === "level7") { log("only: Level 7 Graduation Gauntlet"); await level7GauntletCases(); throw null; }   // quick dev loop
+    if (process.env.SCREENS_ONLY === "level7") { log("only: Level 7 Graduation Gauntlet"); await level7GauntletCases(); await level7EndingCases(); throw null; }   // quick dev loop
     log("run 1");
     await level1(0);
     await fullscreen();
@@ -6033,6 +6129,8 @@ w.addEventListener("load", async () => {
     await level7PreviewCases();
     log("run 30: Level 7 Graduation Gauntlet on the map (rooms, puzzles, choosers, JV, B, buzzer, ghosts)");
     await level7GauntletCases();
+    log("run 31: Level 7 endings (Level 6 unlocks 7, win and lose cutscenes, ghosts, timeout, end screen)");
+    await level7EndingCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

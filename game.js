@@ -779,7 +779,7 @@ function gauntletPlaceholder(gv){
   <p>${gv.finished?"You are done. Your run is over.":"Your current room: <b>"+esc(gv.currentRoomName)+"</b>."} The Gauntlet runs in the rules for now; its screens are being built.</p>
   <div class="cols">${gv.rooms.filter(r=>r.id!=="host").map(r=>`<div class="row" style="justify-content:space-between"><span>${esc(r.name)}</span><b>${label[r.status]||r.status}</b></div>`).join("")}</div></div>`}
 V[9]=()=>{
-  if(G&&G.over)return END_SCREENS[7]();
+  if(G&&G.over)return typeof GauntletView!=="undefined"&&GauntletView.endHold()?GauntletView.endHoldHTML():END_SCREENS[7]();   /* Level 7: your ending cutscene first */
   if((R().n===2||R().n===3)&&roundDone())return END_SCREENS[R().n]();
   const left=placeLeft();const t=T();const got=ME.earned+ME.placedThisRound;const nx=EP.Round.LEVELS[R().n]||null;
   if(R().isFinal){

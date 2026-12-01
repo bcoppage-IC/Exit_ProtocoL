@@ -676,7 +676,6 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 @keyframes gtflip{from{transform:rotateY(540deg)}}
 .gt-buzzer{justify-self:center;width:180px;height:180px;border-radius:50%;border:8px solid var(--edge);background:radial-gradient(circle at 40% 35%,#ff6b7d,var(--red) 55%,var(--red2));color:#fff;font-family:var(--cond);font-weight:800;font-size:2rem;letter-spacing:.1em;box-shadow:0 10px 0 var(--edge)}
 .gt-buzzer:active{transform:translateY(6px);box-shadow:0 4px 0 var(--edge)}
-.gt-outh{margin:0;font-family:var(--cond);font-size:2.4rem}.gt-outh.win{color:var(--ok)}.gt-outh.lose{color:var(--bad)}
 /* puzzles: All Skate */
 .gt-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .gt-card{display:grid;gap:4px;text-align:left;background:var(--frame2);color:var(--ink);border:3px solid var(--edge);border-radius:10px;padding:8px;font:inherit}
