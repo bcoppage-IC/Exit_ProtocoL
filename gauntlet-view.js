@@ -42,11 +42,11 @@ const GauntletView=(()=>{
   function clue(v){
     if(!v)return{who:"Floor 60",text:"You have no run in this Gauntlet."};
     if(v.finished)return{who:"Outcome",text:outcomeLine(v)};
-    if(!u().hostDone)return{who:"the Host",text:"Listen to the Host first."};
+    if(!u().hostDone)return{who:"Marc",text:"Listen to Marc first."};
     if(v.isStuck||v.isIdle||!v.canAct)return{who:"Floor 60",text:"You can't act right now."};
     const note=id=>{const n=(v.notes||[]).find(x=>x.roomId===id);return n?n.text:null};
     switch(v.currentRoom){
-      case "allskate":return{who:"the Host",text:"Roll to the room that skates with no wheels."};
+      case "allskate":return{who:"Marc",text:"Roll to the room that skates with no wheels."};
       case "reception":return{who:"ATTEMPT_01",text:ATTEMPT_LINE};
       case "kitchen":return{who:"Your badge",text:"Your badge spelled the next stop. Someone is chatting where the snacks are."};
       case "breakout":return{who:"NULL",text:note("kitchen")||"Someone keeps slipping in and out of the Breakout Room."};
@@ -189,7 +189,7 @@ const GauntletView=(()=>{
   function endHoldHTML(){return `<div><span class="chip g">Graduation Gauntlet</span><h2 style="margin-top:8px">Time is up</h2></div><p class="hint" id="gtEndHold">Your ending plays first. The results follow when it ends.</p>`}
   function hostHTML(){const x=u(),i=Math.min(x.hostLine||0,HOST_LINES.length-1),last=i>=HOST_LINES.length-1,d=Math.round(since(x.hostStart));
     return `<div class="gt-glitch" style="animation-delay:-${d}ms" aria-hidden="true"></div>
-    <div class="gt-host" style="animation-delay:-${d}ms" role="dialog" aria-label="The Host">${vnBox("the Host","Level 7 · Graduation Gauntlet",`<div class="vnportrait">${hostSVG({head:true})}</div>`,HOST_LINES[i],i,HOST_LINES.length,`<div class="row"><button type="button" class="btn ${last?"red":"green"} sm" id="gtHostNext">${last?"Start ▶":"Continue ▶"}</button></div>`)}</div>`}
+    <div class="gt-host" style="animation-delay:-${d}ms" role="dialog" aria-label="Marc, the Host">${vnBox("Marc","The Host · Graduation Gauntlet",`<div class="vnportrait">${hostSVG({head:true})}</div>`,HOST_LINES[i],i,HOST_LINES.length,`<div class="row"><button type="button" class="btn ${last?"red":"green"} sm" id="gtHostNext">${last?"Start ▶":"Continue ▶"}</button></div>`)}</div>`}
 
   /* The map layer: the Clue panel plus whichever pop-up is up (one at a time, most urgent first). */
   function layerHTML(){

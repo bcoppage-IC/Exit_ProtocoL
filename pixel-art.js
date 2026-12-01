@@ -101,7 +101,7 @@ const WTABS=[["body","Character"],["hair","Hair"],["outfit","Outfit"],["acc","Ac
 
 /* ---------- character = Pixel Intern (sprite engine above) ---------- */
 function avatarSVG(a,o={}){return sprite(a,{head:o.head,legs:o.legs,label:o.label,holo:o.holo,ghost:o.ghost,holoC:o.holoC,cell:10,attrs:(o.extra||"")+(o.style?` style="${o.style}"`:"")})}
-/* ---------- the Host (Level 7 riddle host) ----------
+/* ---------- Marc, the Host (Level 7 riddle host) ----------
    Same sprite grid and palette as everyone else: bald (no hair), light skin, broad build, a green
    suit over a white open-collar shirt, navy pants, a short gray goatee and stubble, and a purple
    wand shaped like a question mark in his right hand. No hat, no mask, no pattern on the suit. */
@@ -120,7 +120,7 @@ function hostPaint(set,R,c){
   /* purple question-mark wand: hook on top, stem down into his hand */
   set(13,5,PL);set(14,5,P);set(15,6,P);set(15,7,P);set(14,8,P);set(14,9,P);for(let y=10;y<=18;y++)set(14,y,y===10?PL:P);
 }
-function hostSVG(o={}){return sprite(HOST_PRESET,{head:o.head,label:"the Host",cell:10,paint:hostPaint,attrs:(o.extra||"")+(o.style?` style="${o.style}"`:"")})}
+function hostSVG(o={}){return sprite(HOST_PRESET,{head:o.head,label:"Marc, the Host",cell:10,paint:hostPaint,attrs:(o.extra||"")+(o.style?` style="${o.style}"`:"")})}
 /* ---------- instructors ---------- */
 function screenhead(c,scr,face){const F={happy:`<path d="M44 34 l5 -5 l5 5 M66 34 l5 -5 l5 5" stroke="${scr}" stroke-width="4" fill="none"/><rect x="50" y="43" width="20" height="3" fill="${scr}"/>`,
   talk:`<rect x="45" y="27" width="8" height="8" fill="${scr}"/><rect x="67" y="27" width="8" height="8" fill="${scr}"/><rect x="52" y="41" width="16" height="7" fill="${scr}"/>`,

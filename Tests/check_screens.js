@@ -5006,7 +5006,7 @@ async function level7PreviewCases() {
   key(8); await sleep(40);
   const hp = $("#hostPrev");
   check("Ctrl+Shift+8 opens the Host on the map with his speech box",
-    !!hp && !!hp.querySelector('svg[aria-label="the Host"]') && /the Host/.test(hp.textContent) && /Welcome, intern! Rules in a riddle/.test(hp.querySelector(".vnl").textContent));
+    !!hp && !!hp.querySelector('svg[aria-label="Marc, the Host"]') && /Marc/.test(hp.querySelector(".vnh").textContent) && /Welcome, intern! Rules in a riddle/.test(hp.querySelector(".vnl").textContent));
   $("#hostNext").click(); await sleep(30);
   check("Continue shows the second rules line (skip, the 8:30 clock)", /8:30/.test($("#hostPrev .vnl").textContent) && !/Done/.test($("#hostNext").textContent));
   $("#hostNext").click(); await sleep(30);
@@ -5058,7 +5058,7 @@ async function level7GauntletCases() {
   };
   check("Level 7: no trial window; the Gauntlet runs on the map at Graduation with its 8:30 timer",
     w.eval('S.step === 9 && G.step === "graduation" && G.timer.name === "gauntlet"') && !!$("#world") && !!$("#gtClue") && !$("#gauntletPlaceholder"));
-  check("the glitch plays and the Host's intro shows in the NPC dialog style", !!$(".gt-glitch") && !!$(".gt-host .vn") && /Welcome, intern! Rules in a riddle/.test($(".gt-host .vnl").textContent) && !!$('.gt-host svg[aria-label="the Host"]'));
+  check("the glitch plays and the Host's intro shows in the NPC dialog style", !!$(".gt-glitch") && !!$(".gt-host .vn") && /Welcome, intern! Rules in a riddle/.test($(".gt-host .vnl").textContent) && !!$('.gt-host svg[aria-label="Marc, the Host"]') && /Marc/.test($(".gt-host .vnh").textContent));
   check("movement and Investigate wait while the Host talks", w.eval("GauntletView.freeze() && !useAction().ok"));
   for (let i = 0; i < 3; i++) { $("#gtHostNext").click(); await sleep(20); }
   check("closing the Host shows the first clue on the Clue panel (clue, mistakes, time left)",

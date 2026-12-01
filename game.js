@@ -1045,11 +1045,11 @@ const HOST_AT={x:420,y:740};
 let hostLine=0;
 function hostMapSVG(){
   const svg=worldSVG().replace(/viewBox="[^"]*"/,'viewBox="150 500 620 400"');
-  const host=`<g transform="translate(${HOST_AT.x} ${HOST_AT.y})"><ellipse cx="0" cy="2" rx="26" ry="8" fill="rgba(0,0,0,.35)"/>${hostSVG({extra:' x="-30" y="-100" width="60" height="101"'})}<text y="24" text-anchor="middle" font-family="Pixelify Sans,monospace" font-weight="700" font-size="17" fill="#c9a4ff" stroke="#0b0e13" stroke-width="4" paint-order="stroke">the Host</text></g>`;
+  const host=`<g transform="translate(${HOST_AT.x} ${HOST_AT.y})"><ellipse cx="0" cy="2" rx="26" ry="8" fill="rgba(0,0,0,.35)"/>${hostSVG({extra:' x="-30" y="-100" width="60" height="101"'})}<text y="24" text-anchor="middle" font-family="Pixelify Sans,monospace" font-weight="700" font-size="17" fill="#c9a4ff" stroke="#0b0e13" stroke-width="4" paint-order="stroke">Marc · Host</text></g>`;
   const at=svg.lastIndexOf("</svg>");return svg.slice(0,at)+host+svg.slice(at)}
 function hostPreviewHTML(){const last=hostLine>=HOST_LINES.length-1;
   return `<div class="hostprev-box"><div class="hostprev-map">${hostMapSVG()}</div><button type="button" class="btn soft sm hostprev-close" id="hostPrevClose" aria-label="Close the Host preview">Close ✕</button>
-  ${vnBox("the Host","Level 7 · Riddle",`<div class="vnportrait">${hostSVG({head:true})}</div>`,HOST_LINES[hostLine],hostLine,HOST_LINES.length,`<div class="row"><button type="button" class="btn ${last?"soft":"green"} sm" id="hostNext">${last?"Done ✕":"Continue ▶"}</button></div>`)}</div>`}
+  ${vnBox("Marc","The Host · Level 7",`<div class="vnportrait">${hostSVG({head:true})}</div>`,HOST_LINES[hostLine],hostLine,HOST_LINES.length,`<div class="row"><button type="button" class="btn ${last?"soft":"green"} sm" id="hostNext">${last?"Done ✕":"Continue ▶"}</button></div>`)}</div>`}
 function closeHostPreview(){const ov=$("#hostPrev");if(ov)ov.remove()}
 function drawHostPreview(){let ov=$("#hostPrev");if(!ov){ov=document.createElement("div");ov.id="hostPrev";ov.className="hostprev";ov.setAttribute("role","dialog");ov.setAttribute("aria-label","The Host's riddle (preview)");document.body.appendChild(ov)}
   ov.innerHTML=hostPreviewHTML();
