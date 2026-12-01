@@ -233,7 +233,7 @@ const trialDone=()=>!!G&&G.didRun("runTrial");
 const accDone=()=>!!G&&G.didRun("endGlitchReport");
 const gwClosed=()=>!!G&&G.didRun("lockIn");
 const roundDone=()=>!!G&&G.didRun("finishRound");
-function endSession(){closeReadyPop();SWITCH.close();if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();currentTrialView=null;G=null;ME=null}
+function endSession(){closeReadyPop();SWITCH.close();closeHostPreview();if(exitPreview)exitPreview.skip();if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();currentTrialView=null;G=null;ME=null}
 /* Sign out keeps only the display name, saved under the email. Look, tool and progress reset.
    The name comes back on the next sign-in with the same email. */
 const NAMES={};
@@ -866,8 +866,8 @@ function runElevator(){elevTimers.forEach(clearTimeout);elevTimers=[];sndCall("e
   const stepF=()=>{f+=Math.max(1,Math.round((60-f)/6));if(f>60)f=60;if(el())el().textContent="▲ "+String(f).padStart(2,"0");if(f<60)elevTimers.push(setTimeout(stepF,90));else elevTimers.push(setTimeout(()=>{if(S.step===4&&S.arr==="elev")arrivalAdvance()},700))};
   elevTimers.push(setTimeout(stepF,500))}
 
-/* Escape closes any open popup, same as its X: room and ghost panels, and the whisper box. Works wherever focus is. */
-addEventListener("keydown",e=>{if(e.key!=="Escape"&&e.key!=="Esc")return;const w=$("#whisper");if(!w.hidden)w.hidden=true;if(S.panel){S.panel=false;render()}});
+/* Escape closes any open popup, same as its X: room and ghost panels, the Host preview, and the whisper box. Works wherever focus is. */
+addEventListener("keydown",e=>{if(e.key!=="Escape"&&e.key!=="Esc")return;closeHostPreview();const w=$("#whisper");if(!w.hidden)w.hidden=true;if(S.panel){S.panel=false;render()}});
 
 /* ---------- render + bind ---------- */
 function render(){
@@ -1011,7 +1011,7 @@ function devJump(n){
   if(!DEV_JUMP)return;
   if(!Number.isInteger(n)||n<1||n>EP.Round.LEVELS.length)return;
   elevTimers.forEach(clearTimeout);elevTimers=[];
-  BOARD.close();SWITCH.close();ATT.close();closeReadyPop();
+  BOARD.close();SWITCH.close();ATT.close();closeReadyPop();closeHostPreview();if(exitPreview)exitPreview.skip();
   const w=$("#whisper");if(w){clearTimeout(w._t);w.hidden=true}
   if(!S.code)S.code="CYCLE60";
   if(!S.name)S.name=S.draft&&S.draft.trim().length>=2?S.draft.trim():"Dev";
@@ -1024,4 +1024,38 @@ function devJump(n){
   go(5);
 }
 addEventListener("keydown",e=>{if(!DEV_JUMP)return;const lv=devJumpLevel(e);if(!lv)return;e.preventDefault();devJump(lv)});
+
+/* ================= LEVEL 7 PREVIEWS (in progress: not wired into the Level 7 round yet) =================
+   The Host stands in Reception on the floor map and gives one riddle that points to All Skate.
+   Dev only, like the dev jump: Ctrl+Shift+8 = the Host's riddle, Ctrl+Shift+9 = the win cutscene,
+   Ctrl+Shift+L (or Ctrl+Shift+0) = the lose cutscene (also devHostRiddle(), devExitCutscene("win" | "lose")).
+   Previews only read the game; they never change it. */
+const HOST_LINES=[
+  "Welcome, intern! I'm the Host. Ready to crack the simulation?",
+  "Riddle me this: I have no wheels, yet I'm named for skating. The cohort gathers here to look back and plan ahead. Where am I?"];
+const HOST_AT={x:420,y:740};
+let hostLine=0;
+function hostMapSVG(){
+  const svg=worldSVG().replace(/viewBox="[^"]*"/,'viewBox="150 500 620 400"');
+  const host=`<g transform="translate(${HOST_AT.x} ${HOST_AT.y})"><ellipse cx="0" cy="2" rx="26" ry="8" fill="rgba(0,0,0,.35)"/>${hostSVG({extra:' x="-30" y="-100" width="60" height="101"'})}<text y="24" text-anchor="middle" font-family="Pixelify Sans,monospace" font-weight="700" font-size="17" fill="#c9a4ff" stroke="#0b0e13" stroke-width="4" paint-order="stroke">the Host</text></g>`;
+  const at=svg.lastIndexOf("</svg>");return svg.slice(0,at)+host+svg.slice(at)}
+function hostPreviewHTML(){const last=hostLine>=HOST_LINES.length-1;
+  return `<div class="hostprev-box"><div class="hostprev-map">${hostMapSVG()}</div><button type="button" class="btn soft sm hostprev-close" id="hostPrevClose" aria-label="Close the Host preview">Close ✕</button>
+  ${vnBox("the Host","Level 7 · Riddle",`<div class="vnportrait">${hostSVG({head:true})}</div>`,HOST_LINES[hostLine],hostLine,HOST_LINES.length,`<div class="row"><button type="button" class="btn ${last?"soft":"green"} sm" id="hostNext">${last?"Done ✕":"Continue ▶"}</button></div>`)}</div>`}
+function closeHostPreview(){const ov=$("#hostPrev");if(ov)ov.remove()}
+function drawHostPreview(){let ov=$("#hostPrev");if(!ov){ov=document.createElement("div");ov.id="hostPrev";ov.className="hostprev";ov.setAttribute("role","dialog");ov.setAttribute("aria-label","The Host's riddle (preview)");document.body.appendChild(ov)}
+  ov.innerHTML=hostPreviewHTML();
+  $("#hostPrevClose").onclick=closeHostPreview;
+  $("#hostNext").onclick=()=>{if(hostLine>=HOST_LINES.length-1){closeHostPreview();return}hostLine++;sndCall("sfx","advance");drawHostPreview()};
+  $("#hostNext").focus()}
+function devHostRiddle(){if(!DEV_JUMP)return;if(!G||!ME)devJump(7);hostLine=0;sndCall("sfx","swoop");drawHostPreview()}
+/* The existing elevator arrival scene, as markup for the lose cutscene's last scene (no Skip intro button). */
+function elevatorPreviewHTML(){const keep=S.arr;S.arr="elev";const h=elevatorScene();S.arr=keep;return h.replace(/<button[^>]*id="skipIntro"[^>]*>[\s\S]*?<\/button>/,"").replace(/<div class="cinecap">[\s\S]*?<\/div>/,`<div class="cinecap">Re-enrolling<span class="dotsanim">...</span></div>`)}
+let exitPreview=null;
+function devExitCutscene(kind){if(!DEV_JUMP)return;if(!G||!ME)devJump(7);if(exitPreview)exitPreview.skip();
+  exitPreview=ExitCutscenes.play({game:G,me:ME,outcome:kind==="win"?"win":"lose",avatar:()=>avatarSVG(S.av,{label:S.name}),elevator:elevatorPreviewHTML,onDone:()=>{exitPreview=null}})}
+addEventListener("keydown",e=>{if(!DEV_JUMP||!e.ctrlKey||!e.shiftKey||e.altKey||e.metaKey)return;
+  /* Ctrl+Shift+0 is often taken by Windows (keyboard layout switch), so the lose cutscene also opens on Ctrl+Shift+L. */
+  const k=e.code==="Digit8"||e.key==="8"?"host":e.code==="Digit9"||e.key==="9"?"win":e.code==="Digit0"||e.key==="0"||e.code==="KeyL"||e.key==="L"||e.key==="l"?"lose":null;
+  if(!k)return;e.preventDefault();if(k==="host")devHostRiddle();else devExitCutscene(k)});
 render();

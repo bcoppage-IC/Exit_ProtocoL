@@ -72,6 +72,8 @@ function sprite(a,o={}){
   if(hat==="Bow"){R(10,2,3,2,ac);set(11,2,shade(ac,.7));set(11,3,shade(ac,.7));set(13,2,ac);set(9,3,ac)}
   if(hat==="Crown"){R(5,2,6,2,"#f2b84b");set(5,1,"#f2b84b");set(7,1,"#f2b84b");set(8,1,"#f2b84b");set(10,1,"#f2b84b");set(7,3,"#d8323f")}
   if(hat==="Hard hat"){R(5,1,6,3,"#f2b84b");R(3,4,10,1,"#d29a2a");set(6,1,"#ffe08a")}
+  /* extra pixels for special characters (the Host): painted before the outline so they get the same outline */
+  if(typeof o.paint==="function")o.paint(set,R,{sk,skd,cl,cld});
   /* outline pass */
   const out=g.map(r=>r.slice());
   for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){if(g[y][x])continue;const n=[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>g[y+dy]&&g[y+dy][x+dx]);if(n)out[y][x]=E}
@@ -99,6 +101,26 @@ const WTABS=[["body","Character"],["hair","Hair"],["outfit","Outfit"],["acc","Ac
 
 /* ---------- character = Pixel Intern (sprite engine above) ---------- */
 function avatarSVG(a,o={}){return sprite(a,{head:o.head,legs:o.legs,label:o.label,holo:o.holo,ghost:o.ghost,holoC:o.holoC,cell:10,attrs:(o.extra||"")+(o.style?` style="${o.style}"`:"")})}
+/* ---------- the Host (Level 7 riddle host) ----------
+   Same sprite grid and palette as everyone else: bald (no hair), light skin, broad build, a green
+   suit over a white open-collar shirt, navy pants, a short gray goatee and stubble, and a purple
+   wand shaped like a question mark in his right hand. No hat, no mask, no pattern on the suit. */
+const HOST_PRESET={body:0,skin:1,hair:11,hairC:6,top:3,topS:1,bot:1,botS:0,hat:0,extra:0,acc:5,blush:false};
+function hostPaint(set,R,c){
+  const gray="#a9a9b3",stub="#d6bfae",white="#f2f5f8",P="#7b3fd4",PL="#a77bf0";
+  /* broad build: wider shoulders and arms */
+  R(2,13,1,5,c.cld);R(13,13,1,5,c.cld);set(2,18,c.sk);set(13,18,c.sk);set(3,18,c.cld);set(12,18,c.cld);
+  /* white open-collar shirt (no tie): skin at the open neck, collar points over the lapels */
+  R(6,13,4,4,white);set(7,13,c.sk);set(8,13,c.sk);set(6,13,"#ffffff");set(9,13,"#ffffff");set(7,17,c.cl);set(8,17,c.cl);
+  /* bald head shine */
+  set(6,4,shade(c.sk,1.08));set(7,4,shade(c.sk,1.05));
+  /* stubble along the jaw, gray mustache and short goatee */
+  set(4,10,stub);set(11,10,stub);set(5,11,stub);set(10,11,stub);
+  R(6,10,4,1,gray);set(6,11,gray);set(9,11,gray);set(7,11,"#8a5a4a");set(8,11,"#8a5a4a");set(7,12,gray);set(8,12,gray);
+  /* purple question-mark wand: hook on top, stem down into his hand */
+  set(13,5,PL);set(14,5,P);set(15,6,P);set(15,7,P);set(14,8,P);set(14,9,P);for(let y=10;y<=18;y++)set(14,y,y===10?PL:P);
+}
+function hostSVG(o={}){return sprite(HOST_PRESET,{head:o.head,label:"the Host",cell:10,paint:hostPaint,attrs:(o.extra||"")+(o.style?` style="${o.style}"`:"")})}
 /* ---------- instructors ---------- */
 function screenhead(c,scr,face){const F={happy:`<path d="M44 34 l5 -5 l5 5 M66 34 l5 -5 l5 5" stroke="${scr}" stroke-width="4" fill="none"/><rect x="50" y="43" width="20" height="3" fill="${scr}"/>`,
   talk:`<rect x="45" y="27" width="8" height="8" fill="${scr}"/><rect x="67" y="27" width="8" height="8" fill="${scr}"/><rect x="52" y="41" width="16" height="7" fill="${scr}"/>`,

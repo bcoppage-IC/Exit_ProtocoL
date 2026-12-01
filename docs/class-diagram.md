@@ -52,6 +52,7 @@ classDiagram
     +recordAnomaly(p, id), anomaliesFor(p)
     +board() public view
     +results() endings
+    +exitOutcome(p)  "win" or "lose" from the graduation checks (Level 7, in progress)
     +dealTeams(humans, rng, opts)$, checkEmail(email)$, checkJoinCode(code, expected)$
     +markReady(), readyView() ready check
     +toJSON(), fromJSON()$

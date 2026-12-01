@@ -4983,6 +4983,41 @@ async function level6BugBashCases() {
   check("Bug Bash trial result does not show the standings tie line", !res.includes("Tied teams share a place."));
 }
 
+/* Level 7 previews (in progress, dev only): the Host's riddle on the map, and the win and lose
+   cutscenes. They open from the dev keys, never change the game, and Skip ends each cutscene. */
+async function level7PreviewCases() {
+  const key = n => w.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: '" + n + "', code: 'Digit" + n + "', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))");
+  w.eval("devJump(7);"); await sleep(30);
+  /* The save, minus input times: key presses and clicks count as activity for the Attendance check. */
+  const saved = () => w.eval("JSON.stringify(G.toJSON(), (k, v) => ['lastActivity', 'attendanceMissAt', 'attendancePopupAt', 'attendanceResumeAt'].includes(k) ? undefined : v)");
+  const before = saved();
+  key(8); await sleep(40);
+  const hp = $("#hostPrev");
+  check("Ctrl+Shift+8 opens the Host on the map with his speech box",
+    !!hp && !!hp.querySelector('svg[aria-label="the Host"]') && /the Host/.test(hp.textContent) && /Welcome, intern! I'm the Host/.test(hp.querySelector(".vnl").textContent));
+  $("#hostNext").click(); await sleep(30);
+  check("Continue shows the riddle that points to All Skate", /named for skating/.test($("#hostPrev .vnl").textContent) && /Done/.test($("#hostNext").textContent));
+  $("#hostNext").click(); await sleep(30);
+  check("Done closes the Host preview", !$("#hostPrev"));
+  key(9); await sleep(60);
+  check("Ctrl+Shift+9 plays the win cutscene (the Conference Room and its emergency button first)", !!$(".xcs") && $(".xcs").dataset.outcome === "win" && !!$(".xcs svg") && /Conference Room/.test($("#xcsCap").textContent) && /emergency button/.test($("#xcsCap").textContent));
+  $("#xcsSkip").click(); await sleep(30);
+  check("Skip ends the win cutscene", !$(".xcs"));
+  key(0); await sleep(60);
+  check("Ctrl+Shift+0 plays the lose cutscene", !!$(".xcs") && $(".xcs").dataset.outcome === "lose");
+  $("#xcsSkip").click(); await sleep(30);
+  check("Skip ends the lose cutscene", !$(".xcs"));
+  w.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'L', code: 'KeyL', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))"); await sleep(60);
+  check("Ctrl+Shift+L also plays the lose cutscene (Windows often takes Ctrl+Shift+0)", !!$(".xcs") && $(".xcs").dataset.outcome === "lose");
+  $("#xcsSkip").click(); await sleep(30);
+  /* Real outcome (no dev override): the cutscene picks what Game.exitOutcome(ME) says. */
+  const real = w.eval("G.exitOutcome(ME)");
+  w.eval("window._xcs = ExitCutscenes.play({ game: G, me: ME, avatar: () => avatarSVG(S.av, {}), elevator: elevatorPreviewHTML })"); await sleep(40);
+  check("without a dev override the cutscene follows Game.exitOutcome(ME)", $(".xcs") && $(".xcs").dataset.outcome === real, real);
+  w.eval("window._xcs.skip()"); await sleep(20);
+  check("the previews never change the game", saved() === before);
+}
+
 /* Step 7: Level 6 writing/vote owned by Game, Bots.hooks, castVote close rules, judgedView privacy, and clean screens. */
 async function step7JudgedCleanupCases() {
   const res = w.eval(`(() => {
@@ -6079,6 +6114,8 @@ w.addEventListener("load", async () => {
     await step2aTeamCountCases();
     log("run 30: Step 2b team switch popup, gift auto-decline, A-17 live reads, and Stats Update copy");
     await step2bTeamSwitchCases();
+    log("run 31: Level 7 previews (the Host, win and lose cutscenes)");
+    await level7PreviewCases();
   } catch (e) { errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

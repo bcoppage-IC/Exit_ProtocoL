@@ -20,6 +20,7 @@ const REQUIRED_SCREEN_FILES = [
   "geekweek-view.js",
   "blindbuild-view.js",
   "bugbash-view.js",
+  "exit-cutscenes.js",
   "judged-view.js",
   "pages/vote-test.js",
 ];
