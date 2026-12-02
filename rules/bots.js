@@ -422,7 +422,7 @@ const Bots = {
      deadline while the trial closes), so a slept game catches up exactly. */
   geekWeek(game, now) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
+    if (!(Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
     for (const p of game.players) {
       if (!p.isBot || p.isStuck() || p.idle) continue;
       let guard = 0;
@@ -442,7 +442,7 @@ const Bots = {
      between the before-twist and after-twist calls), so a slept game catches up exactly. */
   blindBuild(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
     const maxIter = Math.max(500, game.players.length * 100);
     let guard = 0;
     for (;;) {
@@ -464,7 +464,7 @@ const Bots = {
      oldest first; Game never passes a limit past the trial deadline. */
   bugBash(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
     const maxIter = Math.max(1000, game.players.length * 100);
     let guard = 0;
     for (;;) {

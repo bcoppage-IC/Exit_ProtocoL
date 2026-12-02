@@ -217,6 +217,6 @@ class GeekWeekTrial extends Trial {
   }
 }
 
-Trial.register("geekWeek", GeekWeekTrial);
+Trial.register("geekWeek", GeekWeekTrial, "GeekWeekTrial");
 
 export { GeekWeekTrial };

@@ -4440,10 +4440,11 @@ class Trial {
   }
 
   /* Trial subclasses that live in their own files (Level4Parts, ...) register here so Trial.js
-     never imports them (they extend Trial, which would be a circular import). */
-  static register(kind, C) {
+     never imports them (they extend Trial, which would be a circular import).
+     Pass the explicit class name string so bundlers/minifiers renaming C.name never break Trial.<ClassName>. */
+  static register(kind, C, name = C.name) {
     Trial.kinds[kind] = C;
-    Trial[C.name] = C;
+    if (name) Trial[name] = C;
   }
 
   /* Save (Part 13): plain data, teams and players by id. */
@@ -6146,7 +6147,7 @@ class GeekWeekTrial extends Trial {
   }
 }
 
-Trial.register("geekWeek", GeekWeekTrial);
+Trial.register("geekWeek", GeekWeekTrial, "GeekWeekTrial");
 return GeekWeekTrial;
 })();
 
@@ -6633,7 +6634,7 @@ class BlindBuildTrial extends Trial {
   }
 }
 
-Trial.register("blindBuild", BlindBuildTrial);
+Trial.register("blindBuild", BlindBuildTrial, "BlindBuildTrial");
 return BlindBuildTrial;
 })();
 
@@ -7099,7 +7100,7 @@ class BugBashTrial extends Trial {
   }
 }
 
-Trial.register("bugBash", BugBashTrial);
+Trial.register("bugBash", BugBashTrial, "BugBashTrial");
 return BugBashTrial;
 })();
 
@@ -8367,7 +8368,7 @@ class GauntletTrial extends Trial {
   }
 }
 
-Trial.register("gauntlet", GauntletTrial);
+Trial.register("gauntlet", GauntletTrial, "GauntletTrial");
 return GauntletTrial;
 })();
 
@@ -8852,9 +8853,9 @@ class Game {
         if (t.phase === "showtime") return "mirrorShowtime";
         return null;
       }
-      if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
-      if (t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
-      if (t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
+      if (Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
+      if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
+      if (Trial.BugBashTrial && t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -9225,13 +9226,13 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.JudgedTrial && !this.host) {
       if (!this.round.trial.writing) this.round.trial.startWriting({ host: this.host, prompts: this.prompts });
     }
-    if (step === "trial" && this.round.trial instanceof Trial.GeekWeekTrial) {
+    if (step === "trial" && Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
-    if (step === "trial" && this.round.trial instanceof Trial.BlindBuildTrial) {
+    if (step === "trial" && Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
-    if (step === "trial" && this.round.trial instanceof Trial.BugBashTrial) {
+    if (step === "trial" && Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
     this._syncReady();
@@ -9252,15 +9253,15 @@ class Game {
       if (!trial.lobbyStarted) trial.startLobby(this.teams);
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.GeekWeekTrial) {
+    if (this.step === "trial" && Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.BlindBuildTrial) {
+    if (this.step === "trial" && Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.BugBashTrial) {
+    if (this.step === "trial" && Trial.BugBashTrial && trial instanceof Trial.BugBashTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
@@ -9363,19 +9364,19 @@ class Game {
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "splitBrief");
                 this.closeSplitBrief();
               }
-            } else if (t instanceof Trial.GeekWeekTrial) {
+            } else if (Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial) {
               if (timerIs("geekWeek")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "geekWeek");
                 this.closeGeekWeek();
               }
-            } else if (t instanceof Trial.BlindBuildTrial) {
+            } else if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) {
               if (timerIs("blindBuild")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 this._blindBuildClock(this.now());
                 this.closeBlindBuild();
               }
-            } else if (t instanceof Trial.BugBashTrial) {
+            } else if (Trial.BugBashTrial && t instanceof Trial.BugBashTrial) {
               if (timerIs("bugBash")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 this._bugBashClock(this.now());
@@ -9637,7 +9638,7 @@ class Game {
   /* ----- Level 4 Geek Week (SQL keyword puzzles) ----- */
   geekWeek() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
+    if (!(Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
     return this.round.trial;
   }
   /* The 180 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
@@ -9649,7 +9650,7 @@ class Game {
   }
   _geekWeekWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
+      (!(Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   /* Submit one full attempt: tiles = bank indices in blank order for the player's current puzzle. */
@@ -9678,7 +9679,7 @@ class Game {
      the tie-break, bot flags, or other players' puzzles. */
   geekWeekView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.GeekWeekTrial)) return null;
+    if (!(Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -9723,7 +9724,7 @@ class Game {
   /* ----- Level 5 Blind Build (client hints, builders move blind) ----- */
   blindBuild() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
+    if (!(Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
     return this.round.trial;
   }
   /* Level 5 clock: the twist is a rule, so Game fires it on its own clock, with or without bot
@@ -9733,7 +9734,7 @@ class Game {
      deadline: no bot action or twist happens after the 150 s run out. */
   _blindBuildClock(now) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
     now = Math.min(now, t.endsAt);
     const twistAt = t.twistPendingAt;
     if (twistAt != null && twistAt <= now) {
@@ -9751,7 +9752,7 @@ class Game {
   }
   _blindBuildWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
+      (!(Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   /* A builder moves one slider of their own section. Values clamp to 0 to 250. */
@@ -9784,7 +9785,7 @@ class Game {
      targets (the design they built against). Never bot flags, exact scores, or other teams. */
   blindBuildView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial)) return null;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -9840,7 +9841,7 @@ class Game {
   /* ----- Level 6 Bug Bash (find the bug, pick the fix) ----- */
   bugBash() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.BugBashTrial)) throw new Error("This level has no Bug Bash trial.");
+    if (!(Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial)) throw new Error("This level has no Bug Bash trial.");
     return this.round.trial;
   }
   /* Level 6 clock: bot fixes due by `now` act through the onTickTo hook (no twist). `now` is
@@ -9848,7 +9849,7 @@ class Game {
      the bots never act. */
   _bugBashClock(now) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
     if (this.hooks.onTickTo) this.hooks.onTickTo(this, Math.min(now, t.endsAt), true);
   }
   /* The 150 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
@@ -9860,7 +9861,7 @@ class Game {
   }
   _bugBashWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.BugBashTrial) ? "This level has no Bug Bash trial." : null) ||
+      (!(Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial) ? "This level has no Bug Bash trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   _bugBashPlayer(p) {
@@ -9900,7 +9901,7 @@ class Game {
      ranking with rounded scores only. */
   bugBashView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BugBashTrial)) return null;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -11518,7 +11519,7 @@ const Bots = {
      deadline while the trial closes), so a slept game catches up exactly. */
   geekWeek(game, now) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
+    if (!(Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
     for (const p of game.players) {
       if (!p.isBot || p.isStuck() || p.idle) continue;
       let guard = 0;
@@ -11538,7 +11539,7 @@ const Bots = {
      between the before-twist and after-twist calls), so a slept game catches up exactly. */
   blindBuild(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
     const maxIter = Math.max(500, game.players.length * 100);
     let guard = 0;
     for (;;) {
@@ -11560,7 +11561,7 @@ const Bots = {
      oldest first; Game never passes a limit past the trial deadline. */
   bugBash(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
     const maxIter = Math.max(1000, game.players.length * 100);
     let guard = 0;
     for (;;) {

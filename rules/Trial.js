@@ -104,10 +104,11 @@ class Trial {
   }
 
   /* Trial subclasses that live in their own files (Level4Parts, ...) register here so Trial.js
-     never imports them (they extend Trial, which would be a circular import). */
-  static register(kind, C) {
+     never imports them (they extend Trial, which would be a circular import).
+     Pass the explicit class name string so bundlers/minifiers renaming C.name never break Trial.<ClassName>. */
+  static register(kind, C, name = C.name) {
     Trial.kinds[kind] = C;
-    Trial[C.name] = C;
+    if (name) Trial[name] = C;
   }
 
   /* Save (Part 13): plain data, teams and players by id. */

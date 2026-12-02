@@ -312,7 +312,7 @@ classDiagram
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
     +influence(round, teams)$ Levels 1 to 6
-    +winners(nTeams)$, forRound(round, rng)$
+    +winners(nTeams)$, forRound(round, rng)$, register(kind, C, name)$
     +toJSON(), fromJSON(data)$
   }
   class SopTrial {
@@ -617,5 +617,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `base44-setup` (updated from commit `9f0e9d5`).
+Made from the rules code on branch `base44-setup` (updated from commit `5bbb410`).
 Update this diagram whenever a class in `rules/` changes.

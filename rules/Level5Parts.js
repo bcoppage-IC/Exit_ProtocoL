@@ -448,6 +448,6 @@ class BlindBuildTrial extends Trial {
   }
 }
 
-Trial.register("blindBuild", BlindBuildTrial);
+Trial.register("blindBuild", BlindBuildTrial, "BlindBuildTrial");
 
 export { BlindBuildTrial };

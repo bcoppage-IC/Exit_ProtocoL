@@ -3,6 +3,7 @@
    Pass/fail check (no snapshot file). Registered in tools/baseline.js. */
 const fs = require("fs");
 const path = require("path");
+const vm = require("vm");
 const { pathToFileURL } = require("url");
 
 const ROOT = path.join(__dirname, "..");
@@ -273,6 +274,84 @@ async function main() {
       wakeLogs.some(l => l.includes("wake:fired")) &&
       host.scheduled.has(WAKE_GAME_KEY),
     `logs=${wakeLogs.join(" | ")}`
+  );
+
+  // 11. Built actor bundle matches rules/rules.bundle.js
+  const repoBundlePath = path.join(ROOT, "rules", "rules.bundle.js");
+  const actorBundleSrc = fs.readFileSync(bundlePath, "utf8");
+  const repoBundleSrc = fs.readFileSync(repoBundlePath, "utf8");
+  ok(
+    "base44/actors/game/rules.bundle.js matches rules/rules.bundle.js",
+    actorBundleSrc === repoBundleSrc
+  );
+
+  // 12. Base44 runtime simulation: load built actor bundle in a clean VM with bundler-renamed
+  //     class declarations (as esbuild/minifiers rename shadowed classes inside IIFEs), then
+  //     run GameServer from built actor files through handleTick and markReady (15/16 -> advance).
+  const renamedBundle = [
+    ["GeekWeekTrial", "GeekWeekTrial2"],
+    ["BlindBuildTrial", "BlindBuildTrial2"],
+    ["BugBashTrial", "BugBashTrial2"],
+    ["GauntletTrial", "GauntletTrial2"],
+  ].reduce((code, [orig, renamed]) => {
+    const re = new RegExp("class\\s+" + orig + "\\s+extends\\s+Trial\\b[\\s\\S]*?return\\s+" + orig + ";");
+    return code.replace(re, match => match.replace(new RegExp('(?<!["\'])\\b' + orig + '\\b(?!["\'])', "g"), renamed));
+  }, actorBundleSrc);
+
+  const actorSandbox = {};
+  actorSandbox.globalThis = actorSandbox;
+  vm.createContext(actorSandbox);
+  vm.runInContext(renamedBundle, actorSandbox, { filename: "base44/actors/game/rules.bundle.js" });
+
+  const expectedTrialClasses = [
+    "SopTrial",
+    "AutoTrial",
+    "SplitBriefTrial",
+    "MirrorTrial",
+    "JudgedTrial",
+    "GeekWeekTrial",
+    "BlindBuildTrial",
+    "BugBashTrial",
+    "GauntletTrial",
+  ];
+  const missingTrialClasses = expectedTrialClasses.filter(
+    name => !actorSandbox.EP || !actorSandbox.EP.Trial || typeof actorSandbox.EP.Trial[name] !== "function"
+  );
+  const renamedClassNamesOk = ["GeekWeekTrial", "BlindBuildTrial", "BugBashTrial", "GauntletTrial"].every(
+    name => actorSandbox.EP && actorSandbox.EP.Trial && actorSandbox.EP.Trial[name] && actorSandbox.EP.Trial[name].name === name + "2"
+  );
+
+  const b44Host = createFakeHost(500000);
+  const b44Server = new GameServer({ ...b44Host.hostOpts, ep: actorSandbox.EP });
+  await b44Server.handleStart();
+
+  const solo = b44Host.makeConn("u-solo");
+  b44Host.connections.add(solo);
+  await b44Server.handleConnect(solo);
+  await b44Server.handleMessage(solo, { t: "hello", name: "Solo" });
+  b44Host.setNow(500000 + LOBBY_DURATION_MS);
+  await b44Server.handleWake(WAKE_LOBBY_KEY);
+
+  const readyBefore = b44Server.game && b44Server.game.readyView(b44Server.game.playerById(0));
+  b44Host.advanceBy(600);
+  await b44Server.handleTick();
+  await b44Server.handleMessage(solo, { t: "act", m: "markReady", a: [0] });
+  const afterFirstReady = b44Server.game ? { level: b44Server.game.level, step: b44Server.game.step } : null;
+
+  b44Host.advanceBy(600);
+  await b44Server.handleMessage(solo, { t: "act", m: "markReady", a: [0] });
+  const afterSecondReady = b44Server.game ? { level: b44Server.game.level, step: b44Server.game.step } : null;
+  const b44Errors = solo.sent.filter(m => m.t === "error");
+
+  ok(
+    "built actor bundle with bundler-renamed classes registers all Trial classes and runs tick + markReady without error",
+    missingTrialClasses.length === 0 &&
+      renamedClassNamesOk &&
+      !!readyBefore && readyBefore.readyCount === 15 && readyBefore.total === 16 &&
+      !!afterFirstReady && afterFirstReady.level === 1 && afterFirstReady.step === "briefing" &&
+      !!afterSecondReady && afterSecondReady.level === 1 && afterSecondReady.step === "openFloor" &&
+      b44Errors.length === 0,
+    `missing=[${missingTrialClasses.join(",")}], renamedOk=${renamedClassNamesOk}, errors=${b44Errors.map(e => e.m + ":" + e.msg).join("; ")}, after1=${JSON.stringify(afterFirstReady)}, after2=${JSON.stringify(afterSecondReady)}`
   );
 
   console.log("\n" + pass + " passed, " + fail + " failed");

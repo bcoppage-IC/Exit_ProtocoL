@@ -171,7 +171,7 @@ export function autoFinishCharacter(entry, rng, ep = globalThis.EP) {
 export class GameServer {
   constructor(opts = {}) {
     const ep = opts.ep || globalThis.EP;
-    if (!ep || !ep.Game || !ep.Bots || !ep.Rng || !ep.Player || !ep.CharacterType || !ep.Economy) {
+    if (!ep || !ep.Game || !ep.Bots || !ep.Rng || !ep.Player || !ep.CharacterType || !ep.Economy || !ep.Trial) {
       throw new Error("EP rules bundle is not loaded on globalThis.EP.");
     }
     this._EP = ep;

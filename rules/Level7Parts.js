@@ -604,6 +604,6 @@ class GauntletTrial extends Trial {
   }
 }
 
-Trial.register("gauntlet", GauntletTrial);
+Trial.register("gauntlet", GauntletTrial, "GauntletTrial");
 
 export { GauntletTrial };
