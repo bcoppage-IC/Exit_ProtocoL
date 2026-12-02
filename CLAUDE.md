@@ -54,10 +54,11 @@ At the start of every task, read `CLAUDE.md`.
 
 ## Base44 plan and multiplayer (decided)
 
+- For any multiplayer work, read `docs/net-protocol.md` first. Do not change it.
 - Build the single-player prototype with bots first (no Base44 credits). v1 is multiplayer via the Base44 backend CLI (not the app editor or Base Code): deploy our frontend files and run `rules/` inside a Base44 actor over WebSockets.
 - `Game.toJSON` / `fromJSON` is the actor's saved state (must capture all state because actors sleep after ~10 s); step deadlines become scheduled wakes; seeded `Rng` saves with the game.
 - `Game.nextWakeAt(now)` returns `{ at, reason }` (or `null`) for rule deadlines only; bots catch up via `onTickTo`; reason strings are for logs.
-- Actor sends each player only their own stats/type plus `Game.board()` fields; hidden types and other players' stats never leave the server.
+- v1 sends every player the full `Game.toJSON()` snapshot (design A in `docs/net-protocol.md`). View privacy is parked for v1.
 - Login uses Base44 auth (old `@icstars.org` rule replaced; see Decided, not built yet: Base44 "invited users only"). Server must run `Attendance.check()` for every player. Dev jump (`Ctrl+Shift+1` to `7`): flag off in real game, on in test copy, never removed.
 - **Lobby and bots:** join with room code and login, then create character. (Old `@icstars.org` and Host Start replaced; see Decided, not built yet: invited users only, lobby starts only on the 120 s timer.) Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Dropped connections follow the idle rule (60 s + 15 s popup).
 - Client design A: screens keep calling `G` and `ME`. On Base44 these become a thin proxy that sends player actions to the actor and reads back that player's own view (about 55 call sites change).
@@ -220,6 +221,7 @@ These rules are approved, but the code does not do them yet. Do not build them u
 
 ## Parked (not in this build)
 
+- View privacy (per-player views).
 - Host mode controls (replaced: no human host); difficulty dials (R6 cost 7, graduation 23); clue system and special abilities; engine auto-dials; no-repeat prompts across games (judged trials); Ollama prompt generation (judged trials); SOP click fix (the page scrolls while clicking steps, so steps can land in the wrong place).
 
 ## Known limits (do not try to fix now)
