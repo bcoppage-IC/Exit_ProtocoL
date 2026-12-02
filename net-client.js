@@ -218,7 +218,7 @@
     listenersAttached = true;
     const onInput = () => sendActivity();
     ["keydown", "click", "touchstart", "mousemove", "scroll"].forEach(ev => {
-      root.addEventListener(ev, onInput, { capture: true, passive: true });
+      root.addEventListener(ev, onInput, { passive: true });
     });
   }
 
@@ -291,8 +291,10 @@
         };
       }
       const proto = root.EP && root.EP.Game ? root.EP.Game.prototype : null;
-      if (typeof prop === "string" && proto && typeof proto[prop] === "function") {
+      const desc = typeof prop === "string" && proto ? Object.getOwnPropertyDescriptor(proto, prop) : null;
+      if (desc && typeof desc.value === "function") {
         return (...args) => {
+          lastActivityAt = Date.now();
           sendMessage({ t: "act", m: prop, a: args.map(serializeArg) });
           return actionStub(prop, args);
         };
