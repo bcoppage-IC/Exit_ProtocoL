@@ -63,6 +63,10 @@ At the start of every task, read `CLAUDE.md`.
 - Login uses Base44 auth (old `@icstars.org` rule replaced; see Decided, not built yet: Base44 "invited users only"). Server must run `Attendance.check()` for every player. Dev jump (`Ctrl+Shift+1` to `7`): flag off in real game, on in test copy, never removed.
 - **Lobby and bots:** join with room code and login, then create character. (Old `@icstars.org` and Host Start replaced; see Decided, not built yet: invited users only, lobby starts only on the 120 s timer.) Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Dropped connections follow the idle rule (60 s + 15 s popup).
 - Client design A: screens keep calling `G` and `ME`. On Base44 these become a thin proxy that sends player actions to the actor and reads back that player's own view (about 55 call sites change).
+- Redeploy (actor): run `npm run build` if `rules/` changed, then `npm run build:actor`, the tests, a commit, then `base44 actors deploy`.
+- Redeploy (site): run `npm run build:site`, then `base44 site deploy`.
+- After any actor redeploy, test with a new room code (`TEST2`, `TEST3`, and so on). Old saved rooms may not load.
+- `net-client.js` is the network layer, not a screen file. It is on the `check_screen_rules` skip list (approved by Ben).
 
 ## Code structure and file map
 
@@ -101,7 +105,8 @@ At the start of every task, read `CLAUDE.md`.
 ## Test commands
 
 - `npm run build`: rebuild `rules/rules.bundle.js`; run after any change in `rules/`.
-- `npm test`: run all 27 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_team_count`, `check_team_switch`, `check_level7`, `check_gauntlet`, `check_gauntlet_puzzles`, `check_screen_rules`, `check_rules_guard`); run after every step.
+- `npm run build:site`: rebuild `rules/rules.bundle.js` and copy the site files into `dist/` for `base44 site deploy`.
+- `npm test`: run all 29 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_team_count`, `check_team_switch`, `check_level7`, `check_gauntlet`, `check_gauntlet_puzzles`, `check_screen_rules`, `check_rules_guard`, `check_next_wake`, `check_actor`); run after every step.
 - `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, after `levels-4-6` merges into `screen-state-cleanup`, and when the team asks. Results are information only; a FAIL never blocks a step.
 - `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code.
 - `npm run baseline`: save fixed-seed baseline snapshot; never run unless the step says so, and explain any diff first.
@@ -218,7 +223,6 @@ These rules are approved, but the code does not do them yet. Do not build them u
 - Login is Base44 "invited users only."
 - Shared walking on Open Floor is must-ship. It runs on its own channel, outside `Game` rules and the save.
 - Display names are unique, ignoring capitals. No other name rule.
-- The actor's `shouldTick()` returns true whenever a game is running (bots move every 100 ms while players are connected). Built in M4, not now.
 
 ## Parked (not in this build)
 
