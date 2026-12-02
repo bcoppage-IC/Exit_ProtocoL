@@ -121,7 +121,11 @@ class Trial {
     const teamById = new Map(teams.map(t => [t.id, t]));
     let t;
     if (data.kind === "sop") {
-      t = new SopTrial(rng, { pileSeed: Number.isInteger(data.pileSeed) ? (data.pileSeed >>> 0) : 0 });
+      t = new SopTrial(rng, {
+        pileSeed: Number.isInteger(data.pileSeed) ? (data.pileSeed >>> 0) : 0,
+        submitted: Array.isArray(data.submitted) ? data.submitted : null,
+        timedOut: Array.isArray(data.timedOut) ? data.timedOut : null,
+      });
       t.scores = new Map(data.scores.map(([id, s]) => [teamById.get(id), s]));
     } else if (data.kind === "splitBrief") {
       t = SplitBriefTrial.fromJSON(data, { rng, teams, byId });
@@ -164,13 +168,23 @@ function sopHashInt(str) {
 /* Level 1: the coffee SOP. */
 class SopTrial extends Trial {
   #pileSeed;
-  constructor(rng, { pileSeed = null } = {}) {
+  #submitted;
+  #timedOut;
+  #timedOutRecorded;
+  constructor(rng, { pileSeed = null, submitted = null, timedOut = null } = {}) {
     super(rng);
     this.scores = new Map();
     this.#pileSeed = Number.isInteger(pileSeed) ? (pileSeed >>> 0) : (Rng.canSave(rng) ? (rng.getState() >>> 0) : 0);
+    this.#submitted = new Set(Array.isArray(submitted) ? submitted : []);
+    this.#timedOut = new Set(Array.isArray(timedOut) ? timedOut : []);
+    this.#timedOutRecorded = Array.isArray(timedOut);
   }
 
   get pileSeed() { return this.#pileSeed; }
+  get timedOutRecorded() { return this.#timedOutRecorded; }
+  isSubmitted(team) { return !!team && this.#submitted.has(team.id); }
+  markSubmitted(team) { if (team) this.#submitted.add(team.id); }
+  isTimedOut(team) { return !!team && this.#timedOut.has(team.id); }
 
   /* Deterministic display order for SOP cards from round number and saved pileSeed (0 Rng draws). */
   pileOrder(roundN = 1) {
@@ -190,7 +204,7 @@ class SopTrial extends Trial {
     const endlessOut = built.length > 0 && !built.includes(endless);
     return { right, endlessOut, score: right + (endlessOut ? 1 : 0) };
   }
-  static canSubmit(built) { return Array.isArray(built) && built.length > 0; }
+  static canSubmit(built) { return Array.isArray(built); }
 
   setScore(team, score) {
     if (this.ranking) throw new Error("The trial already ran.");
@@ -213,7 +227,9 @@ class SopTrial extends Trial {
   setSopBoard(round, p, team, built) {
     const all = [...SopTrial.STEPS, SopTrial.ENDLESS];
     const closed = !!this.ranking || !!(round && round.completed && round.completed.has("runTrial"));
+    const submitted = this.isSubmitted(team) || !!(round && round.completed && round.completed.has("submitSop"));
     const why = (closed ? "The SOP is closed." : null) ||
+      (submitted ? "Your team already submitted the SOP." : null) ||
       (p.isStuck() ? "You are Stuck." : null) ||
       (!Array.isArray(built) || built.some(s => !all.includes(s)) || new Set(built).size !== built.length ? "Not a valid board." : null);
     if (why) return { ok: false, reason: why };
@@ -221,16 +237,21 @@ class SopTrial extends Trial {
     return { ok: true };
   }
 
-  /* The SOP timer ended (or the team submitted): every team with a player on it scores its board as it
-     stands (placing nothing scores 0); bot-only teams get a random score. Then the trial ranks the teams.
+  /* The SOP timer ended: every team with a human player on it scores its board as it stands
+     (placing nothing scores 0); bot-only teams get a random score. Teams that did not submit
+     before the deadline are marked timed out. Then the trial ranks the teams.
      Results per team id: { right, endlessOut, score } in round.sopResults. */
   closeSop(round, teams) {
     round.sopResults = {};
+    this.#timedOut = new Set();
+    this.#timedOutRecorded = true;
+    const legacySubmitted = !!(round && round.completed && round.completed.has("submitSop"));
     for (const t of teams) {
       if (!t.members.some(p => !p.isBot)) continue;
       const r = SopTrial.score(this.sopBoard(round, t), SopTrial.STEPS, SopTrial.ENDLESS);
       this.setSopScore(t, r.score);
       round.sopResults[t.id] = r;
+      if (!this.isSubmitted(t) && !legacySubmitted) this.#timedOut.add(t.id);
     }
     return this.runTrial(round, teams);
   }
@@ -242,7 +263,15 @@ class SopTrial extends Trial {
   }
 
   get kind() { return "sop"; }
-  toJSON() { return { ...super.toJSON(), scores: [...this.scores].map(([team, s]) => [team.id, s]), pileSeed: this.#pileSeed }; }
+  toJSON() {
+    return {
+      ...super.toJSON(),
+      scores: [...this.scores].map(([team, s]) => [team.id, s]),
+      pileSeed: this.#pileSeed,
+      submitted: [...this.#submitted],
+      timedOut: [...this.#timedOut],
+    };
+  }
 }
 
 /* The coffee SOP: the steps in the right order, and the endless step that should be left out. */

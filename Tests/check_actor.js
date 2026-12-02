@@ -354,6 +354,96 @@ async function main() {
     `missing=[${missingTrialClasses.join(",")}], renamedOk=${renamedClassNamesOk}, errors=${b44Errors.map(e => e.m + ":" + e.msg).join("; ")}, after1=${JSON.stringify(afterFirstReady)}, after2=${JSON.stringify(afterSecondReady)}`
   );
 
+  // 11. 2-human-team SOP over actor: Team A submits (blank allowed), Team B keeps editing,
+  //     actor reload mid-SOP keeps lock per team, 60 s closes both boards, Ready Check advances after both ready.
+  {
+    const sopHost = createFakeHost(700000);
+    // Pick a seed where Alice (id 0) and Bob (id 1) land on different teams
+    let sopSeed = 100;
+    for (let s = 1; s < 50; s++) {
+      const rng = globalThis.EP.Rng.seeded(s);
+      const h0 = new globalThis.EP.Player({ id: 0, name: "Alice", type: "coop", spend: globalThis.EP.Bots.typicalSpend("coop"), isBot: false });
+      const h1 = new globalThis.EP.Player({ id: 1, name: "Bob", type: "indep", spend: globalThis.EP.Bots.typicalSpend("indep"), isBot: false });
+      const ts = globalThis.EP.Game.dealTeams([h0, h1], rng);
+      if (ts.find(t => t.has(h0)) !== ts.find(t => t.has(h1))) { sopSeed = s; break; }
+    }
+    const srv1 = new GameServer({ ...sopHost.hostOpts, seed: sopSeed });
+    await srv1.handleStart();
+
+    const cA = sopHost.makeConn("u-sop-a");
+    const cB = sopHost.makeConn("u-sop-b");
+    sopHost.connections.add(cA);
+    sopHost.connections.add(cB);
+    await srv1.handleConnect(cA);
+    await srv1.handleMessage(cA, { t: "hello", name: "Alice" });
+    await srv1.handleConnect(cB);
+    await srv1.handleMessage(cB, { t: "hello", name: "Bob" });
+
+    sopHost.setNow(700000 + LOBBY_DURATION_MS);
+    await srv1.handleWake(WAKE_LOBBY_KEY);
+
+    // Advance intermission -> briefing -> openFloor -> trial (sop), keeping both humans active
+    await srv1.handleMessage(cA, { t: "act", m: "markReady", a: [0] });
+    await srv1.handleMessage(cB, { t: "act", m: "markReady", a: [1] });
+    await srv1.handleMessage(cA, { t: "act", m: "markReady", a: [0] });
+    await srv1.handleMessage(cB, { t: "act", m: "markReady", a: [1] });
+    sopHost.advanceBy(45000);
+    await srv1.handleMessage(cA, { t: "act", m: "activity", a: [0] });
+    await srv1.handleMessage(cB, { t: "act", m: "activity", a: [1] });
+    sopHost.setNow(srv1.game.timer.deadline);
+    await srv1.handleTick();
+    await srv1.handleMessage(cA, { t: "act", m: "activity", a: [0] });
+    await srv1.handleMessage(cB, { t: "act", m: "activity", a: [1] });
+
+    const inSop = srv1.game.step === "trial" && srv1.game.timerView().name === "sop" &&
+      srv1.game.teamOf(srv1.game.playerById(0)) !== srv1.game.teamOf(srv1.game.playerById(1));
+
+    // Team A submits blank board; Team A edit is refused; Team B edit succeeds
+    await srv1.handleMessage(cA, { t: "act", m: "submitSop", a: [0] });
+    const errsBeforeEdit = cA.sent.filter(m => m.t === "error").length;
+    await srv1.handleMessage(cA, { t: "act", m: "setSopBoard", a: [0, [globalThis.EP.Trial.SopTrial.STEPS[0]]] });
+    const aEditRefused = cA.sent.filter(m => m.t === "error").length === errsBeforeEdit + 1;
+    await srv1.handleMessage(cB, { t: "act", m: "setSopBoard", a: [1, globalThis.EP.Trial.SopTrial.STEPS.slice(0, 3)] });
+    const bEditOk = srv1.game.sopBoard(srv1.game.teamOf(srv1.game.playerById(1))).length === 3 &&
+      cB.sent.filter(m => m.t === "error").length === 0;
+
+    // Actor restarts from storage mid-SOP: Team A still locked, Team B still edits
+    const srv2 = new GameServer({ ...sopHost.hostOpts, seed: sopSeed });
+    await srv2.handleStart();
+    const afterRestartOk = srv2.game.roundSummary(srv2.game.playerById(0)).sopSubmitted === true &&
+      srv2.game.roundSummary(srv2.game.playerById(1)).sopSubmitted === false;
+    await srv2.handleMessage(cB, { t: "act", m: "setSopBoard", a: [1, globalThis.EP.Trial.SopTrial.STEPS.slice(0, 5)] });
+    const bEditAfterRestart = srv2.game.sopBoard(srv2.game.teamOf(srv2.game.playerById(1))).length === 5;
+
+    // 60 s deadline closes SOP: both boards score, Ready Check opens for both, advances when both click Ready
+    sopHost.advanceBy(30000);
+    await srv2.handleMessage(cA, { t: "act", m: "activity", a: [0] });
+    await srv2.handleMessage(cB, { t: "act", m: "activity", a: [1] });
+    sopHost.setNow(srv2.game.timer.deadline);
+    await srv2.handleTick();
+    const rsA = srv2.game.roundSummary(srv2.game.playerById(0));
+    const rsB = srv2.game.roundSummary(srv2.game.playerById(1));
+    const scoredOk = srv2.game.didRun("runTrial") &&
+      rsA.sopResult && rsA.sopResult.score === 0 && rsA.sopTimedOut === false &&
+      rsB.sopResult && rsB.sopResult.score === 6 && rsB.sopTimedOut === true;
+    const rvA = srv2.game.readyView(srv2.game.playerById(0));
+    const rvB = srv2.game.readyView(srv2.game.playerById(1));
+    const readyOpenBoth = !!rvA && rvA.step === "trialPay" && rvA.readyCount === 14 && rvA.total === 16 &&
+      !!rvB && rvB.step === "trialPay" && rvB.readyCount === 14 && rvB.total === 16;
+
+    await srv2.handleMessage(cA, { t: "act", m: "markReady", a: [0] });
+    const stillWaiting = srv2.game.step === "trial" && !srv2.game.didRun("payTrialCosts");
+    await srv2.handleMessage(cB, { t: "act", m: "markReady", a: [1] });
+    const advancedOk = srv2.game.step === "glitchReport" && srv2.game.didRun("payTrialCosts");
+
+    ok(
+      "2-human-team SOP in actor: per-team submit/lock, mid-SOP reload, 60s close, and trialPay Ready Check",
+      inSop && aEditRefused && bEditOk && afterRestartOk && bEditAfterRestart &&
+        scoredOk && readyOpenBoth && stillWaiting && advancedOk,
+      JSON.stringify({ inSop, aEditRefused, bEditOk, afterRestartOk, bEditAfterRestart, scoredOk, readyOpenBoth, stillWaiting, advancedOk })
+    );
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 }

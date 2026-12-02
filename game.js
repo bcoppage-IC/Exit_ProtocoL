@@ -214,7 +214,6 @@ const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:NET?NET.roomCode():"
   type:null,spend:{focus:0,initiative:0,collab:0,composure:0,grit:0},
   room:"studio",arrived:false,arr:"elev",arrLine:0,doorsDone:false,pos:{x:100,y:710},visited:{elevator:true},panel:false,wroom:"elevator",nearGhost:0,farewellShown:false,
   of:{msg:""},mmHidden:false,hudOpen:false,
-  sop:{pile:[],submitted:false},/* pile: display order only. The board itself is in Game (G.sopBoard). */
   trialUI:{draft:"",msg:"",picks:["","",""],noteDraft:"",confirmLock:false,twistDismissed:false},   /* countdowns: Game deadlines */
   });
 let S=fresh();
@@ -250,7 +249,7 @@ const savedName=em=>protoNameStore.get(em);
 const saveName=(em,name)=>protoNameStore.set(em,name);
 function signOut(){if(NET)NET.disconnect();else saveName(S.email,S.name);endSession();S=fresh();render()}
 function resetRoundUI(){
-  S.panel=false;S.of={msg:""};S.sop={pile:[],submitted:false};
+  S.panel=false;S.of={msg:""};
   S.trialUI={draft:"",msg:"",picks:["","",""],noteDraft:"",confirmLock:false,twistDismissed:false};
 }
 /* Ready Check popup: untimed one-click steps wait until every active player clicks Ready
@@ -619,8 +618,7 @@ function trialResultHTML(tv,note){
   return `<div class="result"><b style="color:${won?"var(--ok)":"var(--bad)"}">Team ${won?"WIN":"LOSS"}. Score ${myScore} of ${maxScore}.</b>${note?`<span class="hint">${note}</span>`:""}<span class="hint">Ranking: ${rank.map(x=>`${x.place}. ${esc(x.teamName)} (${x.shownScore})`).join(" · ")}. Top ${winners} of ${rank.length} teams win.</span><span class="hint">Every player now pays ${rs.cost} ${AN[rs.attr]}. Press <b>All-hands</b> for the meeting.</span></div>`;
 }
 function trialSopScreen(){
-  if(!S.sop.pile.length)S.sop.pile=G.sopOrder();
-  const tm=myTeam(),rs=R(),s=S.sop,built=G.sopBoard(tm),submitted=s.submitted||rs.sopSubmitted,locked=trialDone()||submitted,res=rs.sopResult||{right:0,endlessOut:false},tv=G.trialResultView(tm);
+  const tm=myTeam(),rs=R(),built=G.sopBoard(tm),submitted=!!rs.sopSubmitted,locked=trialDone()||submitted,res=rs.sopResult||{right:0,endlessOut:false},tv=G.trialResultView(tm);
   const html=`<div><span class="chip r">The Trial · ${AN[rs.attr]}</span><h2 style="margin-top:8px">Write the coffee SOP</h2></div>
 ${sabotageAlertHTML()}
 <p class="hint">Tap the steps in order. Leave out anything that doesn't belong. Tap a placed step to send it back. Score: 1 point per step in the right place, +1 for leaving out the step that doesn't belong (0 to 7). The top half of teams win.</p>
@@ -632,8 +630,8 @@ ${trialDone()?trialResultHTML(tv,`${res.right} of 6 steps in place${!built.lengt
   const bind=()=>{
     const b=()=>G.sopBoard(myTeam());   /* any teammate edits the shared board in Game */
     $$("[data-pile]").forEach(btn=>sopPress(btn,()=>{const t=sopPile()[+btn.dataset.pile];if(G.setSopBoard(ME,[...b(),t]).ok)render()}));
-    $$("[data-built]").forEach(btn=>sopPress(btn,()=>{const t=b()[+btn.dataset.built];if(G.setSopBoard(ME,b().filter(x=>x!==t)).ok){s.pile=[...s.pile.filter(x=>x!==t),t];render()}}));
-    on("#check",checkSop);on("#reset",()=>{if(G.setSopBoard(ME,[]).ok){s.pile=G.sopOrder();render()}});
+    $$("[data-built]").forEach(btn=>sopPress(btn,()=>{const t=b()[+btn.dataset.built];if(G.setSopBoard(ME,b().filter(x=>x!==t)).ok)render()}));
+    on("#check",checkSop);on("#reset",()=>{if(G.setSopBoard(ME,[]).ok)render()});
   };
   return {html,bind,waitHint:submitted?"Waiting for the trial timer to finish":"Submit your SOP first"};
 }
@@ -1040,10 +1038,10 @@ function lockPoints(){
   if(!ME.isStuck()&&ME.earned>0&&!G.lockPoints(ME).ok)return;
   render();
 }
-/* Level 1: save the team's SOP board; Game scores it and ranks teams when the SOP timer runs out. */
-function checkSop(){if(trialDone()||S.sop.submitted)return;if(!G.submitSop(ME).ok)return;S.sop.submitted=true;render()}
-/* Available steps: the display order, minus the steps already on the board. */
-function sopPile(){const b=G.sopBoard(myTeam());return S.sop.pile.filter(t=>!b.includes(t))}
+/* Level 1: lock the player's team SOP board in Game; every board scores at the 60 s deadline. */
+function checkSop(){if(trialDone()||R().sopSubmitted)return;if(!G.submitSop(ME).ok)return;render()}
+/* Available steps: Game's deterministic order, minus the steps already on this team's board. */
+function sopPile(){if(!G)return[];const b=G.sopBoard(myTeam());return G.sopOrder().filter(t=>!b.includes(t))}
 /* All-hands pays the trial cost through a ready check (readyUp("trialPay")); Game.endTrial runs there. */
 
 /* red glitch cursor (menus only) */

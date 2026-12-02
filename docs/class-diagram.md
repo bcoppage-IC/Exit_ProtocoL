@@ -318,11 +318,13 @@ classDiagram
   class SopTrial {
     Level 1
     -int #pileSeed
-    +pileSeed  read-only
+    -Set #submitted, #timedOut
+    -bool #timedOutRecorded
+    +pileSeed, timedOutRecorded  read-only
     +scores  per team, 0 to 7
     +int MAX_SCORE = 7$, STEPS$, ENDLESS$
     +score(built, steps, endless)$, canSubmit(built)$
-    +pileOrder(roundN)
+    +pileOrder(roundN), isSubmitted(team), markSubmitted(team), isTimedOut(team)
     +setScore(team, score), scoreSop(...)
     +sopBoard(round, team), setSopBoard(...), closeSop(round, teams)
     +rank(round, teams) board score plus influence
@@ -617,5 +619,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `base44-setup` (updated from commit `5bbb410`).
+Made from the rules code on branch `sop-online-fix` (updated from commit `cc0910b`).
 Update this diagram whenever a class in `rules/` changes.

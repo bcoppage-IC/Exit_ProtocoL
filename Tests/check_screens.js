@@ -4625,7 +4625,7 @@ async function step5CleanupCases() {
         G.timerView() && G.timerView().name === "sop" &&
         !document.querySelector("#banner").hidden &&
         !!document.querySelector("#sopWait") &&
-        S.sop.submitted === true;
+        G.roundSummary(ME).sopSubmitted === true;
       simNow = G.timer.deadline;
       afterClose(G.tick());
       G.activity(ME);
@@ -5679,26 +5679,26 @@ async function step10RuleChecksCases() {
   let sopRes = null;
   let sbRes = null;
   try {
-    // 1. Level 1 SOP: Submit disabled on empty board, Game.submitSop rejects [], closeSop scores 0 with endlessOut false
+    // 1. Level 1 SOP: Submit enabled on empty board (no warning popup), locks right away, closeSop scores 0 with endlessOut false
     w.eval('devJump(1);'); await sleep(20);
     next(); ready(); await sleep(10); // -> Open Floor (ready check)
     finishTimedStep("openFloor"); await sleep(20); // -> Level 1 SOP Trial
-    const sopEmptyDisabled = !!$("#check") && $("#check").disabled === true;
-    const sopRejects = w.eval(`(() => {
-      const rArr = G.submitSop(ME, []);
-      const rCur = G.submitSop(ME);
-      return !rArr.ok && !!rArr.reason && !rCur.ok && !!rCur.reason && !G.canSubmitSop(ME);
+    const sopEmptyEnabled = !!$("#check") && $("#check").disabled === false && w.eval("G.canSubmitSop(ME)") === true;
+    $("#check").click(); await sleep(10);
+    const sopBlankLocked = w.eval(`(() => {
+      const rs = G.roundSummary(ME);
+      const editAfter = G.setSopBoard(ME, [EP.Trial.SopTrial.STEPS[0]]);
+      const subAgain = G.submitSop(ME);
+      return rs && rs.sopSubmitted === true && !G.canSubmitSop(ME) &&
+        !editAfter.ok && !!editAfter.reason && !subAgain.ok &&
+        !!document.querySelector("#sopWait") && !document.querySelector("#check");
     })()`);
-    $("[data-pile]").click(); await sleep(10);
-    const sopOneEnabled = !!$("#check") && $("#check").disabled === false && w.eval("G.canSubmitSop(ME)") === true;
-    $("[data-built]").click(); await sleep(10);
-    const sopClearedDisabled = !!$("#check") && $("#check").disabled === true;
     const closeEmptyOk = w.eval(`(() => {
       G.closeSop();
       const rs = G.roundSummary(ME);
-      return rs && rs.sopResult && rs.sopResult.score === 0 && rs.sopResult.endlessOut === false;
+      return rs && rs.sopResult && rs.sopResult.score === 0 && rs.sopResult.endlessOut === false && rs.sopTimedOut === false;
     })()`);
-    sopRes = sopEmptyDisabled && sopRejects && sopOneEnabled && sopClearedDisabled && closeEmptyOk;
+    sopRes = sopEmptyEnabled && sopBlankLocked && closeEmptyOk;
 
     // 2. Level 2 Split Brief: #splitLockBtn disabled on empty board, 1 task enables it, Bug 1 3rd note focus fix
     w.eval('devJump(2);'); await sleep(20);
@@ -5751,7 +5751,7 @@ async function step10RuleChecksCases() {
   }
 
   check("Game.checkEmail and Game.checkJoinCode match sign-in rules and game.js keeps no inline copy", noInlineSignIn && authCheck);
-  check("SOP Submit stays disabled on empty board, Game.submitSop rejects [], and closeSop still scores 0", !!sopRes);
+  check("SOP Submit allows blank board immediately, locks team board, and closeSop scores 0", !!sopRes);
   check("#splitLockBtn disables on empty board and 3rd note never focuses #splitLockBtn", !!sbRes);
 }
 
@@ -5937,7 +5937,7 @@ async function step12CleanupCases() {
 
   const noSopRandom = !/Math\.random/.test(sopSection) &&
     !/\bconst\s+shuffle\b/.test(gameSrc) &&
-    sopSection.includes("G.sopOrder()");
+    gameSrc.includes("G.sopOrder()");
 
   const lsLines = gameSrc.split(/\r?\n/).map((line, i) => ({ line, num: i + 1 })).filter(x => /\blocalStorage\b/.test(x.line));
   const protoBlock = gameSrc.match(/\/\/ prototype-only: replaced by Base44 login\r?\nconst protoNameStore\s*=\s*\{[\s\S]*?\n\};/)?.[0] || "";
@@ -5957,7 +5957,7 @@ async function step12CleanupCases() {
     finishTimedStep("openFloor"); await sleep(15); // -> SOP Trial
     const sopCheck = w.eval(`(() => {
       const r0 = G.rng.getState();
-      const firstPile = S.sop.pile.slice();
+      const firstPile = sopPile();
       const fromRule = G.sopOrder();
       const r1 = G.rng.getState();
       const cards = [...document.querySelectorAll("[data-pile]")];
@@ -5970,7 +5970,7 @@ async function step12CleanupCases() {
     })()`);
     await sleep(15);
     $("#reset").click(); await sleep(15);
-    const afterReset = w.eval('({ pile: S.sop.pile.slice(), expected: G.sopOrder(), boardLen: G.sopBoard(myTeam()).length })');
+    const afterReset = w.eval('({ pile: sopPile(), expected: G.sopOrder(), boardLen: G.sopBoard(myTeam()).length })');
     sopDeterminismOk = sopCheck.rUnchanged && sopCheck.matchesRule && sopCheck.boardCount === 1 &&
       afterReset.boardLen === 0 && JSON.stringify(afterReset.pile) === JSON.stringify(afterReset.expected);
 
@@ -6339,6 +6339,142 @@ async function step2bTeamSwitchCases() {
   check("Step 2b: Stats Update shows updated auto-place copy", !!res && res.statsCopyOk, JSON.stringify(res));
 }
 
+/* Per-team SOP submit, blank submit, mid-SOP save/load, old-save load, and 2-team Ready Check. */
+async function sopPerTeamSubmitCases() {
+  const res = w.eval(`(() => {
+    const { Game, Team, Player, Bots, Rng, Trial } = EP;
+    let simNow = 3000000;
+    try {
+      const pA = new Player({ id: 0, name: "Alice", type: "coop", spend: Bots.typicalSpend("coop"), isBot: false });
+      const pB = new Player({ id: 1, name: "Bob", type: "indep", spend: Bots.typicalSpend("indep"), isBot: false });
+      const mkBots = (base, tag) => [0, 1, 2].map(i => Bots.makePlayer(base + i, tag + i, "coop"));
+      const tA = new Team({ id: 0, name: "Kestrel", members: [pA, ...mkBots(10, "KA")] });
+      const tB = new Team({ id: 1, name: "Wren", members: [pB, ...mkBots(20, "WB")] });
+      const tC = new Team({ id: 2, name: "Finch", members: [...mkBots(30, "FC"), Bots.makePlayer(33, "FC3", "contra")] });
+      const tD = new Team({ id: 3, name: "Heron", members: [...mkBots(40, "HD"), Bots.makePlayer(43, "HD3", "indep")] });
+
+      endSession();
+      S = fresh();
+      S.name = pA.name; S.type = pA.type.key; S.arrived = true; S.doorsDone = true; S.arr = "done"; S.maxStep = 7;
+      G = new Game({ teams: [tA, tB, tC, tD], rng: Rng.seeded(4242), clock: () => simNow, hooks: Bots.hooks });
+      G.start();
+      G.markReady(pA); G.markReady(pB);           // intermission -> briefing
+      G.markReady(pA); G.markReady(pB);           // briefing -> openFloor
+      simNow = G.timer.deadline;
+      G.tick(simNow);                             // openFloor -> trial (sop)
+      G.activity(pA, simNow); G.activity(pB, simNow);
+
+      // View as Alice (Team A): submit blank board right away with no warning popup
+      ME = pA; S.name = pA.name; S.type = pA.type.key; S.step = 7;
+      render();
+      const blankEnabled = !!document.querySelector("#check") && document.querySelector("#check").disabled === false;
+      document.querySelector("#check").click();
+      const aLockedAfterSubmit = G.roundSummary(pA).sopSubmitted === true &&
+        !G.canSubmitSop(pA) &&
+        !G.setSopBoard(pA, [Trial.SopTrial.STEPS[0]]).ok &&
+        !!document.querySelector("#sopWait") &&
+        !document.querySelector("#check") &&
+        [...document.querySelectorAll("[data-pile]")].every(b => b.disabled) &&
+        G.step === "trial" && !G.didRun("runTrial") && G.timerView() && G.timerView().name === "sop";
+
+      // View as Bob (Team B): unlocked and editable
+      ME = pB; S.name = pB.name; S.type = pB.type.key;
+      render();
+      const bUnlockedBeforeSave = G.roundSummary(pB).sopSubmitted === false &&
+        G.canSubmitSop(pB) === true &&
+        !document.querySelector("#sopWait") &&
+        !!document.querySelector("#check") && document.querySelector("#check").disabled === false &&
+        [...document.querySelectorAll("[data-pile]")].every(b => !b.disabled);
+      const bEdit1 = G.setSopBoard(pB, [Trial.SopTrial.STEPS[0], Trial.SopTrial.STEPS[1]]);
+
+      // Save & load mid-SOP after Team A submitted
+      const snap = G.toJSON();
+      G = Game.fromJSON(snap, { clock: () => simNow, hooks: Bots.hooks, tick: false });
+      const pA2 = G.playerById(0);
+      const pB2 = G.playerById(1);
+      ME = pB2;
+      const afterReloadLockOk = G.roundSummary(pA2).sopSubmitted === true &&
+        !G.canSubmitSop(pA2) &&
+        !G.setSopBoard(pA2, [Trial.SopTrial.STEPS[0]]).ok &&
+        G.roundSummary(pB2).sopSubmitted === false &&
+        G.canSubmitSop(pB2) === true &&
+        G.setSopBoard(pB2, Trial.SopTrial.STEPS.slice(0, 4)).ok &&
+        G.sopBoard(G.teamOf(pB2)).length === 4;
+
+      // Old save with legacy round.completed "submitSop" and no submitted/timedOut fields loads cleanly
+      const legacy = JSON.parse(JSON.stringify(snap));
+      legacy.round.completed.push("submitSop");
+      delete legacy.round.trialState.submitted;
+      delete legacy.round.trialState.timedOut;
+      const gLegacy = Game.fromJSON(legacy, { clock: () => simNow, hooks: Bots.hooks, tick: false });
+      const legacyLoadOk = gLegacy.roundSummary(gLegacy.playerById(0)).sopSubmitted === true &&
+        !gLegacy.setSopBoard(gLegacy.playerById(0), [Trial.SopTrial.STEPS[0]]).ok;
+
+      // Advance to the 60 s deadline: both boards score, Team A not timed out, Team B timed out
+      simNow = G.timer.deadline;
+      afterClose(G.tick(simNow));
+      G.activity(pA2, simNow); G.activity(pB2, simNow);
+      const rsA = G.roundSummary(pA2);
+      const rsB = G.roundSummary(pB2);
+      const bothScoredOk = G.didRun("runTrial") &&
+        !!rsA.sopResult && rsA.sopResult.score === 0 && rsA.sopResult.endlessOut === false && rsA.sopTimedOut === false &&
+        !!rsB.sopResult && rsB.sopResult.score === 5 && rsB.sopResult.endlessOut === true && rsB.sopTimedOut === true;
+
+      // Ready Check appears for Alice (Team A, submitted) and does not advance alone
+      ME = pA2; S.name = pA2.name; S.type = pA2.type.key;
+      render();
+      const aStageText = document.querySelector("#stage").textContent;
+      const aAllHandsEnabled = !document.querySelector("#navNext").disabled &&
+        document.querySelector("#navNext").textContent.includes("All-hands") &&
+        !aStageText.includes("time ran out");
+      document.querySelector("#navNext").click();
+      const aPopBefore = !document.querySelector("#readyPop").hidden &&
+        document.querySelector("#readyCt").textContent.includes("14/16");
+      document.querySelector("#readyGo").click();
+      const aWaiting = G.step === "trial" && !G.didRun("payTrialCosts") &&
+        document.querySelector("#readyCt").textContent.includes("15/16") &&
+        document.querySelector("#readyGo").disabled === true;
+      closeReadyPop();
+
+      // Ready Check appears for Bob (Team B, never submitted) and advances after Bob clicks Ready
+      ME = pB2; S.name = pB2.name; S.type = pB2.type.key;
+      render();
+      const bStageText = document.querySelector("#stage").textContent;
+      const bAllHandsEnabled = !document.querySelector("#navNext").disabled &&
+        document.querySelector("#navNext").textContent.includes("All-hands") &&
+        bStageText.includes("time ran out");
+      document.querySelector("#navNext").click();
+      const bPopBefore = !document.querySelector("#readyPop").hidden &&
+        document.querySelector("#readyCt").textContent.includes("15/16");
+      document.querySelector("#readyGo").click();
+      const advancedAfterAllReady = G.step === "glitchReport" && G.didRun("payTrialCosts") &&
+        S.step === 8 && document.querySelector("#readyPop").hidden === true;
+
+      return {
+        blankEnabled, aLockedAfterSubmit, bUnlockedBeforeSave, bEdit1Ok: bEdit1.ok,
+        afterReloadLockOk, legacyLoadOk, bothScoredOk,
+        aAllHandsEnabled, aPopBefore, aWaiting,
+        bAllHandsEnabled, bPopBefore, advancedAfterAllReady,
+      };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "2-team SOP: per-team submit/lock, mid-SOP save/load, legacy save load, 60s scoring, and Ready Check for both teams",
+    !!res && res.blankEnabled && res.aLockedAfterSubmit && res.bUnlockedBeforeSave && res.bEdit1Ok &&
+      res.afterReloadLockOk && res.legacyLoadOk && res.bothScoredOk &&
+      res.aAllHandsEnabled && res.aPopBefore && res.aWaiting &&
+      res.bAllHandsEnabled && res.bPopBefore && res.advancedAfterAllReady,
+    JSON.stringify(res)
+  );
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -6423,6 +6559,8 @@ w.addEventListener("load", async () => {
     await level7GauntletCases();
     log("run 31: Level 7 endings (Level 6 unlocks 7, win and lose cutscenes, ghosts, timeout, end screen)");
     await level7EndingCases();
+    log("run 32: 2-team SOP per-team submit, mid-SOP save/load, and Ready Check");
+    await sopPerTeamSubmitCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");
