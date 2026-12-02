@@ -3093,6 +3093,33 @@ class SetupCrew {
     return null;
   }
 
+  /* Pure read: next rules deadline { at, reason } for a non-idle human on Sound, Mic, Deck, or Q&A, or null.
+     Never mutates state or draws from #seedRng. */
+  peekDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
+    if (!this.#started) return null;
+    const ts = this.#teams.get(idOf(teamOrId));
+    if (!this.#isActiveHumanTurn(ts, activeHumanIds)) return null;
+    const step = this.#currentStep(ts);
+    const tickMs = MirrorData.timers.tickMs;
+    const hasNow = typeof now === "number" && Number.isFinite(now);
+    if (step === "sound") {
+      const at = ts.sound.nextTickAt !== null ? ts.sound.nextTickAt : (hasNow ? now + tickMs : null);
+      return at !== null ? { at, reason: "mirrorSoundTick" } : null;
+    }
+    if (step === "mic") {
+      return ts.mic.flashing && ts.mic.hideAt !== null ? { at: ts.mic.hideAt, reason: "mirrorMicHide" } : null;
+    }
+    if (step === "deck") {
+      const at = ts.deck.nextReshuffleAt !== null ? ts.deck.nextReshuffleAt : (hasNow ? now + MirrorData.deck.reshuffleTicks * tickMs : null);
+      return at !== null ? { at, reason: "mirrorDeckReshuffle" } : null;
+    }
+    if (step === "qa") {
+      const at = ts.qa.itemDeadlineAt !== null ? ts.qa.itemDeadlineAt : (hasNow ? now + MirrorData.qa.countdownTicks * tickMs : null);
+      return at !== null ? { at, reason: "mirrorQaTimeout" } : null;
+    }
+    return null;
+  }
+
   /* Advance all passed SetupCrew deadlines up to now for a non-idle human turn. */
   tickDeadlines(teamOrId, now, { activeHumanIds = null, elapsedSeconds = null } = {}) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
@@ -5180,6 +5207,11 @@ class MirrorTrial extends Trial {
     const tid = mirrorIdOf(teamOrId);
     if (this.#teamShowtimeWhy(tid) || this.#botOnlyTeams.has(tid)) return null;
     return this.#setup.nextDeadline(tid, opts);
+  }
+  peekSetupDeadline(teamOrId, opts = {}) {
+    const tid = mirrorIdOf(teamOrId);
+    if (this.#teamShowtimeWhy(tid) || this.#botOnlyTeams.has(tid)) return null;
+    return this.#setup.peekDeadline(tid, opts);
   }
   tickSetup(teamOrId, now, opts = {}) {
     const tid = mirrorIdOf(teamOrId);
@@ -7492,6 +7524,13 @@ class EavesdropPuzzle {
   get solved() { return this.#solved; }
   /* The first open starts the flash. Reopening (after B, or a reload) never restarts it. */
   open(now) { if (this.#flashStart == null && !this.#solved) this.#flashStart = now == null ? 0 : now; }
+  /* Pure read: when the current word flash finishes (null once solved, not started, or already past). */
+  nextDeadline(now = null) {
+    if (this.#solved || this.#flashStart == null) return null;
+    const end = this.flashEndsAt;
+    if (now != null && now >= end) return null;
+    return end;
+  }
   view(now = null) {
     const F = GAUNTLET.FLASH_MS, n = B.kitchen.perSet;
     const started = this.#flashStart != null;
@@ -7854,6 +7893,23 @@ class GauntletTrial extends Trial {
     if (!this.#jvFired) return this.jvAt;
     if (!this.#bFired) return this.bAt;
     return null;
+  }
+  /* Pure read: earliest pending puzzle deadline among active, unfinished human players, or null. */
+  nextPuzzleDeadline(now = null) {
+    if (!this.#started || this.#closed) return null;
+    let best = null;
+    for (const [p, st] of this.#state) {
+      if (p.isBot || st.finished || st.pending != null || p.isStuck() || !p.isActive()) continue;
+      const pz = st.puzzles[st.cur];
+      if (!pz || typeof pz.nextDeadline !== "function") continue;
+      const at = pz.nextDeadline(now);
+      if (typeof at !== "number" || !Number.isFinite(at)) continue;
+      if (!best || at < best.at) {
+        const reason = pz.constructor && pz.constructor.kind === "eavesdrop" ? "kitchenFlash" : "gauntletPuzzle";
+        best = { at, reason };
+      }
+    }
+    return best;
   }
   setBotProfile(name) { this.#profile = GAUNTLET.BOT_PROFILES[name] ? name : null; }
 
@@ -8371,6 +8427,20 @@ class Attendance {
     return Math.max(t(p.lastActivity), t(p.attendanceMissAt), t(p.attendanceResumeAt));
   }
 
+  /* Pure read: the next time check(p, t) would open a popup or record a miss, or null.
+     Never mutates player timestamps. */
+  nextDeadline(p, now) {
+    if (p.isStuck()) return null;
+    const { idleMs, popupMs } = this.settings;
+    if (p.attendancePaused) return { at: now + idleMs, reason: "attendanceCheck" };
+    const popupOpen = p.attendancePopupAt != null && !(p.lastActivity != null && p.lastActivity > p.attendancePopupAt);
+    if (popupOpen) return { at: p.attendancePopupAt + popupMs, reason: "attendancePopup" };
+    const base = (p.lastActivity == null && p.attendanceResumeAt == null)
+      ? Math.max(now, p.attendanceMissAt == null ? -Infinity : p.attendanceMissAt)
+      : this.since(p);
+    return { at: base + idleMs, reason: "attendanceCheck" };
+  }
+
   /* Check one player at time now. Returns one of:
      { state: "off" }                        Stuck players are not checked
      { state: "paused" }                     a no-input screen is showing; nothing happens
@@ -8803,6 +8873,59 @@ class Game {
   timerView(now) {
     const cur = this._timer.current;
     return cur ? { name: cur.name, secondsLeft: this._timer.secondsLeft(now) } : null;
+  }
+  /* Pure read: earliest pending rule deadline { at, reason } when rules must act with no player
+     input, or null if nothing is pending. Rule deadlines only (never bot schedules; bots catch up
+     via onTickTo). Never mutates game state, save data, or Rng. Stable tie-break order. */
+  nextWakeAt(now = this.now()) {
+    if (this._ready.key && !this._readyActive().some(p => !this._ready.has(p.id))) {
+      return { at: now, reason: "readyCheckMet" };
+    }
+    let best = null;
+    const consider = (at, reason) => {
+      if (typeof at !== "number" || !Number.isFinite(at)) return;
+      if (!best || at < best.at) best = { at, reason };
+    };
+    const cur = this._timer.current;
+    if (cur && typeof cur.deadline === "number") {
+      consider(cur.deadline, "timer:" + cur.name);
+    }
+    if (this.step === "trial" && !this.didRun("runTrial")) {
+      const t = this.round && this.round.trial;
+      if (t instanceof Trial.SplitBriefTrial && !t.twistFired && t.twistDeadline != null) {
+        consider(t.twistDeadline, "splitBriefTwist");
+      }
+      if (this._isMirrorShowtimeActive()) {
+        const activeHumanIds = this._activeMirrorHumanIds();
+        for (const team of this.teams) {
+          if (t.isBotOnlyTeam(team) || t.isTeamFailed(team) || t.lockedAttentionFor(team) !== null) continue;
+          const setup = t.peekSetupDeadline(team, { activeHumanIds, now });
+          if (setup) consider(setup.at, setup.reason);
+          const danceAt = t.nextDanceDeadline(team, { activeHumanIds, includeSpawns: false });
+          if (danceAt != null) consider(danceAt, "mirrorDanceMiss");
+        }
+      }
+      if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial && t.started && !t.ranking && t.twistPendingAt != null) {
+        consider(t.twistPendingAt, "blindBuildTwist");
+      }
+    }
+    if (this.step === "graduation" && !this.over) {
+      const g = this._gauntletTrial();
+      if (g && g.started && !g.closed) {
+        const wildAt = g.wildPendingAt;
+        if (wildAt != null) {
+          consider(wildAt, wildAt === g.jvAt ? "gauntletWildJv" : "gauntletWildB");
+        }
+        const puzzleWake = g.nextPuzzleDeadline(now);
+        if (puzzleWake) consider(puzzleWake.at, puzzleWake.reason);
+      }
+    }
+    for (const p of this.players) {
+      if (p.isBot || p.isStuck() || this.attendancePausedFor(p)) continue;
+      const att = this.attendance.nextDeadline(p, now);
+      if (att) consider(att.at, att.reason);
+    }
+    return best;
   }
   _startSplitBrief() {
     const t = this.round && this.round.trial;

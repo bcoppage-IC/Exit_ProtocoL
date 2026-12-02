@@ -56,6 +56,7 @@ At the start of every task, read `CLAUDE.md`.
 
 - Build the single-player prototype with bots first (no Base44 credits). v1 is multiplayer via the Base44 backend CLI (not the app editor or Base Code): deploy our frontend files and run `rules/` inside a Base44 actor over WebSockets.
 - `Game.toJSON` / `fromJSON` is the actor's saved state (must capture all state because actors sleep after ~10 s); step deadlines become scheduled wakes; seeded `Rng` saves with the game.
+- `Game.nextWakeAt(now)` returns `{ at, reason }` (or `null`) for rule deadlines only; bots catch up via `onTickTo`; reason strings are for logs.
 - Actor sends each player only their own stats/type plus `Game.board()` fields; hidden types and other players' stats never leave the server.
 - Login uses Base44 auth (old `@icstars.org` rule replaced; see Decided, not built yet: Base44 "invited users only"). Server must run `Attendance.check()` for every player. Dev jump (`Ctrl+Shift+1` to `7`): flag off in real game, on in test copy, never removed.
 - **Lobby and bots:** join with room code and login, then create character. (Old `@icstars.org` and Host Start replaced; see Decided, not built yet: invited users only, lobby starts only on the 120 s timer.) Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Dropped connections follow the idle rule (60 s + 15 s popup).
@@ -215,6 +216,7 @@ These rules are approved, but the code does not do them yet. Do not build them u
 - Login is Base44 "invited users only."
 - Shared walking on Open Floor is must-ship. It runs on its own channel, outside `Game` rules and the save.
 - Display names are unique, ignoring capitals. No other name rule.
+- The actor's `shouldTick()` returns true whenever a game is running (bots move every 100 ms while players are connected). Built in M4, not now.
 
 ## Parked (not in this build)
 

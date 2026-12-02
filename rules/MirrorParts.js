@@ -1412,6 +1412,33 @@ class SetupCrew {
     return null;
   }
 
+  /* Pure read: next rules deadline { at, reason } for a non-idle human on Sound, Mic, Deck, or Q&A, or null.
+     Never mutates state or draws from #seedRng. */
+  peekDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
+    if (!this.#started) return null;
+    const ts = this.#teams.get(idOf(teamOrId));
+    if (!this.#isActiveHumanTurn(ts, activeHumanIds)) return null;
+    const step = this.#currentStep(ts);
+    const tickMs = MirrorData.timers.tickMs;
+    const hasNow = typeof now === "number" && Number.isFinite(now);
+    if (step === "sound") {
+      const at = ts.sound.nextTickAt !== null ? ts.sound.nextTickAt : (hasNow ? now + tickMs : null);
+      return at !== null ? { at, reason: "mirrorSoundTick" } : null;
+    }
+    if (step === "mic") {
+      return ts.mic.flashing && ts.mic.hideAt !== null ? { at: ts.mic.hideAt, reason: "mirrorMicHide" } : null;
+    }
+    if (step === "deck") {
+      const at = ts.deck.nextReshuffleAt !== null ? ts.deck.nextReshuffleAt : (hasNow ? now + MirrorData.deck.reshuffleTicks * tickMs : null);
+      return at !== null ? { at, reason: "mirrorDeckReshuffle" } : null;
+    }
+    if (step === "qa") {
+      const at = ts.qa.itemDeadlineAt !== null ? ts.qa.itemDeadlineAt : (hasNow ? now + MirrorData.qa.countdownTicks * tickMs : null);
+      return at !== null ? { at, reason: "mirrorQaTimeout" } : null;
+    }
+    return null;
+  }
+
   /* Advance all passed SetupCrew deadlines up to now for a non-idle human turn. */
   tickDeadlines(teamOrId, now, { activeHumanIds = null, elapsedSeconds = null } = {}) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };

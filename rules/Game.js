@@ -186,6 +186,59 @@ class Game {
     const cur = this._timer.current;
     return cur ? { name: cur.name, secondsLeft: this._timer.secondsLeft(now) } : null;
   }
+  /* Pure read: earliest pending rule deadline { at, reason } when rules must act with no player
+     input, or null if nothing is pending. Rule deadlines only (never bot schedules; bots catch up
+     via onTickTo). Never mutates game state, save data, or Rng. Stable tie-break order. */
+  nextWakeAt(now = this.now()) {
+    if (this._ready.key && !this._readyActive().some(p => !this._ready.has(p.id))) {
+      return { at: now, reason: "readyCheckMet" };
+    }
+    let best = null;
+    const consider = (at, reason) => {
+      if (typeof at !== "number" || !Number.isFinite(at)) return;
+      if (!best || at < best.at) best = { at, reason };
+    };
+    const cur = this._timer.current;
+    if (cur && typeof cur.deadline === "number") {
+      consider(cur.deadline, "timer:" + cur.name);
+    }
+    if (this.step === "trial" && !this.didRun("runTrial")) {
+      const t = this.round && this.round.trial;
+      if (t instanceof Trial.SplitBriefTrial && !t.twistFired && t.twistDeadline != null) {
+        consider(t.twistDeadline, "splitBriefTwist");
+      }
+      if (this._isMirrorShowtimeActive()) {
+        const activeHumanIds = this._activeMirrorHumanIds();
+        for (const team of this.teams) {
+          if (t.isBotOnlyTeam(team) || t.isTeamFailed(team) || t.lockedAttentionFor(team) !== null) continue;
+          const setup = t.peekSetupDeadline(team, { activeHumanIds, now });
+          if (setup) consider(setup.at, setup.reason);
+          const danceAt = t.nextDanceDeadline(team, { activeHumanIds, includeSpawns: false });
+          if (danceAt != null) consider(danceAt, "mirrorDanceMiss");
+        }
+      }
+      if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial && t.started && !t.ranking && t.twistPendingAt != null) {
+        consider(t.twistPendingAt, "blindBuildTwist");
+      }
+    }
+    if (this.step === "graduation" && !this.over) {
+      const g = this._gauntletTrial();
+      if (g && g.started && !g.closed) {
+        const wildAt = g.wildPendingAt;
+        if (wildAt != null) {
+          consider(wildAt, wildAt === g.jvAt ? "gauntletWildJv" : "gauntletWildB");
+        }
+        const puzzleWake = g.nextPuzzleDeadline(now);
+        if (puzzleWake) consider(puzzleWake.at, puzzleWake.reason);
+      }
+    }
+    for (const p of this.players) {
+      if (p.isBot || p.isStuck() || this.attendancePausedFor(p)) continue;
+      const att = this.attendance.nextDeadline(p, now);
+      if (att) consider(att.at, att.reason);
+    }
+    return best;
+  }
   _startSplitBrief() {
     const t = this.round && this.round.trial;
     if (!(t instanceof Trial.SplitBriefTrial)) return;

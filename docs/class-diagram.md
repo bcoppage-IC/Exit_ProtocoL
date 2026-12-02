@@ -33,7 +33,7 @@ classDiagram
     +step  current step, read-only
     +over  results ran, read-only
     +timer, running  from Timer
-    +start(), tick(now), closeTimer(), secondsLeft(), timerView()
+    +start(), tick(now), closeTimer(), secondsLeft(), timerView(), nextWakeAt(now)
     tick(now) runs timers and the Level 5 and 6 clocks to now, capped at the trial deadline
     +startNextRound(), advance(), finishRound(), jumpToLevel(targetLevel)
     +activity(), checkAttendance(), pollAttendance()
@@ -215,7 +215,7 @@ classDiagram
   class Attendance {
     +settings  idleMs 60000, popupMs 15000, maxPerRound 1
     +DEFAULTS$
-    +set(settings), activity(p, now), pause(p, now), resume(p, now), check(p, now, opts)
+    +set(settings), activity(p, now), pause(p, now), resume(p, now), check(p, now, opts), nextDeadline(p, now)
   }
 
   class Rng {
@@ -394,6 +394,7 @@ classDiagram
     +start(teams, now)  draws every player's puzzles and wild-card picks once (seeded Rng)
     +openRoom(), answer(), settle(payStat, rewardStat), skip(payStat) after 5 mistakes, pressBuzzer()
     +fireWild(at)  JV pop-ups at 180 s, B scatter and coin at 360 s, once each
+    +nextPuzzleDeadline(now)
     +closePopup(), applyCoin(), ghostRoom(), close(now)
     +outcomeFor(), finished(), byBuzzer(), ghosts()  crown or halo
     +viewFor(player, now)  own run only, no answers, no trap; notes of solved rooms
@@ -426,7 +427,7 @@ classDiagram
     Kitchen
     -int #setSeed, #setIndex
     -int #flashStart  Game clock, saved
-    +wordsFor(seed, k)$
+    +wordsFor(seed, k)$, nextDeadline(now)
   }
   class WipedBoardPuzzle {
     Breakout Room
@@ -494,7 +495,7 @@ classDiagram
     +score(attention)$, setupCrewSize(n)$
     +startLobby(teams), connect(id), miss(id), lobbyCursorStart(id), closeDoors(), startShowtime(opts)
     +nextCable(), returnCable(), cableHit(), cableMiss(), nextSoundSpike(), nextSoundJitter(), soundAdjust(), soundHeld(), soundFeedback(), micTap(), pickFile(), reshuffleDeck(), answerQa(), timeoutQa(), wrapUp()
-    +nextSetupDeadline(), tickSetup(), nextShowtimeEventAt(), setupViewFor()
+    +nextSetupDeadline(), peekSetupDeadline(), tickSetup(), nextShowtimeEventAt(), setupViewFor()
     +dancePress(), nextDanceDeadline(), tickDance(), danceViewFor(), danceHit(), danceMiss(), danceStray(), advanceBotSetup(), advanceBotDance()
     +attentionFor(), scoreFor(), checkAttention(), finishTeam(), closeMirror(round, teams)
     +crewFor(), roleOf(), lobbyTeamState(), setupTeamState(), danceTeamState(), failReasonOf()
@@ -514,7 +515,7 @@ classDiagram
     +crewSize(n)$, splitSteps(slots)$, botStepDuration(step)$
     +beginShowtime(now), start(entries), nextCable(), returnCable(), cableHit(), cableMiss(), nextSoundSpike(), nextSoundJitter(), soundAdjust(), soundHeld(), soundFeedback()
     +micTap(), pickFile(), reshuffleDeck(), answerQa(), timeoutQa(), wrapUp()
-    +nextDeadline(), tickDeadlines(), setupViewFor()
+    +nextDeadline(), peekDeadline(), tickDeadlines(), setupViewFor()
     +completeBotStep(), advanceBotSetup(), botStepDueAt()
     +currentStep(), currentPlayerId(), penaltiesFor(), teamState()
     +toJSON(), fromJSON(data, opts)$
@@ -616,5 +617,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `base44-setup` (updated from commit `25633e0`).
+Made from the rules code on branch `base44-setup` (updated from commit `9f0e9d5`).
 Update this diagram whenever a class in `rules/` changes.

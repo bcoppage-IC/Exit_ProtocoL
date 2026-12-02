@@ -52,6 +52,20 @@ class Attendance {
     return Math.max(t(p.lastActivity), t(p.attendanceMissAt), t(p.attendanceResumeAt));
   }
 
+  /* Pure read: the next time check(p, t) would open a popup or record a miss, or null.
+     Never mutates player timestamps. */
+  nextDeadline(p, now) {
+    if (p.isStuck()) return null;
+    const { idleMs, popupMs } = this.settings;
+    if (p.attendancePaused) return { at: now + idleMs, reason: "attendanceCheck" };
+    const popupOpen = p.attendancePopupAt != null && !(p.lastActivity != null && p.lastActivity > p.attendancePopupAt);
+    if (popupOpen) return { at: p.attendancePopupAt + popupMs, reason: "attendancePopup" };
+    const base = (p.lastActivity == null && p.attendanceResumeAt == null)
+      ? Math.max(now, p.attendanceMissAt == null ? -Infinity : p.attendanceMissAt)
+      : this.since(p);
+    return { at: base + idleMs, reason: "attendanceCheck" };
+  }
+
   /* Check one player at time now. Returns one of:
      { state: "off" }                        Stuck players are not checked
      { state: "paused" }                     a no-input screen is showing; nothing happens

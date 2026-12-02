@@ -872,6 +872,11 @@ class MirrorTrial extends Trial {
     if (this.#teamShowtimeWhy(tid) || this.#botOnlyTeams.has(tid)) return null;
     return this.#setup.nextDeadline(tid, opts);
   }
+  peekSetupDeadline(teamOrId, opts = {}) {
+    const tid = mirrorIdOf(teamOrId);
+    if (this.#teamShowtimeWhy(tid) || this.#botOnlyTeams.has(tid)) return null;
+    return this.#setup.peekDeadline(tid, opts);
+  }
   tickSetup(teamOrId, now, opts = {}) {
     const tid = mirrorIdOf(teamOrId);
     const why = this.#teamShowtimeWhy(tid) || (this.#botOnlyTeams.has(tid) ? "Bot-only team." : null);

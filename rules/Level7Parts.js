@@ -131,6 +131,23 @@ class GauntletTrial extends Trial {
     if (!this.#bFired) return this.bAt;
     return null;
   }
+  /* Pure read: earliest pending puzzle deadline among active, unfinished human players, or null. */
+  nextPuzzleDeadline(now = null) {
+    if (!this.#started || this.#closed) return null;
+    let best = null;
+    for (const [p, st] of this.#state) {
+      if (p.isBot || st.finished || st.pending != null || p.isStuck() || !p.isActive()) continue;
+      const pz = st.puzzles[st.cur];
+      if (!pz || typeof pz.nextDeadline !== "function") continue;
+      const at = pz.nextDeadline(now);
+      if (typeof at !== "number" || !Number.isFinite(at)) continue;
+      if (!best || at < best.at) {
+        const reason = pz.constructor && pz.constructor.kind === "eavesdrop" ? "kitchenFlash" : "gauntletPuzzle";
+        best = { at, reason };
+      }
+    }
+    return best;
+  }
   setBotProfile(name) { this.#profile = GAUNTLET.BOT_PROFILES[name] ? name : null; }
 
   /* Called by Game when the Gauntlet opens (everyone has locked their final points). For every
