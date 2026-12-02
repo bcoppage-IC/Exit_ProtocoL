@@ -14,6 +14,7 @@ Both sides build against this file. Neither agent may change it. If something he
 | Message | When |
 |---|---|
 | `{ t: "hello", name }` | Right after connecting. The actor gets the user from `conn.identity.userId`. |
+| `{ t: "character", choices }` | After the player finishes the character screen, before the game starts. `choices` = what the character screen passes to `Game` today (work style, look, stat points), as-is. Sending again replaces the earlier choices. |
 | `{ t: "act", m, a }` | A screen calls a `Game` method that changes state. `m` = method name, `a` = the argument array, as-is. |
 | `{ t: "act", m: "activity", a: [playerId] }` | Player input (key, click, touch, mouse move, scroll). Send at most once every 5 s. |
 
@@ -35,7 +36,7 @@ Both sides build against this file. Neither agent may change it. If something he
 - Runs `tick` itself: every 100 ms while a game is running and 1+ player is connected (`shouldTick()` true), plus a scheduled wake at `Game.nextWakeAt()` when no one is connected.
 - Saves `Game.toJSON()` to `this.storage` after every change.
 - Maps `userId` to `playerId`. A reconnect with the same `userId` gets the same player.
-- Lobby: first join starts the 120 s timer. At the end, bots fill to 16 and the game starts.
+- Lobby: first join starts the 120 s timer. Stores each player's latest `character` choices. At the end, unfinished characters are auto-finished by the existing rule (keep choices made, random missing look and work style, bot-place unspent points), bots fill to 16, and the game starts.
 
 ## Client rules (`net-client.js`)
 
@@ -46,4 +47,5 @@ Both sides build against this file. Neither agent may change it. If something he
   - `G` = the mirror for reads. Any `G` method that changes state is sent as `act` instead of run locally.
   - Never call `tick`, `advance`, or any state-changing method on the mirror. Drop local `tick` calls.
   - `ME` = the mirror's player with `playerId`.
+  - Character screen: on finish, send `character` instead of building the player locally, then show the lobby.
   - Dev jump is off.
