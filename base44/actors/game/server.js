@@ -195,6 +195,7 @@ export class GameServer {
     this._lastSavedJsonStr = null;
     this._scheduledWakeAt = null;
     this._scheduledWakeReason = null;
+    this._ticking = false;
   }
 
   _now() {
@@ -205,12 +206,35 @@ export class GameServer {
     this._logFn(msg);
   }
 
+  _listConnections() {
+    if (!this._getConnectionsFn) return [...this._conns];
+    const raw = this._getConnectionsFn();
+    if (Array.isArray(raw)) return raw;
+    if (raw && typeof raw[Symbol.iterator] === "function") return [...raw];
+    return [...this._conns];
+  }
+
   _connectionCount() {
     if (this._getConnectionsFn) {
       const list = this._getConnectionsFn();
       if (Array.isArray(list)) return list.length;
+      if (list && typeof list.size === "number") return list.size;
+      if (list && typeof list[Symbol.iterator] === "function") {
+        let n = 0;
+        for (const _ of list) n += 1;
+        return n;
+      }
     }
     return this._conns.size;
+  }
+
+  _trackConn(conn) {
+    if (!conn || typeof conn !== "object") return;
+    this._conns.add(conn);
+    const rawUserId = conn.identity ? conn.identity.userId : null;
+    if (rawUserId !== null && rawUserId !== undefined && rawUserId !== "") {
+      this._connUser.set(conn, String(rawUserId));
+    }
   }
 
   shouldTick() {
@@ -296,7 +320,12 @@ export class GameServer {
       return null;
     }
     const wake = this.game.nextWakeAt(now);
-    if (!wake) {
+    const flushAt = this._dirtyBroadcast ? this._lastBroadcastAt + BROADCAST_THROTTLE_MS : null;
+    let chosen = wake;
+    if (flushAt != null && (!chosen || flushAt < chosen.at)) {
+      chosen = { at: flushAt, reason: "flushBroadcast" };
+    }
+    if (!chosen) {
       if (this._scheduledWakeAt != null) {
         this._scheduledWakeAt = null;
         this._scheduledWakeReason = null;
@@ -305,15 +334,20 @@ export class GameServer {
       }
       return null;
     }
-    if (wake.at === this._scheduledWakeAt && wake.reason === this._scheduledWakeReason) {
-      return wake;
+    const targetAt = chosen.at <= now ? now + 100 : chosen.at;
+    if (
+      targetAt === this._scheduledWakeAt &&
+      chosen.reason === this._scheduledWakeReason &&
+      this._scheduledWakeAt > now
+    ) {
+      return { at: targetAt, reason: chosen.reason };
     }
-    this._scheduledWakeAt = wake.at;
-    this._scheduledWakeReason = wake.reason;
-    this._log("wake:scheduled " + wake.reason + " at " + wake.at);
-    await this._schedule(WAKE_GAME_KEY, wake.at);
+    this._scheduledWakeAt = targetAt;
+    this._scheduledWakeReason = chosen.reason;
+    this._log("wake:scheduled " + chosen.reason + " at " + targetAt);
+    await this._schedule(WAKE_GAME_KEY, targetAt);
     await this._saveMeta();
-    return wake;
+    return { at: targetAt, reason: chosen.reason };
   }
 
   async _sendStateNow(now, stateJson = null) {
@@ -339,6 +373,10 @@ export class GameServer {
   }
 
   async handleStart() {
+    for (const c of this._listConnections()) {
+      this._trackConn(c);
+    }
+
     const meta = await this._storageGet(STORAGE_META_KEY);
     if (meta && typeof meta === "object") {
       this._seq = Number.isInteger(meta.seq) ? meta.seq : 0;
@@ -359,6 +397,10 @@ export class GameServer {
       }
       this._scheduledWakeAt = typeof meta.scheduledWakeAt === "number" ? meta.scheduledWakeAt : null;
       this._scheduledWakeReason = typeof meta.scheduledWakeReason === "string" ? meta.scheduledWakeReason : null;
+      if (this._scheduledWakeAt != null && this._scheduledWakeAt <= this._now()) {
+        this._scheduledWakeAt = null;
+        this._scheduledWakeReason = null;
+      }
     }
 
     const savedGame = await this._storageGet(STORAGE_GAME_KEY);
@@ -379,6 +421,10 @@ export class GameServer {
       this._lastSavedJsonStr = afterStr;
       if (afterStr !== savedStr) {
         await this._saveGameState(afterJson);
+        this._dirtyBroadcast = true;
+      }
+      if (this._dirtyBroadcast && this._connectionCount() > 0) {
+        await this._flushBroadcastIfDue(now, afterJson);
       }
       await this._scheduleNextGameWake(now);
       return;
@@ -432,6 +478,7 @@ export class GameServer {
       return;
     }
     const userId = String(rawUser);
+    this._trackConn(conn);
 
     if (msg.t === "hello") {
       await this._onHello(conn, userId, msg);
@@ -498,13 +545,23 @@ export class GameServer {
       return;
     }
 
+    const adv = this._advanceGame(now);
+    if (adv.changed) {
+      await this._saveGameState(adv.stateJson);
+      this._dirtyBroadcast = true;
+    }
+    const stateJson = adv.stateJson || this.game.toJSON();
     this._send(conn, {
       t: "welcome",
       playerId,
       serverNow: now,
       seq: this._seq,
-      state: this.game.toJSON(),
+      state: stateJson,
     });
+    if (this._dirtyBroadcast) {
+      await this._flushBroadcastIfDue(now, stateJson);
+      await this._scheduleNextGameWake(now);
+    }
   }
 
   async _onCharacter(conn, userId, msg) {
@@ -578,41 +635,67 @@ export class GameServer {
       return;
     }
 
+    const now = this._now();
+    const pre = this._advanceGame(now);
+    if (pre.changed) {
+      await this._saveGameState(pre.stateJson);
+      this._dirtyBroadcast = true;
+    }
+
     const args = this._resolveActArgs(m, msg.a, userId);
     let res;
     try {
       res = this.game[m](...args);
     } catch (err) {
+      if (this._dirtyBroadcast) {
+        await this._flushBroadcastIfDue(now, pre.stateJson);
+        await this._scheduleNextGameWake(now);
+      }
       this._send(conn, { t: "error", m, msg: err && err.message ? err.message : String(err) });
       return;
     }
 
     if (res && typeof res === "object" && res.ok === false) {
+      if (this._dirtyBroadcast) {
+        await this._flushBroadcastIfDue(now, pre.stateJson);
+        await this._scheduleNextGameWake(now);
+      }
       this._send(conn, { t: "error", m, msg: res.reason || "Action refused." });
       return;
     }
 
-    const now = this._now();
     const afterJson = this.game.toJSON();
     const afterStr = JSON.stringify(afterJson);
-    if (afterStr !== this._lastSavedJsonStr) {
+    const changed = afterStr !== this._lastSavedJsonStr;
+    if (changed) {
       await this._saveGameState(afterJson);
-      await this._scheduleNextGameWake(now);
       this._dirtyBroadcast = true;
+    }
+    if (this._dirtyBroadcast) {
       await this._flushBroadcastIfDue(now, afterJson);
+    }
+    if (changed || pre.changed || this._dirtyBroadcast) {
+      await this._scheduleNextGameWake(now);
     }
   }
 
   async handleTick() {
-    if (!this.game) return;
-    const now = this._now();
-    const { changed, stateJson } = this._advanceGame(now);
-    if (changed) {
-      await this._saveGameState(stateJson);
-      await this._scheduleNextGameWake(now);
-      this._dirtyBroadcast = true;
+    if (!this.game || this._ticking) return;
+    this._ticking = true;
+    try {
+      const now = this._now();
+      const { changed, stateJson } = this._advanceGame(now);
+      if (changed) {
+        await this._saveGameState(stateJson);
+        this._dirtyBroadcast = true;
+      }
+      const flushed = await this._flushBroadcastIfDue(now, stateJson);
+      if (changed || flushed) {
+        await this._scheduleNextGameWake(now);
+      }
+    } finally {
+      this._ticking = false;
     }
-    await this._flushBroadcastIfDue(now, stateJson);
   }
 
   async handleWake(key) {
@@ -634,8 +717,8 @@ export class GameServer {
       await this._saveGameState(stateJson);
       this._dirtyBroadcast = true;
     }
-    await this._scheduleNextGameWake(now);
     await this._flushBroadcastIfDue(now, stateJson);
+    await this._scheduleNextGameWake(now);
   }
 
   async _startGameFromLobby() {
