@@ -208,7 +208,8 @@ function teaHint(){const h=LEVEL_HINTS[currentLevel()]||LEVEL_HINTS[1];return h.
 function facLines(step,level,phase){const byLv=FAC_BY_LEVEL[level],entry=byLv&&byLv[step];if(entry&&!Array.isArray(entry)){const p=phase||(G&&G.mirrorPhase?G.mirrorPhase():null);if(p==="lobby")return entry.lobby;if(p==="reveal"||p==="showtime")return entry.showtime;return [...entry.lobby,...entry.showtime]}return entry||FAC[step]||[];}
 
 /* ---------- state ---------- */
-const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:"",pendingL:false,
+const NET=typeof NetClient!=="undefined"&&NetClient&&NetClient.isOnline()?NetClient:null;
+const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:NET?NET.roomCode():"",pendingL:false,
   av:{body:1,skin:7,hair:4,hairC:0,top:0,topS:1,bot:1,botS:1,hat:0,extra:3,acc:4,tool:4},name:"",draft:"",tab:"body",
   type:null,spend:{focus:0,initiative:0,collab:0,composure:0,grit:0},
   room:"studio",arrived:false,arr:"elev",arrLine:0,doorsDone:false,pos:{x:100,y:710},visited:{elevator:true},panel:false,wroom:"elevator",nearGhost:0,farewellShown:false,
@@ -247,7 +248,7 @@ const protoNameStore={
 };
 const savedName=em=>protoNameStore.get(em);
 const saveName=(em,name)=>protoNameStore.set(em,name);
-function signOut(){saveName(S.email,S.name);endSession();S=fresh();render()}
+function signOut(){if(NET)NET.disconnect();else saveName(S.email,S.name);endSession();S=fresh();render()}
 function resetRoundUI(){
   S.panel=false;S.of={msg:""};S.sop={pile:[],submitted:false};
   S.trialUI={draft:"",msg:"",picks:["","",""],noteDraft:"",confirmLock:false,twistDismissed:false};
@@ -296,7 +297,23 @@ const flag=s=>`<span class="flag ${s==="At risk"?"risk":s}">${s}</span>`;
 const HEART=on=>`<svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 20.5 3.2 12A5.3 5.3 0 0 1 12 4.6 5.3 5.3 0 0 1 20.8 12Z" fill="${on?"#e0394d":"#3a1520"}" stroke="#0b0e13" stroke-width="2.4" stroke-linejoin="round"/>${on?'<path d="M7 8.5a2.5 2.5 0 0 1 3-1.5" stroke="#ffb3bd" stroke-width="1.8" fill="none" stroke-linecap="round"/>':""}</svg>`;
 /* Timers live in Game (Part 13): each timed step has a deadline. The countdown reads it.
    One page clock asks Game to close any timer that ran out (G.tick), then follows on screen. */
+function drawOnlineLobby(){
+  if(!NET||G)return;
+  const s=NET.lobbySecondsLeft(),txt=s==null?"--:--":fmt(s),low=s!=null&&s<=10;
+  const el=$("#onlineLobbyTmr");if(el){el.textContent=txt;el.classList.toggle("low",low)}
+  const b=$("#banner"),bt=$("#bannerT"),t=$("#tmr");
+  const showB=S.step>=1&&S.step<=4&&s!=null;
+  if(b){b.hidden=!showB;if(showB&&bt)bt.textContent="Lobby"}
+  if(t&&showB){t.textContent=txt;t.classList.toggle("low",low)}
+}
+function showNetError(msg){
+  let el=$("#netErr");
+  if(!el){el=document.createElement("div");el.id="netErr";el.className="whisper";el.style.borderColor="var(--red)";el.setAttribute("role","alert");el.onclick=()=>{el.hidden=true};document.body.appendChild(el)}
+  el.innerHTML=`<b>&gt; NOTICE:</b> ${esc(msg||"Action refused.")}`;el.hidden=false;
+  clearTimeout(el._t);el._t=setTimeout(()=>{el.hidden=true},5000);
+}
 function drawTimer(poll=true){
+  if(!G&&NET){drawOnlineLobby();return}
   const tv=G?G.timerView():null,s=tv?tv.secondsLeft:null,txt=fmt(s==null?0:s),low=s!=null&&s<=10;
   const b=$("#banner"),bt=$("#bannerT"),cin=S.step===4&&!S.arrived;
   const label=tv?TIMER_LABELS[tv.name]||null:null;
@@ -334,7 +351,7 @@ function afterClose(closed){
   else render();
   if(G&&ATT)ATT.sync(G.pollAttendance());
 }
-setInterval(()=>{soundSync();if(!G)return;const closed=G.tick();if(closed.length)afterClose(closed);else{drawTimer();if(typeof GauntletView!=="undefined")GauntletView.pulse()}drawReadyPop()},250);
+setInterval(()=>{soundSync();if(!G){drawOnlineLobby();return}const closed=G.tick();if(closed.length)afterClose(closed);else{drawTimer();if(typeof GauntletView!=="undefined")GauntletView.pulse()}drawReadyPop()},250);
 
 /* ---------- sound (sound.js) ----------
    Which music plays comes from the screen you are on. Main theme: sign-in to work style.
@@ -358,14 +375,14 @@ function soundSync(){
   sndCall("heart",S.step>=4&&!(S.step===4&&!S.arrived)&&hearts===1)}   /* heartbeat loops while you have exactly 1 heart */
 
 /* ---------- navigation ---------- */
-function canBack(){if(S.step===0||S.step>=5)return false;if(S.maxStep>=5)return false;if(G&&G.over)return false;return true}
+function canBack(){if(S.step===0)return false;if(NET&&!G&&S.step===4)return true;if(S.step>=5||S.maxStep>=5)return false;if(G&&G.over)return false;return true}
 function fwd(){
   switch(S.step){
-    case 0:return{label:"Clock in ▶",ok:true,cls:"red"};
+    case 0:return{label:"Clock in ▶",ok:!NET||NET.authStatus()==="ready",cls:"red"};
     case 1:return{label:"Play ▶",ok:true,cls:"red"};
     case 2:return{label:"Save look ▶",ok:S.draft.trim().length>=2,cls:"green"};
     case 3:return{label:"Confirm stats ▶",ok:!!S.type&&spendLeft()===0,cls:"red"};
-    case 4:return S.arrived?{label:`Start Level ${(G?G.level:0)+1} ▶`,ok:true,cls:"red"}:{label:S.arr==="elev"?"Skip intro ▶":"Continue ▶",ok:S.arr!=="spawn",cls:"blue"};
+    case 4:if(NET&&!G)return{label:"Waiting for lobby timer",ok:false,cls:"soft"};return S.arrived?{label:`Start Level ${(G?G.level:0)+1} ▶`,ok:true,cls:"red"}:{label:S.arr==="elev"?"Skip intro ▶":"Continue ▶",ok:S.arr!=="spawn",cls:"blue"};
     case 5:return{label:R().isFinal?"Go to Graduation ▶":"Open the floor ▶",ok:true,cls:"red"};
     case 6:return floorOpen()?{label:"Waiting for timer",ok:false,cls:"soft"}:{label:"Ready for trial ▶",ok:true,cls:"red"};
     case 7:return{label:"All-hands ▶",ok:trialDone(),cls:"red"};
@@ -390,7 +407,7 @@ function goForward(){
     case 0:$("#signForm").requestSubmit();return;
     case 1:go(2);return;
     case 2:S.name=S.draft.trim();if(S.wardFrom==="badge"){S.menu="badge";go(1)}else go(3);return;
-    case 3:if(S.maxStep<5)newSession();go(4);return;
+    case 3:if(NET){NET.sendCharacter({name:S.name,type:S.type,spend:{...S.spend},look:{...S.av}});go(4);return}if(S.maxStep<5)newSession();go(4);return;
     case 4:if(!S.arrived){if(S.arr==="elev")skipArrival();else arrivalAdvance();return}readyUp("intermission");return;
     case 5:if(G.step==="briefing")readyUp("briefing");else go(R().isFinal?9:6);return;   /* Briefing > Open Floor or Graduation, once every active player is ready */
     case 6:if(!floorOpen())go(7);return;
@@ -405,11 +422,11 @@ function updateNav(){
   b.hidden=S.step===0;b.disabled=!canBack();
   b.textContent=S.step===1?"◀ Sign out":"◀ Back";
   n.textContent=f.label;n.disabled=!f.ok;n.className="btn "+f.cls;
-  const stepText=S.step===9&&R().isFinal?(G&&G.over?"Final Results":"Graduation"):S.step===9&&roundDone()&&milestoneTitle()?milestoneTitle():STEPS[S.step];
+  const stepText=S.step===4&&NET&&!G?"Lobby":S.step===9&&R().isFinal?(G&&G.over?"Final Results":"Graduation"):S.step===9&&roundDone()&&milestoneTitle()?milestoneTitle():STEPS[S.step];
   const wait7=(currentTrialView&&currentTrialView.waitHint)||"Finish the trial first";
   const sm=G&&ME?G.roundSummary(ME):null;
   const wait8=!accDone()&&sm&&sm.accusation.done?"Waiting for the Glitch Report timer":"Finish the accusation and gift window";
-  $("#navMid").textContent=f.ok||S.step===9?stepText:({2:"Type a name to continue",3:"Pick a style and place all 15 points",6:"Open Floor ends when the timer runs out",7:wait7,8:wait8}[S.step]||stepText);
+  $("#navMid").textContent=f.ok||S.step===9?stepText:({2:"Type a name to continue",3:"Pick a style and place all 15 points",4:NET&&!G?"Game starts when the lobby timer ends":stepText,6:"Open Floor ends when the timer runs out",7:wait7,8:wait8}[S.step]||stepText);
 }
 
 /* ---------- chrome ---------- */
@@ -448,7 +465,29 @@ function go(n){S.panel=false;if(n!==2)S.wardFrom=null;if(n===2&&S.step!==2)S.dra
 
 /* ---------- views ---------- */
 const V=[];
-V[0]=()=>`<div class="login"><div class="login-inner">
+V[0]=()=>{
+  if(NET){
+    const auth=NET.authStatus();
+    let card="";
+    if(auth==="checking"||auth==="redirecting"){
+      card=`<div class="idcard"><div class="strip"><b>Employee access · Room ${esc(NET.roomCode())}</b><span>Base44</span></div><p class="hint">${auth==="redirecting"?"Sending you to Base44 login...":"Checking Base44 login..."}</p></div>`;
+    }else if(auth==="error"){
+      card=`<div class="idcard"><div class="strip"><b>Employee access · Room ${esc(NET.roomCode())}</b><span>Base44</span></div><div class="err" role="alert">${esc(NET.authError()||"Could not connect to Base44.")}</div><button class="btn red" type="button" id="retryAuth">Retry</button></div>`;
+    }else{
+      card=`<div class="idcard"><div class="strip"><b>Employee access · Room ${esc(NET.roomCode())}</b><span>Base44</span></div>
+      <form id="signForm" novalidate>
+        <div class="field"><label for="onlineName">Display name</label><input type="text" id="onlineName" maxlength="16" autocomplete="off" placeholder="2–16 characters" value="${esc(S.name||NET.savedDisplayName())}"></div>
+        <span class="hint">Letters, numbers and spaces only. No real names.</span>
+        <div class="err" id="signErr" role="alert"></div>
+        <button class="btn red" type="submit">Clock in</button>
+      </form></div>`;
+    }
+    return `<div class="login"><div class="login-inner">
+      <div class="logo" aria-label="Exit_ProtocoL"><span class="w1">EXIT_</span><span class="w2">PROTOCO<button class="glitch-L ${S.pendingL||(G&&ME&&G.anomaliesFor(ME).includes("L"))?"found":""}" id="theL" aria-label="Letter L">L</button></span></div>
+      <div class="boot"><span>&gt; loading employee_profile ....... ok</span><span>&gt; assigning cohort CYCLE_60 ...... ok</span><span>&gt; checking exit_conditions ....... <span class="s">NOT FOUND</span></span></div>
+      ${card}</div></div>`;
+  }
+  return `<div class="login"><div class="login-inner">
   <div class="logo" aria-label="Exit_ProtocoL"><span class="w1">EXIT_</span><span class="w2">PROTOCO<button class="glitch-L ${S.pendingL||(G&&ME&&G.anomaliesFor(ME).includes("L"))?"found":""}" id="theL" aria-label="Letter L">L</button></span></div>
   <div class="boot"><span>&gt; loading employee_profile ....... ok</span><span>&gt; assigning cohort CYCLE_60 ...... ok</span><span>&gt; checking exit_conditions ....... <span class="s">NOT FOUND</span></span></div>
   <div class="idcard"><div class="strip"><b>Employee access</b><span>i.c.stars only</span></div>
@@ -459,6 +498,7 @@ V[0]=()=>`<div class="login"><div class="login-inner">
     <button class="btn red" type="submit">Clock in</button>
     <div class="row" style="justify-content:space-between"><span class="label">Demo code: CYCLE60</span><span class="barcode" style="width:120px"></span></div>
   </form></div></div></div>`;
+};
 
 function screenContent(){
   if(S.menu==="howto")return `<span class="title">How to Play</span><div class="rule"></div><p class="hint">Meet your instructors. Press Next on each one.</p>${dialogsHTML()}${packet()}`;
@@ -531,7 +571,16 @@ ${S.type?`<div class="row" style="justify-content:space-between"><h3>Spend your 
   <span class="fin">final ${P.startValue(S.type,S.spend,a.k)}</span></div>`}).join("")}</div>`:""}`};
 
 function personRow(p,me){return `<div class="person"><span class="who">${avatarSVG(p.av,{head:true,label:p.n})}${esc(p.n)}${me?' <span class="tag m">you</span>':""}</span>${flag(p.st||"Active")}</div>`}
-V[4]=()=>{const t=T();if(!S.arrived)return elevatorScene();const roster=G&&ME?G.teamRoster(ME):null,ordered=roster?[...roster.members.filter(m=>m.isMe),...roster.members.filter(m=>!m.isMe)]:[];return `<div class="row" style="justify-content:space-between"><div><span class="chip b">Lobby · Code ${esc(S.code)}</span><h2 style="margin-top:8px">Floor 60 · Find your team</h2></div><span class="hint">Your team is waiting in All Skate. Explore while the intermission runs.</span></div>
+V[4]=()=>{
+  if(NET&&!G){
+    const lb=NET.getLobby(),s=NET.lobbySecondsLeft();
+    const names=lb.names.length?lb.names:[S.name||"You"];
+    return `<div><span class="chip b">Lobby · Room ${esc(NET.roomCode())}</span><h2 style="margin-top:8px">Waiting for players</h2></div>
+    <div class="panel"><div class="row" style="justify-content:space-between"><span class="label">Game starts in</span><span class="counter ${s!=null&&s<=10?"low":""}" id="onlineLobbyTmr">${s==null?"--:--":fmt(s)}</span></div>
+    <p class="hint">When the timer ends, unfinished characters auto-finish and bots fill empty seats up to 16.</p></div>
+    <div class="panel"><span class="label">Joined players (${names.length})</span><div class="roster">${names.map(n=>`<div class="person"><span class="who">${esc(n)}${n===S.name?' <span class="tag m">you</span>':""}</span></div>`).join("")}</div></div>`;
+  }
+  const t=T();if(!S.arrived)return elevatorScene();const roster=G&&ME?G.teamRoster(ME):null,ordered=roster?[...roster.members.filter(m=>m.isMe),...roster.members.filter(m=>!m.isMe)]:[];return `<div class="row" style="justify-content:space-between"><div><span class="chip b">Lobby · Code ${esc(S.code)}</span><h2 style="margin-top:8px">Floor 60 · Find your team</h2></div><span class="hint">Your team is waiting in All Skate. Explore while the intermission runs.</span></div>
 ${worldHTML("lobby")}
 <div class="cols">
   <div class="panel"><span class="label">${esc(roster?roster.teamName:"")}</span><div class="roster">${ordered.map(m=>personRow({n:m.name,av:m.look,st:m.status},m.isMe)).join("")}</div></div>
@@ -886,7 +935,7 @@ function render(){
   if(typeof GauntletView!=="undefined")GauntletView.cleanup();   /* Level 7 pop-ups live in a top-level box */
   if(currentTrialView&&currentTrialView.cleanup)currentTrialView.cleanup();
   currentTrialView=S.step===7?trialView():null;
-  chrome();$("#stage").innerHTML=V[S.step]();bind();BOARD.refresh();SWITCH.refresh();
+  chrome();$("#stage").innerHTML=V[S.step]();bind();if(NET){const rp=$("#replay");if(rp)rp.hidden=true}BOARD.refresh();SWITCH.refresh();
   document.body.classList.toggle("mapscreen",!!$("#world"));
   /* Map screens: the name bar and stat bar get their own rows above the scroll area, so nothing scrolls under them. */
   {const top=$("#topbar"),hud=$("#hud"),wrap=$(".wrap");if($("#world")){if(hud.parentNode!==document.body){document.body.insertBefore(top,wrap);document.body.insertBefore(hud,wrap)}}
@@ -900,12 +949,23 @@ const on=(sel,fn)=>{const e=$(sel);if(e)e.onclick=fn};
 function bind(){
   if(S.step===0){
     on("#theL",()=>{if(G&&ME){G.recordAnomaly(ME,"L");S.pendingL=false}else{S.pendingL=true}render()});
-    /* one quick keystroke sound per key press in the sign-in boxes */
-    ["#em","#jc"].forEach(s=>{const el=$(s);if(el)el.addEventListener("keydown",e=>{if(e.key.length===1||e.key==="Backspace"||e.key==="Delete")sndCall("sfx","key")})});
-    $("#signForm").onsubmit=e=>{e.preventDefault();const emChk=EP.Game.checkEmail($("#em").value),jcChk=EP.Game.checkJoinCode($("#jc").value);S.email=emChk.value;S.code=jcChk.value;
-      if(!emChk.ok){$("#signErr").textContent=emChk.reason;return}
-      if(!jcChk.ok){$("#signErr").textContent=jcChk.reason;return}
-      S.name=savedName(emChk.value)||S.name;go(1)};
+    if(NET){
+      on("#retryAuth",()=>{if(typeof location!=="undefined")location.reload()});
+      const onm=$("#onlineName");
+      if(onm)onm.addEventListener("input",()=>{const raw=onm.value,c=cleanName(raw);if(c!==raw){const p=Math.max(0,onm.selectionStart-(raw.length-c.length));onm.value=c;try{onm.setSelectionRange(p,p)}catch(e){}}S.name=c});
+      const sf=$("#signForm");
+      if(sf)sf.onsubmit=e=>{e.preventDefault();const el=$("#onlineName"),name=cleanName(el?el.value:S.name).trim();
+        if(name.length<2){$("#signErr").textContent="Enter a display name (2 to 16 characters).";return}
+        S.name=name;S.draft=name;$("#signErr").textContent="";
+        if(NET.connect(name)){const btn=$("#signForm button[type=submit]");if(btn){btn.disabled=true;btn.textContent="Connecting..."}}};
+    }else{
+      /* one quick keystroke sound per key press in the sign-in boxes */
+      ["#em","#jc"].forEach(s=>{const el=$(s);if(el)el.addEventListener("keydown",e=>{if(e.key.length===1||e.key==="Backspace"||e.key==="Delete")sndCall("sfx","key")})});
+      $("#signForm").onsubmit=e=>{e.preventDefault();const emChk=EP.Game.checkEmail($("#em").value),jcChk=EP.Game.checkJoinCode($("#jc").value);S.email=emChk.value;S.code=jcChk.value;
+        if(!emChk.ok){$("#signErr").textContent=emChk.reason;return}
+        if(!jcChk.ok){$("#signErr").textContent=jcChk.reason;return}
+        S.name=savedName(emChk.value)||S.name;go(1)};
+    }
   }
   if(S.step===1){
     on("#play",()=>go(2));on("#wardrobe",()=>go(2));
@@ -1013,8 +1073,8 @@ addEventListener("keydown",e=>{if(!(e.ctrlKey&&e.shiftKey&&(e.key==="H"||e.key==
 /* Attendance popup: screen code in attendance-view.js. The rules live in rules/Attendance.js and rules/Game.js.
    Input only counts once a round exists. Pausing is decided in rules/Game.js. */
 const ATT=AttendanceView.mount({game:()=>G,me:()=>ME,onChange:()=>render()});
-/* Dev jump (Ctrl+Shift+1 to 7): remove or gate before Base44. */
-var DEV_JUMP=true;
+/* Dev jump (Ctrl+Shift+1 to 7): off in online mode. */
+var DEV_JUMP=!NET;
 function devJumpLevel(e){
   if(!e.ctrlKey||!e.shiftKey||e.altKey||e.metaKey)return 0;
   const m=/^Digit([1-7])$/.exec(e.code||"");if(m)return +m[1];
@@ -1074,3 +1134,87 @@ addEventListener("keydown",e=>{if(!DEV_JUMP||!e.ctrlKey||!e.shiftKey||e.altKey||
   const k=e.code==="Digit8"||e.key==="8"?"host":e.code==="Digit9"||e.key==="9"?"win":e.code==="Digit0"||e.key==="0"||e.code==="KeyL"||e.key==="L"||e.key==="l"?"lose":null;
   if(!k)return;e.preventDefault();if(k==="host")devHostRiddle();else devExitCutscene(k)});
 render();
+if(NET){
+  let lastNetSig="";
+  const onlineStateSig=()=>{
+    if(!G||!ME)return"";
+    const r=G.roundSummary(ME),ps=G.playerState(ME);
+    let extra="";
+    if(S.step===4){
+      const tr=G.teamRoster(ME);
+      extra=G.level+":"+(tr?tr.members.map(m=>m.id+m.status).join(","):"");
+    }else if(S.step===6){
+      const go=G.giftOptions(ME);
+      extra=floorOpen()+":"+(go?go.incoming.map(x=>x.index+x.status).join(",")+"|"+go.sent.map(x=>x.index+x.status).join(","):"");
+    }else if(S.step===7&&r){
+      if(r.trialKind==="sop"){
+        const tm=myTeam();
+        extra=trialDone()+":"+(tm?G.sopBoard(tm).join("|"):"")+":"+r.sopSubmitted+":"+(r.drainOn||0);
+      }else if(r.trialKind==="splitBrief"){
+        const v=G.splitBriefView(ME);
+        extra=v?v.done+":"+v.locked+":"+v.board.join("|")+":"+v.twistFired:"";
+      }else if(r.trialKind==="mirror"){
+        extra=trialDone()+":"+G.mirrorPhase();
+      }else if(r.trialKind==="geekWeek"){
+        const v=G.geekWeekView(ME);
+        extra=v?v.done+":"+v.puzzleNumber+":"+v.solved+":"+v.mistakes+":"+v.skips+":"+v.canAct:"";
+      }else if(r.trialKind==="blindBuild"){
+        const v=G.blindBuildView(ME);
+        extra=v?v.done+":"+v.role:"";
+      }else if(r.trialKind==="bugBash"){
+        const v=G.bugBashView(ME);
+        extra=v?v.done+":"+v.puzzleNumber+":"+v.fixedCount+":"+(v.puzzle?v.puzzle.step+":"+v.puzzle.wrong:""):"";
+      }else if(r.trialKind==="judged"){
+        const v=G.judgedView(ME);
+        const typing=document.activeElement&&document.activeElement.id==="subDraft";
+        extra=v?v.done+":"+v.phase+":"+v.hasVoted+(typing?"":":"+v.submittedCount+":"+v.votersDone):"";
+      }else{
+        extra=trialDone()+":"+G.didRun("payTrialCosts");
+      }
+    }else if(S.step===8){
+      const go=G.giftOptions(ME);
+      extra=accDone()+":"+gwClosed()+":"+(r?r.accusation.done:"")+":"+ME.glitches+":"+ME.hearts.count+":"+ME.isGlitchingAny()+":"+(go?go.incoming.map(x=>x.index+x.status).join(",")+"|"+go.sent.map(x=>x.index+x.status).join(","):"");
+    }else if(S.step===9){
+      const gv=G.gauntletView?G.gauntletView(ME):null;
+      if(gv&&gv.started)extra="gt:"+gv.closed+":"+G.over;
+      else extra=roundDone()+":"+G.over+":"+ME.earned+":"+ME.placedThisRound+":"+ME.cashedOutThisRound+":"+ME.isStuck()+":"+ME.hearts.count+":"+JSON.stringify(ME.draft);
+    }
+    return [S.step,G.step,G.level,ps?ps.hearts:"",ps?ps.glitches:"",ps?ps.status:"",extra].join("::");
+  };
+  NET.init({
+    onAuthChange:()=>render(),
+    onWelcome:msg=>{
+      if(!msg.state){
+        const nm=NET.savedDisplayName();
+        if(nm&&!S.name){S.name=nm;S.draft=nm}
+        if(S.step===0)go(NET.charSent()?4:1);
+        else render();
+      }
+    },
+    onLobby:()=>{if(!G){if(S.step===4)render();else drawOnlineLobby()}},
+    onError:msg=>{showNetError(msg)},
+    onState:(proxy,me)=>{
+      const hadGame=!!G;
+      G=proxy;ME=me;
+      if(me){
+        if(!S.type&&me.type)S.type=me.type.key;
+        if(me.name&&(!S.name||!hadGame)){S.name=me.name;if(!S.draft)S.draft=me.name}
+        if(me.look&&!hadGame)S.av={...S.av,...me.look};
+      }
+      if(S.pendingL&&ME){G.recordAnomaly(ME,"L");S.pendingL=false}
+      if(!floorOpen())SWITCH.close();
+      if(readyFor){const rv=G&&ME?G.readyView(ME):null;if(!rv||rv.step!==readyFor)closeReadyPop()}
+      const target=stepForGame();
+      if(!hadGame||target!==S.step){
+        if(S.step===9&&target===5)resetRoundUI();
+        if(target>=5&&!S.arrived){elevTimers.forEach(clearTimeout);elevTimers=[];S.arrived=true;S.doorsDone=true;S.arr="done"}
+        if(target!==S.step)go(target);else render();
+      }else{
+        const sig=onlineStateSig();
+        if(sig!==lastNetSig)render();
+        else{chrome();drawTimer();drawReadyPop();BOARD.refresh();SWITCH.refresh();if(typeof GauntletView!=="undefined")GauntletView.pulse()}
+      }
+      lastNetSig=onlineStateSig();
+    },
+  });
+}
