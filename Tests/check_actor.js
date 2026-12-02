@@ -1,0 +1,285 @@
+/* M4 checks: Base44 game actor (base44/actors/game/server.js + entry.ts + rules.bundle.js).
+   Run from the repo folder:  node Tests/check_actor.js
+   Pass/fail check (no snapshot file). Registered in tools/baseline.js. */
+const fs = require("fs");
+const path = require("path");
+const { pathToFileURL } = require("url");
+
+const ROOT = path.join(__dirname, "..");
+
+let pass = 0, fail = 0;
+function ok(name, cond, info) {
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (info !== undefined ? "  -> " + info : ""));
+  cond ? pass++ : fail++;
+}
+
+function createFakeHost(initialNow = 100000) {
+  let now = initialNow;
+  const store = new Map();
+  const storage = {
+    async get(k) { return store.has(k) ? JSON.parse(JSON.stringify(store.get(k))) : undefined; },
+    async put(k, v) { store.set(k, JSON.parse(JSON.stringify(v))); },
+    async delete(k) { store.delete(k); },
+    async deleteAll() { store.clear(); },
+  };
+  const broadcasts = [];
+  const connections = new Set();
+  const scheduled = new Map();
+  const logs = [];
+
+  function makeConn(userId) {
+    const sent = [];
+    let rejected = null;
+    const conn = {
+      id: "conn-" + userId + "-" + Math.random().toString(16).slice(2, 6),
+      identity: userId ? { type: "authenticated", userId } : { type: "anonymous" },
+      sent,
+      get rejected() { return rejected; },
+      send(msg) { sent.push(msg); },
+      reject(code, reason) { rejected = { code, reason }; },
+    };
+    return conn;
+  }
+
+  const hostOpts = {
+    storage,
+    broadcast(msg) {
+      broadcasts.push(msg);
+      for (const c of connections) c.send(msg);
+    },
+    getConnections() { return [...connections]; },
+    async schedule(key, at) { scheduled.set(key, at); },
+    async cancelSchedule(key) { scheduled.delete(key); },
+    now: () => now,
+    seed: 12345,
+    log: msg => logs.push(msg),
+  };
+
+  return {
+    store,
+    storage,
+    broadcasts,
+    connections,
+    scheduled,
+    logs,
+    makeConn,
+    hostOpts,
+    getNow: () => now,
+    setNow: v => { now = v; },
+    advanceBy: ms => { now += ms; },
+  };
+}
+
+async function main() {
+  const actorDir = path.join(ROOT, "base44", "actors", "game");
+  const entryPath = path.join(actorDir, "entry.ts");
+  const serverPath = path.join(actorDir, "server.js");
+  const bundlePath = path.join(actorDir, "rules.bundle.js");
+
+  ok(
+    "actor files exist (entry.ts, server.js, rules.bundle.js)",
+    fs.existsSync(entryPath) && fs.existsSync(serverPath) && fs.existsSync(bundlePath)
+  );
+
+  const entrySrc = fs.readFileSync(entryPath, "utf8");
+  ok(
+    "entry.ts extends Actor and wires all lifecycle handlers",
+    entrySrc.includes("base44:runtime/actors") &&
+      /export\s+default\s+class\s+\w+\s+extends\s+Actor/.test(entrySrc) &&
+      ["handleConnect", "handleMessage", "handleTick", "handleWake", "handleStart", "shouldTick"].every(h => entrySrc.includes(h))
+  );
+
+  const mod = await import(pathToFileURL(serverPath).href);
+  const { GameServer, LOBBY_DURATION_MS, WAKE_LOBBY_KEY, WAKE_GAME_KEY, REFUSED_METHODS } = mod;
+
+  ok(
+    "EP rules bundle loads onto globalThis.EP",
+    !!(globalThis.EP && globalThis.EP.Game && globalThis.EP.Bots && globalThis.EP.Team && globalThis.EP.Player)
+  );
+
+  const host = createFakeHost(100000);
+  const server = new GameServer(host.hostOpts);
+  await server.handleStart();
+
+  // 1. Two players connect and send hello
+  const alice = host.makeConn("u-alice");
+  const bob = host.makeConn("u-bob");
+  host.connections.add(alice);
+  await server.handleConnect(alice);
+  await server.handleMessage(alice, { t: "hello", name: "Alice" });
+
+  host.advanceBy(1000);
+  host.connections.add(bob);
+  await server.handleConnect(bob);
+  await server.handleMessage(bob, { t: "hello", name: "Bob" });
+
+  const aliceWelcome = alice.sent.find(m => m.t === "welcome");
+  const bobWelcome = bob.sent.find(m => m.t === "welcome");
+  const lobbyMsgs = host.broadcasts.filter(m => m.t === "lobby");
+
+  ok(
+    "hello assigns playerIds, sends welcome(state:null), starts 120s lobby timer, broadcasts lobby on each join",
+    !!aliceWelcome && aliceWelcome.playerId === 0 && aliceWelcome.state === null && aliceWelcome.seq === 0 &&
+      !!bobWelcome && bobWelcome.playerId === 1 && bobWelcome.state === null &&
+      lobbyMsgs.length === 2 &&
+      lobbyMsgs[0].names.join(",") === "Alice" &&
+      lobbyMsgs[1].names.join(",") === "Alice,Bob" &&
+      lobbyMsgs[1].startsAt === 100000 + LOBBY_DURATION_MS &&
+      host.scheduled.get(WAKE_LOBBY_KEY) === 100000 + LOBBY_DURATION_MS &&
+      server.shouldTick() === false,
+    `startsAt=${lobbyMsgs[1] && lobbyMsgs[1].startsAt}, wake=${host.scheduled.get(WAKE_LOBBY_KEY)}`
+  );
+
+  // 2. Send character (Alice full, Bob partial)
+  await server.handleMessage(alice, {
+    t: "character",
+    choices: {
+      type: "coop",
+      spend: { focus: 3, initiative: 2, collab: 4, composure: 4, grit: 2 },
+      look: { body: 1, skin: 2, hair: 3, hairC: 4, top: 2, topS: 1, bot: 1, botS: 1, hat: 0, extra: 0, acc: 1, tool: 2 },
+    },
+  });
+  await server.handleMessage(bob, {
+    t: "character",
+    choices: {
+      type: "indep",
+      spend: { focus: 4 },
+    },
+  });
+
+  // 3. Lobby timer ends -> auto-finish, fill bots to 16, start Game
+  host.setNow(100000 + LOBBY_DURATION_MS);
+  await server.handleWake(WAKE_LOBBY_KEY);
+
+  const state1Msg = host.broadcasts.find(m => m.t === "state");
+  const pAlice = server.game && server.game.playerById(0);
+  const pBob = server.game && server.game.playerById(1);
+  const bots = server.game ? server.game.players.filter(p => p.isBot) : [];
+  const botNames = new Set(bots.map(b => b.name));
+
+  ok(
+    "lobby wake auto-finishes characters, fills bots to 16, starts game, saves storage, and broadcasts state seq=1",
+    !!server.game &&
+      server.game.players.length === 16 &&
+      server.game.teams.length === 4 &&
+      bots.length === 14 &&
+      botNames.size === 14 &&
+      !!pAlice && pAlice.type.key === "coop" && pAlice.attr("collab") === 7 && pAlice.look.hair === 3 &&
+      !!pBob && pBob.type.key === "indep" && pBob.attr("focus") >= 7 && pBob.total() === 24 &&
+      !!state1Msg && state1Msg.seq === 1 && state1Msg.serverNow === 220000 &&
+      !!host.store.get("game") &&
+      server.shouldTick() === true &&
+      host.scheduled.has(WAKE_GAME_KEY),
+    `players=${server.game && server.game.players.length}, seq=${state1Msg && state1Msg.seq}, nextWake=${host.scheduled.get(WAKE_GAME_KEY)}`
+  );
+
+  // 4. One act runs (Alice marks Ready after >500ms) -> state seq goes up
+  host.advanceBy(600);
+  await server.handleMessage(alice, { t: "act", m: "markReady", a: [0] });
+  const state2Msg = host.broadcasts.filter(m => m.t === "state").pop();
+  ok(
+    "act runs on Game, saves state, and increments seq to 2",
+    !!state2Msg && state2Msg.seq === 2 && server.game.readyView(pAlice).iAmReady === true,
+    `seq=${state2Msg && state2Msg.seq}`
+  );
+
+  // 5. 500ms broadcast throttle + handleTick flush
+  host.advanceBy(100);
+  await server.handleMessage(bob, { t: "act", m: "markReady", a: [1] });
+  const countBeforeThrottle = host.broadcasts.filter(m => m.t === "state").length;
+  host.advanceBy(450);
+  await server.handleTick();
+  const state3Msg = host.broadcasts.filter(m => m.t === "state").pop();
+
+  ok(
+    "state broadcasts throttle to 500ms and flush in handleTick with seq=3",
+    countBeforeThrottle === 2 &&
+      !!state3Msg && state3Msg.seq === 3 &&
+      server.game.level === 1 && server.game.step === "briefing",
+    `before=${countBeforeThrottle}, seq=${state3Msg && state3Msg.seq}, step=${server.game.step}`
+  );
+
+  // 6. Activity message updates lastActivity
+  host.advanceBy(600);
+  const actNow = host.getNow();
+  await server.handleMessage(alice, { t: "act", m: "activity", a: [0] });
+  const state4Msg = host.broadcasts.filter(m => m.t === "state").pop();
+  ok(
+    "activity updates player lastActivity using server clock",
+    pAlice.lastActivity === actNow && !!state4Msg && state4Msg.seq === 4
+  );
+
+  // 7. Refused acts return error without incrementing seq
+  const seqBeforeRefused = state4Msg.seq;
+  const refusedCases = [...REFUSED_METHODS, "_makeTimer", "jumpToLevel", "setTrialForTest", "doesNotExist"];
+  let allRefused = true;
+  for (const m of refusedCases) {
+    const prevLen = alice.sent.length;
+    await server.handleMessage(alice, { t: "act", m, a: [] });
+    const reply = alice.sent[prevLen];
+    if (!reply || reply.t !== "error" || reply.m !== m || !reply.msg) {
+      allRefused = false;
+      break;
+    }
+  }
+  const seqAfterRefused = host.broadcasts.filter(m => m.t === "state").pop().seq;
+  ok(
+    "refused act methods return error without changing seq",
+    allRefused && seqAfterRefused === seqBeforeRefused,
+    `checked=${refusedCases.length}, seq=${seqAfterRefused}`
+  );
+
+  // 8. Reconnect with same userId gets same playerId + welcome with live state
+  host.connections.delete(alice);
+  await server.handleClose(alice);
+  const alice2 = host.makeConn("u-alice");
+  host.connections.add(alice2);
+  await server.handleConnect(alice2);
+  await server.handleMessage(alice2, { t: "hello", name: "Alice" });
+  const alice2Welcome = alice2.sent.find(m => m.t === "welcome");
+  ok(
+    "reconnect with same userId returns same playerId=0 and live state",
+    !!alice2Welcome && alice2Welcome.playerId === 0 && alice2Welcome.seq === seqAfterRefused && !!alice2Welcome.state
+  );
+
+  // 9. handleStart restores Game.fromJSON + userId mapping from storage
+  const server2 = new GameServer({ ...host.hostOpts, log: msg => host.logs.push(msg) });
+  await server2.handleStart();
+  const bob2 = host.makeConn("u-bob");
+  host.connections.clear();
+  host.connections.add(bob2);
+  await server2.handleConnect(bob2);
+  await server2.handleMessage(bob2, { t: "hello", name: "Bob" });
+  const bob2Welcome = bob2.sent.find(m => m.t === "welcome");
+  ok(
+    "handleStart restores Game.fromJSON, seq, and userId->playerId mapping",
+    !!server2.game &&
+      server2.game.level === 1 &&
+      server2.game.step === "briefing" &&
+      !!bob2Welcome && bob2Welcome.playerId === 1 && bob2Welcome.seq === seqAfterRefused
+  );
+
+  // 10. handleWake when 0 players connected: shouldTick false, ticks game, logs reason, schedules next wake
+  host.connections.clear();
+  await server2.handleClose(bob2);
+  const wakeAt = host.scheduled.get(WAKE_GAME_KEY);
+  const logsBeforeWake = host.logs.length;
+  host.setNow(wakeAt);
+  await server2.handleWake(WAKE_GAME_KEY);
+  const wakeLogs = host.logs.slice(logsBeforeWake);
+  ok(
+    "handleWake ticks when idle, logs wake reason, and schedules next wake",
+    server2.shouldTick() === false &&
+      wakeLogs.some(l => l.includes("wake:fired")) &&
+      host.scheduled.has(WAKE_GAME_KEY),
+    `logs=${wakeLogs.join(" | ")}`
+  );
+
+  console.log("\n" + pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

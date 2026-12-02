@@ -8,6 +8,7 @@ At the start of every task, read `CLAUDE.md`.
 
 - Levels 1 to 7 are built and merged into `main`. The screen-state cleanup and the Levels 4 to 7 tracks are finished.
 - Current work: multiplayer on Base44, on branch `base44-setup`, one step per agent session.
+- Actor built at `base44/actors/game`, build with `npm run build:actor`.
 - Every commit passes `npm run build`, `npm test`, `npm run test:screens`, and the new-files guard test. Any change to an existing baseline stops and goes to Ben.
 - If a task needs a change to a shared rule (hearts, step order, costs, glitch, gifts, accusations, vote math), stop and report it. Do not build it.
 
