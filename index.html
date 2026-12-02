@@ -32,6 +32,15 @@
 <!-- Rule classes (no screen code). Load before game.js.
      One plain script built from the ES modules in rules/ by "npm run build", so double-click (file://) works. -->
 <script src="rules/rules.bundle.js"></script>
+<script src="net-config.js"></script>
+<script>
+if (typeof URLSearchParams !== "undefined" && new URLSearchParams(location.search).get("room")) {
+  window.BASE44_SDK_READY = import("https://esm.sh/@base44/sdk").catch(function () {
+    return import("https://cdn.jsdelivr.net/npm/@base44/sdk/+esm");
+  });
+}
+</script>
+<script src="net-client.js"></script>
 <script src="board.js"></script>
 <script src="switch-view.js"></script>
 <script src="attendance-view.js"></script>

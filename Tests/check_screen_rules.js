@@ -27,7 +27,7 @@ const REQUIRED_SCREEN_FILES = [
 
 /* Non-screen .js files in repo root or pages/ that should not be scanned.
    Each entry: { file: "relative/path.js", reason: "one-line reason" } */
-const EXCLUDED_FILES = [];
+const EXCLUDED_FILES = [{ file: "net-client.js", reason: "Network client proxy layer (not a screen file)." }];
 
 /* Named allowlist (no line numbers). Each entry names file, function/helper, rule, and a one-line reason. */
 const ALLOWLIST = [
