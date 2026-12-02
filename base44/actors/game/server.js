@@ -5,6 +5,7 @@ import "./rules.bundle.js";
 
 export const LOBBY_DURATION_MS = 120000;
 export const BROADCAST_THROTTLE_MS = 500;
+export const DEFAULT_OP_TIMEOUT_MS = 5000;
 export const WAKE_LOBBY_KEY = "lobby-start";
 export const WAKE_GAME_KEY = "game-next-wake";
 export const STORAGE_GAME_KEY = "game";
@@ -182,6 +183,9 @@ export class GameServer {
     this._nowFn = typeof opts.now === "function" ? opts.now : () => Date.now();
     this._seed = opts.seed !== undefined ? opts.seed : null;
     this._logFn = typeof opts.log === "function" ? opts.log : (...args) => console.log(...args);
+    this._opTimeoutMs = typeof opts.opTimeoutMs === "number" && opts.opTimeoutMs > 0
+      ? opts.opTimeoutMs
+      : DEFAULT_OP_TIMEOUT_MS;
 
     this.game = null;
     this._seq = 0;
@@ -190,12 +194,17 @@ export class GameServer {
     this._lobby = { startsAt: null, players: [] };
     this._conns = new Set();
     this._connUser = new Map();
+    this._connIdUser = new Map();
     this._lastBroadcastAt = -Infinity;
     this._dirtyBroadcast = false;
     this._lastSavedJsonStr = null;
     this._scheduledWakeAt = null;
     this._scheduledWakeReason = null;
     this._ticking = false;
+    this._started = false;
+    this._startError = null;
+    this._lastError = null;
+    this._lastTickErrAt = -Infinity;
     this._opChain = Promise.resolve();
   }
 
@@ -203,6 +212,24 @@ export class GameServer {
     const run = this._opChain.then(fn, fn);
     this._opChain = run.catch(() => {});
     return run;
+  }
+
+  _errMsg(err) {
+    return err && err.message ? String(err.message) : String(err);
+  }
+
+  _withTimeout(promise, label) {
+    const ms = this._opTimeoutMs;
+    let timer = null;
+    const timeout = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(label + " timed out after " + ms + "ms"));
+      }, ms);
+      if (timer && typeof timer.unref === "function") timer.unref();
+    });
+    return Promise.race([Promise.resolve(promise), timeout]).finally(() => {
+      if (timer !== null) clearTimeout(timer);
+    });
   }
 
   _now() {
@@ -240,8 +267,23 @@ export class GameServer {
     this._conns.add(conn);
     const rawUserId = conn.identity ? conn.identity.userId : null;
     if (rawUserId !== null && rawUserId !== undefined && rawUserId !== "") {
-      this._connUser.set(conn, String(rawUserId));
+      const uid = String(rawUserId);
+      this._connUser.set(conn, uid);
+      if (typeof conn.id === "string" && conn.id) {
+        this._connIdUser.set(conn.id, uid);
+      }
     }
+  }
+
+  _getConnUser(conn) {
+    if (!conn || typeof conn !== "object") return null;
+    const mapped = this._connUser.get(conn);
+    if (mapped !== undefined) return mapped;
+    if (typeof conn.id === "string" && conn.id && this._connIdUser.has(conn.id)) {
+      return this._connIdUser.get(conn.id);
+    }
+    const raw = conn.identity ? conn.identity.userId : null;
+    return raw !== null && raw !== undefined && raw !== "" ? String(raw) : null;
   }
 
   shouldTick() {
@@ -250,22 +292,22 @@ export class GameServer {
 
   async _storageGet(key) {
     if (!this._storage || typeof this._storage.get !== "function") return undefined;
-    return await this._storage.get(key);
+    return await this._withTimeout(this._storage.get(key), "storage.get(" + key + ")");
   }
 
   async _storagePut(key, value) {
     if (!this._storage || typeof this._storage.put !== "function") return;
-    await this._storage.put(key, value);
+    await this._withTimeout(this._storage.put(key, value), "storage.put(" + key + ")");
   }
 
   async _schedule(key, at) {
     if (!this._scheduleFn) return;
-    await this._scheduleFn(key, at);
+    await this._withTimeout(this._scheduleFn(key, at), "schedule(" + key + ")");
   }
 
   async _cancelSchedule(key) {
     if (!this._cancelScheduleFn) return;
-    await this._cancelScheduleFn(key);
+    await this._withTimeout(this._cancelScheduleFn(key), "cancelSchedule(" + key + ")");
   }
 
   _send(conn, msg) {
@@ -300,8 +342,9 @@ export class GameServer {
   async _saveGameState(stateJson = null) {
     if (!this.game) return null;
     const json = stateJson || this.game.toJSON();
-    this._lastSavedJsonStr = JSON.stringify(json);
+    const jsonStr = JSON.stringify(json);
     await this._storagePut(STORAGE_GAME_KEY, json);
+    this._lastSavedJsonStr = jsonStr;
     return json;
   }
 
@@ -365,13 +408,19 @@ export class GameServer {
     this._seq += 1;
     this._lastBroadcastAt = now;
     this._dirtyBroadcast = false;
-    await this._saveMeta();
+    let metaErr = null;
+    try {
+      await this._saveMeta();
+    } catch (err) {
+      metaErr = err;
+    }
     this._broadcast({
       t: "state",
       serverNow: now,
       seq: this._seq,
       state: json,
     });
+    if (metaErr) throw metaErr;
   }
 
   async _flushBroadcastIfDue(now, stateJson = null) {
@@ -381,20 +430,49 @@ export class GameServer {
     return true;
   }
 
+  async _ensureStarted() {
+    if (this._started) return;
+    await this._handleStartImpl();
+  }
+
   async handleStart() {
-    return this._enqueue(() => this._handleStartImpl());
+    return this._enqueue(() => this._ensureStarted());
   }
 
   async _handleStartImpl() {
-    for (const c of this._listConnections()) {
-      this._trackConn(c);
+    if (this._started) return;
+    try {
+      for (const c of this._listConnections()) {
+        this._trackConn(c);
+      }
+    } catch (err) {
+      this._log("error:start:conns " + this._errMsg(err));
     }
 
-    const meta = await this._storageGet(STORAGE_META_KEY);
+    let meta;
+    let savedGame;
+    try {
+      meta = await this._storageGet(STORAGE_META_KEY);
+      savedGame = await this._storageGet(STORAGE_GAME_KEY);
+    } catch (err) {
+      const msg = "Storage read failed on start: " + this._errMsg(err);
+      this._startError = msg;
+      this._lastError = msg;
+      this._log("error:start " + msg);
+      return;
+    }
+
+    this._started = true;
+    this._startError = null;
+
     if (meta && typeof meta === "object") {
       this._seq = Number.isInteger(meta.seq) ? meta.seq : 0;
       this._nextPlayerId = Number.isInteger(meta.nextPlayerId) ? meta.nextPlayerId : 0;
-      this._userToPlayer = new Map(Array.isArray(meta.userToPlayer) ? meta.userToPlayer : []);
+      this._userToPlayer = new Map(
+        Array.isArray(meta.userToPlayer)
+          ? meta.userToPlayer.filter(e => Array.isArray(e) && e.length >= 2)
+          : []
+      );
       if (meta.lobby && typeof meta.lobby === "object") {
         this._lobby = {
           startsAt: typeof meta.lobby.startsAt === "number" ? meta.lobby.startsAt : null,
@@ -407,6 +485,14 @@ export class GameServer {
               }))
             : [],
         };
+        for (const p of this._lobby.players) {
+          if (p.userId && p.playerId !== undefined && !this._userToPlayer.has(p.userId)) {
+            this._userToPlayer.set(p.userId, p.playerId);
+          }
+          if (Number.isInteger(p.playerId) && p.playerId >= this._nextPlayerId) {
+            this._nextPlayerId = p.playerId + 1;
+          }
+        }
       }
       this._scheduledWakeAt = typeof meta.scheduledWakeAt === "number" ? meta.scheduledWakeAt : null;
       this._scheduledWakeReason = typeof meta.scheduledWakeReason === "string" ? meta.scheduledWakeReason : null;
@@ -418,46 +504,79 @@ export class GameServer {
       }
     }
 
-    const savedGame = await this._storageGet(STORAGE_GAME_KEY);
     if (savedGame && typeof savedGame === "object") {
       const now = this._now();
-      const savedStr = JSON.stringify(savedGame);
-      this.game = this._EP.Game.fromJSON(savedGame, {
-        clock: () => this._now(),
-        hooks: this._EP.Bots.hooks,
-        tick: true,
-      });
-      const att = this.game.checkAttendance(now);
-      if (att.some(e => e.state === "missed")) {
-        this.game.tick(now);
+      let savedStr = "";
+      let afterJson = null;
+      let afterStr = "";
+      try {
+        savedStr = JSON.stringify(savedGame);
+        this.game = this._EP.Game.fromJSON(savedGame, {
+          clock: () => this._now(),
+          hooks: this._EP.Bots.hooks,
+          tick: true,
+        });
+        const att = this.game.checkAttendance(now);
+        if (att.some(e => e.state === "missed")) {
+          this.game.tick(now);
+        }
+        afterJson = this.game.toJSON();
+        afterStr = JSON.stringify(afterJson);
+        this._lastSavedJsonStr = afterStr;
+      } catch (err) {
+        const msg = "Saved game restore failed: " + this._errMsg(err);
+        this.game = null;
+        this._startError = msg;
+        this._lastError = msg;
+        this._log("error:start:fromJSON " + msg);
+        return;
       }
-      const afterJson = this.game.toJSON();
-      const afterStr = JSON.stringify(afterJson);
-      this._lastSavedJsonStr = afterStr;
-      if (afterStr !== savedStr) {
-        await this._saveGameState(afterJson);
-        this._dirtyBroadcast = true;
+      try {
+        if (afterStr !== savedStr) {
+          await this._saveGameState(afterJson);
+          this._dirtyBroadcast = true;
+        }
+        if (this._dirtyBroadcast && this._connectionCount() > 0) {
+          await this._flushBroadcastIfDue(now, afterJson);
+        }
+        await this._scheduleNextGameWake(now);
+        if (this._dirtyBroadcast) await this._saveMeta();
+      } catch (err) {
+        const msg = "Start sync warning: " + this._errMsg(err);
+        this._lastError = msg;
+        this._log("error:start:sync " + msg);
       }
-      if (this._dirtyBroadcast && this._connectionCount() > 0) {
-        await this._flushBroadcastIfDue(now, afterJson);
-      }
-      await this._scheduleNextGameWake(now);
-      if (this._dirtyBroadcast) await this._saveMeta();
       return;
     }
 
     if (this._lobby.startsAt != null) {
       const now = this._now();
-      if (now >= this._lobby.startsAt) {
-        await this._startGameFromLobby();
-      } else {
-        await this._schedule(WAKE_LOBBY_KEY, this._lobby.startsAt);
+      try {
+        if (now >= this._lobby.startsAt) {
+          await this._startGameFromLobby();
+        } else {
+          await this._schedule(WAKE_LOBBY_KEY, this._lobby.startsAt);
+        }
+      } catch (err) {
+        const msg = "Lobby start recovery failed: " + this._errMsg(err);
+        this._lastError = msg;
+        this._log("error:start:lobby " + msg);
       }
     }
   }
 
   async handleConnect(conn) {
-    return this._enqueue(() => this._handleConnectImpl(conn));
+    return this._enqueue(async () => {
+      try {
+        await this._ensureStarted();
+        await this._handleConnectImpl(conn);
+      } catch (err) {
+        const msg = "Connect error: " + this._errMsg(err);
+        this._lastError = msg;
+        this._log("error:connect " + msg);
+        this._send(conn, { t: "error", m: "connect", msg });
+      }
+    });
   }
 
   async _handleConnectImpl(conn) {
@@ -467,10 +586,13 @@ export class GameServer {
       return;
     }
     const userId = String(rawUserId);
-    this._conns.add(conn);
-    this._connUser.set(conn, userId);
+    this._trackConn(conn);
 
-    if (!this._userToPlayer.has(userId) && !this.game) {
+    if (this._startError) {
+      this._send(conn, { t: "error", m: "start", msg: this._startError });
+    }
+
+    if (!this._userToPlayer.has(userId) && !this.game && !this._startError) {
       const playerId = this._nextPlayerId++;
       this._userToPlayer.set(userId, playerId);
       await this._saveMeta();
@@ -478,19 +600,45 @@ export class GameServer {
   }
 
   async handleClose(conn) {
-    return this._enqueue(() => this._handleCloseImpl(conn));
+    return this._enqueue(async () => {
+      try {
+        await this._ensureStarted();
+        await this._handleCloseImpl(conn);
+      } catch (err) {
+        this._log("error:close " + this._errMsg(err));
+      }
+    });
   }
 
   async _handleCloseImpl(conn) {
     this._conns.delete(conn);
     this._connUser.delete(conn);
+    if (conn && typeof conn.id === "string" && conn.id) {
+      this._connIdUser.delete(conn.id);
+      for (const c of this._conns) {
+        if (c && c.id === conn.id) this._conns.delete(c);
+      }
+    }
     if (this.game && !this.game.over) {
       await this._scheduleNextGameWake(this._now());
     }
   }
 
   async handleMessage(conn, msg) {
-    return this._enqueue(() => this._handleMessageImpl(conn, msg));
+    return this._enqueue(async () => {
+      const actionName = msg && typeof msg === "object"
+        ? String(msg.t === "act" && msg.m ? msg.m : (msg.t || ""))
+        : "";
+      try {
+        await this._ensureStarted();
+        await this._handleMessageImpl(conn, msg);
+      } catch (err) {
+        const errMsg = this._errMsg(err);
+        this._lastError = errMsg;
+        this._log("error:message:" + actionName + " " + errMsg);
+        this._send(conn, { t: "error", m: actionName, msg: errMsg });
+      }
+    });
   }
 
   async _handleMessageImpl(conn, msg) {
@@ -499,13 +647,11 @@ export class GameServer {
       return;
     }
 
-    const mappedUser = this._connUser.get(conn);
-    const rawUser = mappedUser !== undefined ? mappedUser : (conn && conn.identity ? conn.identity.userId : null);
-    if (rawUser === null || rawUser === undefined || rawUser === "") {
+    const userId = this._getConnUser(conn);
+    if (userId === null) {
       this._send(conn, { t: "error", m: String(msg.t || ""), msg: "Not authenticated." });
       return;
     }
-    const userId = String(rawUser);
     this._trackConn(conn);
 
     if (msg.t === "hello") {
@@ -530,6 +676,10 @@ export class GameServer {
   }
 
   async _onHello(conn, userId, msg) {
+    if (!this.game && this._startError) {
+      this._send(conn, { t: "error", m: "start", msg: this._startError });
+      return;
+    }
     let playerId = this._userToPlayer.get(userId);
     if (playerId === undefined) {
       if (this.game) {
@@ -697,35 +847,65 @@ export class GameServer {
     const afterJson = this.game.toJSON();
     const afterStr = JSON.stringify(afterJson);
     const changed = afterStr !== this._lastSavedJsonStr;
+    let ioErr = null;
     if (changed) {
-      await this._saveGameState(afterJson);
       this._dirtyBroadcast = true;
+      try {
+        await this._saveGameState(afterJson);
+      } catch (err) {
+        ioErr = err;
+      }
     }
     if (this._dirtyBroadcast) {
-      await this._flushBroadcastIfDue(now, afterJson);
+      try {
+        await this._flushBroadcastIfDue(now, afterJson);
+      } catch (err) {
+        if (!ioErr) ioErr = err;
+      }
     }
     if (changed || pre.changed || this._dirtyBroadcast) {
-      await this._scheduleNextGameWake(now);
-      if (this._dirtyBroadcast) await this._saveMeta();
+      try {
+        await this._scheduleNextGameWake(now);
+        if (this._dirtyBroadcast) await this._saveMeta();
+      } catch (err) {
+        if (!ioErr) ioErr = err;
+      }
+    }
+    if (ioErr) {
+      const errMsg = this._errMsg(ioErr);
+      this._lastError = errMsg;
+      this._log("error:act:" + m + " " + errMsg);
+      this._send(conn, { t: "error", m, msg: errMsg });
     }
   }
 
   async handleTick() {
-    if (!this.game || this._ticking) return;
+    if (this._ticking) return;
+    if (!this.game && this._started) return;
     this._ticking = true;
     return this._enqueue(async () => {
       try {
+        await this._ensureStarted();
         if (!this.game) return;
         const now = this._now();
         const { changed, stateJson } = this._advanceGame(now);
         if (changed) {
-          await this._saveGameState(stateJson);
           this._dirtyBroadcast = true;
+          await this._saveGameState(stateJson);
         }
         const flushed = await this._flushBroadcastIfDue(now, stateJson);
-        if (changed || flushed || this._dirtyBroadcast) {
+        if (changed || flushed) {
           await this._scheduleNextGameWake(now);
           if (this._dirtyBroadcast) await this._saveMeta();
+        }
+      } catch (err) {
+        const errMsg = this._errMsg(err);
+        this._lastError = errMsg;
+        this._log("error:tick " + errMsg);
+        const now = this._now();
+        if (now - this._lastTickErrAt >= 5000 && this._connectionCount() > 0) {
+          this._lastTickErrAt = now;
+          this._broadcast({ t: "error", m: "tick", msg: errMsg });
         }
       } finally {
         this._ticking = false;
@@ -734,13 +914,25 @@ export class GameServer {
   }
 
   async handleWake(key) {
-    return this._enqueue(() => this._handleWakeImpl(key));
+    return this._enqueue(async () => {
+      try {
+        await this._ensureStarted();
+        await this._handleWakeImpl(key);
+      } catch (err) {
+        const errMsg = this._errMsg(err);
+        this._lastError = errMsg;
+        this._log("error:wake " + errMsg);
+        if (this._connectionCount() > 0) {
+          this._broadcast({ t: "error", m: "wake", msg: errMsg });
+        }
+      }
+    });
   }
 
   async _handleWakeImpl(key) {
     const wakeKey = key && typeof key === "object" && typeof key.key === "string" ? key.key : key;
     const now = this._now();
-    if (!this.game && (wakeKey === WAKE_LOBBY_KEY || this._lobby.startsAt != null)) {
+    if (!this.game && !this._startError && (wakeKey === WAKE_LOBBY_KEY || this._lobby.startsAt != null)) {
       this._log("wake:fired lobbyStart");
       await this._startGameFromLobby();
       return;
@@ -754,8 +946,8 @@ export class GameServer {
 
     const { changed, stateJson } = this._advanceGame(now);
     if (changed) {
-      await this._saveGameState(stateJson);
       this._dirtyBroadcast = true;
+      await this._saveGameState(stateJson);
     }
     await this._flushBroadcastIfDue(now, stateJson);
     await this._scheduleNextGameWake(now);
