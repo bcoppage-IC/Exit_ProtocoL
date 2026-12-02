@@ -213,7 +213,7 @@ const fresh=()=>({step:0,maxStep:0,menu:"map",email:"",code:NET?NET.roomCode():"
   av:{body:1,skin:7,hair:4,hairC:0,top:0,topS:1,bot:1,botS:1,hat:0,extra:3,acc:4,tool:4},name:"",draft:"",tab:"body",
   type:null,spend:{focus:0,initiative:0,collab:0,composure:0,grit:0},
   room:"studio",arrived:false,arr:"elev",arrLine:0,doorsDone:false,pos:{x:100,y:710},visited:{elevator:true},panel:false,wroom:"elevator",nearGhost:0,farewellShown:false,
-  of:{msg:""},mmHidden:false,
+  of:{msg:""},mmHidden:false,hudOpen:false,
   sop:{pile:[],submitted:false},/* pile: display order only. The board itself is in Game (G.sopBoard). */
   trialUI:{draft:"",msg:"",picks:["","",""],noteDraft:"",confirmLock:false,twistDismissed:false},   /* countdowns: Game deadlines */
   });
@@ -435,6 +435,24 @@ const TIMER_LABELS={
   sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",blindBuild:"The Trial",bugBash:"The Trial",writing:"The Trial",
   glitchReport:"Glitch Report",giftWindow:"Gift Window",statsUpdate:"Stats Update",graduation:"Graduation",gauntlet:"Graduation Gauntlet"
 };
+function drawHud(){
+  const h=$("#hud");
+  const cin=S.step===4&&!S.arrived;
+  if(!ME||S.step<4||cin){h.hidden=true;h.classList.remove("open");return}
+  h.hidden=false;
+  const open=!!S.hudOpen;
+  h.classList.toggle("open",open);
+  const tm=myTeam();
+  const hearts=Array.from({length:EP.Hearts.CAP},(_,i)=>HEART(i<ME.hearts.count)).join("");
+  const gCol=ME.glitches?"var(--pink)":"var(--muted)";
+  const gTxt=`${ME.glitches}/${EP.Player.STUCK_AT}`;
+  const stHtml=flag(status());
+  const aTxt=`${anomaliesFound()}/${CLUES.length}`;
+  const attrs=A.map(a=>{const v=ME.attrs[a.k];return `<div class="attr ${isBonus(a.k)?"bonus":""}"><div class="top"><span>${a.n}</span><span class="v ${v<0?"neg":""}">${v}/${maxOf(a.k)}</span></div><span class="trk"><i style="width:${Math.max(0,v)/maxOf(a.k)*100}%"></i></span></div>`}).join("");
+  const side=`<div class="side"><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Team</span><span class="label" id="hudTeam">${esc(tm?tm.name:"")}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Hearts</span><span class="hearts">${hearts}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Glitches</span><span class="label" id="hudGlitches" style="color:${gCol}">${gTxt}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Status</span>${stHtml}</div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Anomalies</span><span class="label" style="color:var(--pink)">${aTxt}</span></div></div>`;
+  h.innerHTML=`<div class="hud-strip"><div class="hud-in"><div class="hud-items"><span class="hud-item"><span class="label">Hearts</span><span class="hearts">${hearts}</span></span><span class="hud-item"><span class="label">Glitches</span><span class="label" style="color:${gCol}">${gTxt}</span></span><span class="hud-item"><span class="label">Status</span>${stHtml}</span><span class="hud-item"><span class="label">Anomalies</span><span class="label" style="color:var(--pink)">${aTxt}</span></span></div><button type="button" class="btn soft sm hud-toggle" id="hudExpand" aria-expanded="${open}" aria-controls="hudExpanded" aria-label="Expand stat bar">▲ Expand</button></div></div>`+
+    `<div class="hud-drawer" id="hudExpanded"${open?"":" hidden"}><div class="hud-drawer-in"><div class="hud-head"><span class="label">My stats</span><button type="button" class="btn soft sm hud-toggle" id="hudCollapse" aria-expanded="${open}" aria-controls="hudExpanded" aria-label="Collapse stat bar">▼ Collapse</button></div><div class="hud-grid">${attrs}${side}</div></div></div>`;
+}
 function chrome(){
   const inGame=S.step>=5;
   setRain(S.step===0?1:S.step===1?.18:.06);
@@ -452,12 +470,8 @@ function chrome(){
   const stepLabel=S.step===9&&R().isFinal?(G&&G.over?"Results":"Graduation"):S.step===9&&roundDone()&&milestoneTitle()?milestoneTitle():STEPS[S.step];
   $("#steps").innerHTML=STEPS.map((t,i)=>`<li class="${i===S.step?"on":i<S.step?"done":""}">${i===9&&R().isFinal?(G&&G.over?"Results":"Graduation"):i===9&&roundDone()&&milestoneTitle()?milestoneTitle():t}</li>`).join("");
   $("#fac").innerHTML=`<span class="label">Host script · ${stepLabel}</span><ul>${facLines(S.step,R().n).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`;
-  const cin=S.step===4&&!S.arrived;
   drawTimer(false);
-  const h=$("#hud");
-  if(!ME||S.step<4||cin){h.hidden=true}else{h.hidden=false;const tm=myTeam();
-  h.innerHTML=A.map(a=>{const v=ME.attrs[a.k];return `<div class="attr ${isBonus(a.k)?"bonus":""}"><div class="top"><span>${a.n}</span><span class="v ${v<0?"neg":""}">${v}/${maxOf(a.k)}</span></div><span class="trk"><i style="width:${Math.max(0,v)/maxOf(a.k)*100}%"></i></span></div>`}).join("")+
-  `<div class="side"><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Team</span><span class="label" id="hudTeam">${esc(tm?tm.name:"")}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Hearts</span><span class="hearts">${Array.from({length:EP.Hearts.CAP},(_,i)=>HEART(i<ME.hearts.count)).join("")}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Glitches</span><span class="label" id="hudGlitches" style="color:${ME.glitches?"var(--pink)":"var(--muted)"}">${ME.glitches}/${EP.Player.STUCK_AT}</span></div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Status</span>${flag(status())}</div><div class="row" style="justify-content:space-between;gap:6px"><span class="label">Anomalies</span><span class="label" style="color:var(--pink)">${anomaliesFound()}/${CLUES.length}</span></div></div>`;}
+  drawHud();
   updateNav();
 }
 /* The Wardrobe name box edits S.draft. S.name changes only on Save. */
@@ -937,9 +951,9 @@ function render(){
   currentTrialView=S.step===7?trialView():null;
   chrome();$("#stage").innerHTML=V[S.step]();bind();if(NET){const rp=$("#replay");if(rp)rp.hidden=true}BOARD.refresh();SWITCH.refresh();
   document.body.classList.toggle("mapscreen",!!$("#world"));
-  /* Map screens: the name bar and stat bar get their own rows above the scroll area, so nothing scrolls under them. */
-  {const top=$("#topbar"),hud=$("#hud"),wrap=$(".wrap");if($("#world")){if(hud.parentNode!==document.body){document.body.insertBefore(top,wrap);document.body.insertBefore(hud,wrap)}}
-   else if(hud.parentNode!==wrap){wrap.insertBefore(top,wrap.firstChild);wrap.insertBefore(hud,$("#steps"))}}
+  /* Map screens: the name bar gets its own row above the scroll area, so nothing scrolls under it. */
+  {const top=$("#topbar"),wrap=$(".wrap");if($("#world")){if(top.parentNode!==document.body)document.body.insertBefore(top,wrap)}
+   else if(top.parentNode!==wrap)wrap.insertBefore(top,wrap.firstChild)}
   if($("#world")){fitWorld();initWorld()}else W.fitFor=null;
   if(S.step===4&&!S.arrived&&S.arr==="elev")runElevator();
   if(S.step===4&&!S.arrived&&S.arr==="admin"&&!S.doorsDone)setTimeout(()=>{S.doorsDone=true;sndCall("elevator",false)},1600);   /* elevator sound ends when the doors finish opening */
@@ -1066,6 +1080,16 @@ const SWITCH=SwitchView.mount(
 $("#switchBtn").onclick=()=>SWITCH.open();
 /* Full screen button: screen code in fullscreen-view.js. Esc exits and the label updates on its own. */
 FullscreenView.mount($("#fsBtn"));
+/* Collapsible stat bar toggle: pure UI state, never saved or sent to Game. */
+$("#hud").addEventListener("click",e=>{
+  const btn=e.target.closest&&e.target.closest("#hudExpand,#hudCollapse");
+  if(!btn)return;
+  S.hudOpen=btn.id==="hudExpand";
+  drawHud();
+  const next=$(S.hudOpen?"#hudCollapse":"#hudExpand");
+  if(next&&!e.detail)next.focus();
+  else if(next)next.blur();
+});
 $("#facBtn").onclick=e=>{const v=e.currentTarget.getAttribute("aria-pressed")!=="true";e.currentTarget.setAttribute("aria-pressed",v);$("#fac").hidden=!v};
 /* Host Script: only the host sees the button. Solo testing: Ctrl+Shift+H turns host view on or off. */
 addEventListener("keydown",e=>{if(!(e.ctrlKey&&e.shiftKey&&(e.key==="H"||e.key==="h")))return;e.preventDefault();

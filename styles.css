@@ -58,8 +58,18 @@ input::placeholder{color:#5e6a7c}
 .banner .tm{font-family:var(--px);font-weight:700;color:var(--gold);background:var(--edge);border-radius:8px;padding:0 12px;font-size:1.1rem}
 .banner .tm.low{color:var(--bad)}
 
-/* HUD */
-.hud{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(170px,auto);gap:8px}
+/* HUD: floating collapsible stat bar pinned to the bottom above .nav */
+.hud{flex:none;position:relative;z-index:10;background:rgba(20,25,34,.96);border-top:3px solid var(--frame3)}
+.hud-strip{padding:6px 16px}
+.hud.open .hud-strip{visibility:hidden}
+.hud-in{width:min(1148px,100%);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.hud-items{display:flex;align-items:center;gap:20px;min-width:0}
+.hud-item{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.hud-toggle{flex:none}
+.hud-drawer{position:absolute;left:0;right:0;bottom:0;background:rgba(20,25,34,.98);border-top:4px solid var(--edge);box-shadow:inset 0 3px 0 var(--frame3),0 -14px 32px rgba(0,0,0,.65);padding:10px 16px 12px}
+.hud-drawer-in{width:min(1148px,100%);margin:0 auto;display:grid;gap:8px}
+.hud-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hud-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(170px,auto);gap:8px}
 .attr,.side{background:var(--frame);border:3px solid var(--edge);border-radius:12px;box-shadow:inset 0 0 0 2px var(--frame3);padding:6px 10px;display:grid;gap:4px;min-width:0}
 .attr .top{display:flex;justify-content:space-between;gap:4px;font-family:var(--cond);font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:.95rem}
 .attr .v{font-family:var(--px)} .attr .v.neg{color:var(--bad)}
@@ -67,11 +77,8 @@ input::placeholder{color:#5e6a7c}
 .trk i{display:block;height:100%;background:linear-gradient(90deg,var(--blue2),var(--sky2));transition:width .5s}
 .attr.bonus .trk i{background:linear-gradient(90deg,var(--blue),var(--sky))}
 .hearts{display:flex;gap:3px}.hearts svg{width:20px;height:20px}
-/* Map screens: attribute bar stays visible at the top while the page scrolls. */
-body>.topbar,body>.hud{flex:none;position:relative;z-index:2;width:min(1148px,calc(100% - 32px));margin:14px auto 0}
-body>.hud{margin-bottom:4px}
-@media (max-width:860px){.hud{grid-template-columns:repeat(3,minmax(0,1fr))}.side{grid-column:span 3}}
-@media (max-width:460px){.hud{grid-template-columns:repeat(2,minmax(0,1fr))}.side{grid-column:1/-1}}
+/* Map screens: top bar stays visible at the top while the page scrolls. */
+body>.topbar{flex:none;position:relative;z-index:2;width:min(1148px,calc(100% - 32px));margin:14px auto 0}
 .flag{display:inline-block;font-family:var(--cond);font-weight:800;text-transform:uppercase;letter-spacing:.05em;font-size:.85rem;padding:1px 10px;border-radius:8px;border:3px solid var(--edge);white-space:nowrap;color:var(--edge)}
 .flag.OK{background:var(--ok)}.flag.risk{background:var(--gold)}.flag.Glitching{background:var(--pink);color:#fff}.flag.Stuck{background:var(--bad)}
 /* Progress labels: plain text, not buttons. */
