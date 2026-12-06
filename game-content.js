@@ -30,7 +30,7 @@ const BRIEFINGS={
   1:{
     header:"System Briefing · Level 1",
     title:"Boot Up: Team Week",
-    memo:"Your first client, a national medical supply company, has sent a Request for Proposal. Before Sprint 1 starts on Sep 8, your team must show it has the grit to see a task through: write a Standard Operating Procedure everyone can follow.",
+    memo:"Your first client, a national medical supply company, has sent a Request for Proposal. Before Sprint 1 starts on Sep 8, your team must show it has the grit to see a task through: write a Standard Operating Procedure everyone can follow. Stay active. After 60 seconds with no input, a check-in pops up. Answer it within 15 seconds or you glitch. When asked, press Ready. The game waits for everyone.",
     phase:"Weeks 1–2: Team Week, teams formed, Medline RFP, SOP challenge",
     workshops:"LW2A Know Your Lens · LW2B Team Agreement",
   },
@@ -201,7 +201,9 @@ const ADMIN_LINES=[
   "This is a 14-week internship. Seven floors. Every floor ends in a review, and every review costs you something.",
   "Pass all seven and the exit opens. Fail, and your contract is renewed. Indefinitely.",
   "You'll see things on this floor that aren't on the org chart. Don't follow them. Listen to them.",
-  "You chose your work style. Your orientation lead will brief you now."];
+  "You chose your work style. Your orientation lead will brief you now.",
+  "One rule before you start. Stay active. Go quiet for a minute and I check on you. Miss my check-in and you glitch.",
+  "When I ask if you're Ready, answer. The floor waits for everyone."];
 const ROLE_BRIEF={
   coop:{lead:2,lines:["Hey, Cooperative! I'm Meep. On this floor you're the glue.","Your gifts cost only 1 heart per point. Gift any teammate during Open Floor or the gift window. A gift can pull a glitching teammate back to safety.","Watch out: you're slow to take Initiative. It caps at 4. And when a teammate's glitch locks in, you lose a heart too.","Your secret path is Lifeline. Cancel 1 teammate glitch with a gift and you win your own way, even if the floor goes badly."],face:"Collaboration +2 · Composure +2",weak:"Initiative caps at 4",watch:"A teammate's locked glitch costs you a heart."},
   indep:{lead:3,lines:["Signal received, Independent. I'm Projection.","You're strongest at Focus and Grit. You'll carry trials others can't.","Collaboration costs you more. 1 gift point costs 2 hearts, 2 points cost 3. And you can't accept gifts.","Your secret path is Auditor. Make 1 correct accusation yourself. Once per game, with full hearts, you can Cash Out 2 hearts for 1 point."],face:"Focus +2 · Grit +2",weak:"Collaboration caps at 4",watch:"Someone on your team may be sabotaging."},
