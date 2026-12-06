@@ -9,6 +9,7 @@
     "baseline": "node tools/baseline.js save",
     "test": "node tools/baseline.js check",
     "test:balance": "node Tests/check_balance.js && node Tests/check_cheese.js && node Tests/check_teams.js",
+    "test:bundle": "node Tests/check_bundle_scramble.js",
     "test:screens": "node Tests/check_screens.js"
   },
   "devDependencies": {
