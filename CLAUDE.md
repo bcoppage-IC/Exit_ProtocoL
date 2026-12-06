@@ -216,6 +216,7 @@ At the start of every task, read `CLAUDE.md`.
 
 ### Per-level clues, briefings, host script, end screens, dev jump
 - Ghost hints and tea guest stories live in `game-content.js` (`LEVEL_HINTS`; Lobby and Open Floor, text-only, no rule effect, L1 unchanged). Briefings live in `game-content.js` (`BRIEFINGS`). Host scripts live in `game-content.js` (`FAC`, `FAC_BY_LEVEL`).
+- Attendance and Ready rules (built): explained in the System Administrator's last two Arrival tutorial lines (`ADMIN_LINES` in `game-content.js`) and at the end of the Level 1 Briefing (`BRIEFINGS[1].memo` in `game-content.js`).
 - After L1 Stats Update, continue to L2 (`G.startNextRound` -> Briefing). After L2 ("Sprint 1 Complete", with "Start Level 3" button) and L3 ("Presentation Day Complete"), show trial results, hearts, glitches (`x/2`), status, 5 stats, team wins, all-team standings, Replay, and Back to sign-in. Never show work styles or secret paths.
 - **Final Results (decided Dec 6, built):** each player sees only their own ending (Graduated, a completed second path, or Contract renewed). Other players show only "Exited" or "Contract renewed", so no one's type or path is revealed.
 - Dev jump: `Ctrl+Shift+1` to `7` (forward fast-forwards; current/earlier starts a new game and fast-forwards). Flag off in the real game, on in the test copy; never removed.
@@ -232,8 +233,6 @@ Matches `Tests\v2_balance\sim_v2.py` (fixed seed for repeatable tests): Contrari
 
 These rules are approved, but the code does not do them yet. Do not build them unless your task says so.
 
-- Level 1 briefing explains attendance and Ready: "Stay active. After 60 seconds with no input, a check-in pops up. Answer it within 15 seconds or you glitch." / "When asked, press Ready. The game waits for everyone."
-- Arrival tutorial (System Administrator) explains attendance and Ready: "One rule before you start. Stay active. Go quiet for a minute and I check on you. Miss my check-in and you glitch." / "When I ask if you're Ready, answer. The floor waits for everyone."
 - Display names (decided Dec 6): letters and numbers only, real names allowed, unique ignoring capitals. No other name rule. Built: bots skip names a human uses. Not built: the actor rejects a duplicate human name on `hello` and `character`, and the screen shows that error. The code's block on real names gets removed.
 - `LOOP` anomaly removed with the old SOP code (decided Dec 6). Anomalies become 2: `ERROR` and `WATCHER`. The HUD and Glitch Report count out of 2. Until the old SOP is deleted, the 3-anomaly rule above stays as built.
 

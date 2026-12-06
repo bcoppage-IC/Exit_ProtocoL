@@ -6477,6 +6477,80 @@ async function sopPerTeamSubmitCases() {
   );
 }
 
+/* Arrival tutorial and Level 1 Briefing attendance and Ready lines. */
+async function attendanceAndReadyCopyCases() {
+  const res = w.eval(`(() => {
+    const tutLine1 = "One rule before you start. Stay active. Go quiet for a minute and I check on you. Miss my check-in and you glitch.";
+    const tutLine2 = "When I ask if you're Ready, answer. The floor waits for everyone.";
+    const briefLine1 = "Stay active. After 60 seconds with no input, a check-in pops up. Answer it within 15 seconds or you glitch.";
+    const briefLine2 = "When asked, press Ready. The game waits for everyone.";
+    try {
+      endSession();
+      S = fresh();
+      S.email = "tester@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "CopyCheck";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+
+      S.step = 4;
+      S.maxStep = 4;
+      S.arrived = false;
+      S.doorsDone = true;
+      S.arr = "admin";
+      S.arrLine = 0;
+      render();
+
+      const seenAdmin = [];
+      for (let i = 0; i < 20 && S.arr === "admin"; i++) {
+        seenAdmin.push((document.querySelector(".vn .vnl") || {}).textContent || "");
+        document.querySelector("#navNext").click();
+      }
+      const adminOk = seenAdmin.length === ADMIN_LINES.length &&
+        seenAdmin[seenAdmin.length - 3] === "You chose your work style. Your orientation lead will brief you now." &&
+        seenAdmin[seenAdmin.length - 2] === tutLine1 &&
+        seenAdmin[seenAdmin.length - 1] === tutLine2 &&
+        S.arr === "role";
+
+      S.arrived = true;
+      S.arr = "done";
+      render();
+      document.querySelector("#navNext").click();
+      const rbtn = document.querySelector("#readyGo");
+      if (rbtn && !rbtn.disabled) rbtn.click();
+
+      const memoText = (document.querySelector("#stage .memo") || {}).textContent || "";
+      const prevEnd = "write a Standard Operating Procedure everyone can follow.";
+      const iPrev = memoText.indexOf(prevEnd);
+      const iB1 = memoText.indexOf(briefLine1);
+      const iB2 = memoText.indexOf(briefLine2);
+      const briefOk = S.step === 5 && G.level === 1 && G.step === "briefing" &&
+        iPrev >= 0 && iB1 > iPrev && iB2 > iB1 &&
+        memoText.trim().endsWith(briefLine2);
+
+      return { adminOk, briefOk, adminCount: seenAdmin.length, memoText };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Arrival tutorial shows both attendance and Ready lines as ADMIN_0's last two lines",
+    !!res && res.adminOk,
+    res ? `adminCount=${res.adminCount}` : "no result"
+  );
+  check(
+    "Level 1 Briefing shows both attendance and Ready lines at the end of the memo",
+    !!res && res.briefOk,
+    res ? res.memoText : "no result"
+  );
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -6563,6 +6637,8 @@ w.addEventListener("load", async () => {
     await level7EndingCases();
     log("run 32: 2-team SOP per-team submit, mid-SOP save/load, and Ready Check");
     await sopPerTeamSubmitCases();
+    log("run 33: Arrival tutorial and Level 1 Briefing attendance and Ready lines");
+    await attendanceAndReadyCopyCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");
