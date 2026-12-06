@@ -77,6 +77,7 @@ At the start of every task, read `CLAUDE.md`.
 - Redeploy (site): run `npm run build:site`, then `base44 site deploy`.
 - After any actor redeploy, test with a new room code (`TEST2`, `TEST3`, and so on). Old saved rooms may not load.
 - Base44's actor bundler renames classes. This once broke `instanceof` checks and crashed the actor's message queue (fixed in commit `52c7bcc`). Do not add new `instanceof` checks or checks on class names for `rules/` classes; follow the pattern from that fix. Any `rules/` change gets tested online on a new room code after the actor redeploy.
+  - Enforced by `Tests/check_rules_class_guard.js`. The safe pattern and built-ins pass on their own; any other new check needs Ben's OK and an allowlist entry.
 - `net-client.js` is the network layer, not a screen file. It is on the `check_screen_rules` skip list (approved by Ben).
 
 ## Code structure and file map
@@ -118,7 +119,7 @@ At the start of every task, read `CLAUDE.md`.
 
 - `npm run build`: rebuild `rules/rules.bundle.js`; run after any change in `rules/`.
 - `npm run build:site`: rebuild `rules/rules.bundle.js` and copy the site files into `dist/` for `base44 site deploy`.
-- `npm test`: run all 29 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_team_count`, `check_team_switch`, `check_level7`, `check_gauntlet`, `check_gauntlet_puzzles`, `check_screen_rules`, `check_rules_guard`, `check_next_wake`, `check_actor`); run after every step.
+- `npm test`: run all 30 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_team_count`, `check_team_switch`, `check_level7`, `check_gauntlet`, `check_gauntlet_puzzles`, `check_screen_rules`, `check_rules_guard`, `check_rules_class_guard`, `check_next_wake`, `check_actor`); run after every step.
 - `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, once after the new Levels 1 and 2 are in, and when the team asks. Results are information only; a FAIL never blocks a step.
 - `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code.
 - `npm run baseline`: save fixed-seed baseline snapshot; never run unless the step says so, and explain any diff first.
