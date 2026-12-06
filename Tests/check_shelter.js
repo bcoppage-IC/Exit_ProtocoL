@@ -247,13 +247,125 @@ console.log("-- 8. View privacy: no decoy or solution before close; both after")
   expect("after close: the ranking with rounded scores", Array.isArray(after.ranking) && after.ranking.length === 4 && after.ranking.every(r => Number.isInteger(r.shownScore)));
 }
 
-console.log("-- 9. Bots hooks: the trial runs with Bots.hooks and nothing breaks");
+console.log("-- 9. Bots hooks: bots play their plans; idle humans get no autopilot");
 {
-  const x = mkGame(21, { hooks: true, humans: [0] });
+  const x = mkGame(21, { hooks: true, humans: [0, 1] });
   const t = openShelter(x);
-  const before = JSON.stringify(t.toJSON().players);
-  for (let s = 10; s <= 130; s += 10) { x.clock.now = t.endsAt - 120000 + s * 1000; x.g.tick(x.clock.now); }
-  expect("with Bots.hooks the trial closes at 120 s and no bag moves on its own", x.g.didRun("runTrial") && JSON.stringify(t.toJSON().players) === before);
+  const [h0, h1] = x.ps;
+  h1.idle = true;
+  const start = t.endsAt - 120000;
+  for (let s = 10; s <= 130; s += 10) { x.clock.now = start + s * 1000; x.g.tick(x.clock.now); }
+  expect("with Bots.hooks the trial closes at 120 s", x.g.didRun("runTrial"));
+  expect("the active human and the idle human have no bags placed for them", runOf(t, h0).placed.length === 0 && runOf(t, h1).placed.length === 0);
+  const bots = x.ps.filter(p => p.isBot);
+  const done = bots.every(p => runOf(t, p).placed.length === SHELTER.BOT_PLANS[SHELTER.BANK[runOf(t, p).shelter].id][t.botProfile(p)].length);
+  expect("every bot finished its whole plan before the deadline", done);
+  expect("bots never pick a bag up (each bot's floor is exactly its plan)", bots.every(p => {
+    const plan = SHELTER.BOT_PLANS[SHELTER.BANK[runOf(t, p).shelter].id][t.botProfile(p)];
+    const got = runOf(t, p).placed.map(([bag, s]) => [bag, s.turn, s.row, s.col].join()).sort().join("|");
+    return got === plan.map(m => m.join()).sort().join("|");
+  }));
+  h1.idle = false;
+}
+
+console.log("-- 10. Every bot plan on every shelter is valid and scores in its profile's range");
+{
+  const RANGE = { good: [6, 7], gaps: [4, 5], decoy: [2, 4] };
+  const x = mkGame(22, { perTeam: 5 });
+  const t = openShelter(x);
+  const g = x.g;
+  const table = [];
+  SHELTER.BANK.forEach((sh, si) => {
+    for (const prof of SHELTER.BOT.PROFILES) {
+      const plan = SHELTER.BOT_PLANS[sh.id][prof];
+      const p = x.ps.find(q => runOf(t, q).shelter === si && runOf(t, q).placed.length === 0);
+      const results = plan.map(([bag, turn, row, col]) => g.shelterPlace(p, bag, turn, row, col));
+      const sc = t.playerScore(p);
+      const decoyOn = plan.some(m => m[0] === sh.decoy);
+      const ruleOk = prof === "decoy" ? decoyOn : !decoyOn;
+      table.push(sh.id + " " + prof + " = " + sc);
+      expect(sh.id + " " + prof + ": every placement accepted, score " + sc + " in " + RANGE[prof].join(" to "),
+        !!p && results.every(r => r.ok) && sc >= RANGE[prof][0] && sc <= RANGE[prof][1] && ruleOk,
+        results.filter(r => !r.ok).map(r => r.reason).join("; ") || sc);
+    }
+  });
+  console.log("   plan scores: " + table.join(", "));
+}
+
+console.log("-- 11. Profile split across 300+ bots, and zero Rng draws");
+{
+  const count = { good: 0, gaps: 0, decoy: 0 };
+  let n = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    for (let i = 0; i < 16; i++) { count[FalloutShelterTrial.botProfileFor(seed * 7919, 900 + seed * 16 + i)]++; n++; }
+  }
+  const pct = k => (100 * count[k] / n);
+  console.log("   " + n + " bots: " + SHELTER.BOT.PROFILES.map(k => k + " " + count[k] + " (" + pct(k).toFixed(1) + "%)").join(", "));
+  expect("each profile is between 25 and 42 percent of " + n + " bots", SHELTER.BOT.PROFILES.every(k => pct(k) >= 25 && pct(k) <= 42));
+
+  const x = mkGame(23, { hooks: true });
+  const t = openShelter(x);
+  const before = JSON.stringify(x.g.rng.getState());
+  for (const p of x.ps) { t.botProfile(p); t.botDueAt(p); t.botNextMove(p); }
+  const start = t.endsAt - 120000;
+  for (let s = 5; s < 120; s += 5) { x.clock.now = start + s * 1000; x.g.tick(x.clock.now); }
+  expect("bot profiles, plans and schedules draw nothing from the Rng", JSON.stringify(x.g.rng.getState()) === before);
+  expect("bots placed bags during that run", x.ps.some(p => runOf(t, p).placed.length > 0));
+
+  const y = mkGame(23);
+  const ty = openShelter(y);
+  const firsts = y.ps.map(p => ty.botDueAt(p) - (ty.endsAt - 120000));
+  expect("first placements land 8 to 20 s after the start", firsts.every(ms => ms >= 8000 && ms <= 20000), firsts.join(","));
+}
+
+console.log("-- 12. No bot move after the deadline, even after a long sleep");
+{
+  const x = mkGame(24, { hooks: true });
+  const t = openShelter(x);
+  const start = t.endsAt - 120000;
+  x.clock.now = start + 30000; x.g.tick(x.clock.now);
+  const mid = JSON.stringify(t.toJSON().players);
+  x.clock.now = t.endsAt + 3600000;   // sleep an hour past the deadline, then one tick
+  x.g.tick(x.clock.now);
+  expect("the trial closed after the long sleep", x.g.didRun("runTrial") && !!t.ranking);
+  expect("the catch-up placed the bags due before the deadline", JSON.stringify(t.toJSON().players) !== mid &&
+    x.ps.every(p => runOf(t, p).placed.length === SHELTER.BOT_PLANS[SHELTER.BANK[runOf(t, p).shelter].id][t.botProfile(p)].length));
+
+  /* Every placement time stays inside the trial: a run ticked every 100 ms matches the one-tick catch-up. */
+  const y = mkGame(24, { hooks: true });
+  const ty = openShelter(y);
+  const log = [];
+  const realPlace = y.g.shelterPlace.bind(y.g);
+  y.g.shelterPlace = (p, ...a) => { const r = realPlace(p, ...a); if (r.ok) log.push(y.g.now()); return r; };
+  for (let ms = 100; ms <= 125000; ms += 100) { y.clock.now = start + ms; y.g.tick(y.clock.now); }
+  expect("every bot placement happens at or before the deadline", log.length > 0 && log.every(at => at <= ty.endsAt), Math.max(...log) - ty.endsAt);
+  expect("ticking every 100 ms ends on the same floors as one long-sleep tick", JSON.stringify(ty.toJSON().players) === JSON.stringify(t.toJSON().players));
+  const after = JSON.stringify(ty.toJSON().players);
+  y.clock.now += 60000; y.g.tick(y.clock.now);
+  expect("nothing moves after the close", JSON.stringify(ty.toJSON().players) === after);
+}
+
+console.log("-- 13. Save and load mid-trial: bots continue with no repeated or skipped moves");
+{
+  const ref = mkGame(25, { hooks: true });
+  const tr = openShelter(ref);
+  const start = tr.endsAt - 120000;
+  for (let s = 1; s <= 121; s++) { ref.clock.now = start + s * 1000; ref.g.tick(ref.clock.now); }
+
+  const x = mkGame(25, { hooks: true });
+  const t = openShelter(x);
+  for (let s = 1; s <= 45; s++) { x.clock.now = start + s * 1000; x.g.tick(x.clock.now); }
+  const midCount = x.ps.reduce((n, p) => n + runOf(t, p).placed.length, 0);
+  const saved = JSON.parse(JSON.stringify(x.g.toJSON()));
+  const g2 = Game.fromJSON(saved, { clock: () => x.clock.now, hooks: Bots.hooks });
+  const t2 = g2.round.trial;
+  expect("the save holds a mid-trial state (some bags placed, some not)", midCount > 0 && g2.players.some(p => t2.botNextMove(p)));
+  const placements = [];
+  const realPlace = g2.shelterPlace.bind(g2);
+  g2.shelterPlace = (p, bag, ...a) => { const r = realPlace(p, bag, ...a); placements.push(p.id + ":" + bag + ":" + r.ok); return r; };
+  for (let s = 46; s <= 121; s++) { x.clock.now = start + s * 1000; g2.tick(x.clock.now); }
+  expect("no placement after load was refused or repeated", placements.every(s => s.endsWith(":true")) && new Set(placements).size === placements.length, placements.filter(s => !s.endsWith(":true")).join(","));
+  expect("the loaded game ends on exactly the floors of an unbroken run", g2.didRun("runTrial") && JSON.stringify(t2.toJSON().players) === JSON.stringify(tr.toJSON().players));
 }
 
 console.log("\n" + pass + " passed, " + fail + " failed");

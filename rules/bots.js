@@ -360,7 +360,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build (Level 5), Bug Bash (Level 6) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
+     onTickTo: Blind Build (Level 5), Bug Bash (Level 6), Fallout Shelter (new Level 1) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -399,6 +399,7 @@ const Bots = {
     onTickTo(game, limit, inclusive) {
       Bots.blindBuild(game, limit, inclusive);
       Bots.bugBash(game, limit, inclusive);
+      Bots.shelter(game, limit, inclusive);
       Bots.gauntlet(game, limit, inclusive);
     },
     onGift(game, gift) {
@@ -477,6 +478,31 @@ const Bots = {
       }
       if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
       t.botAct(best, bestAt);
+    }
+  },
+
+  /* Fallout Shelter bots (new Level 1, not wired in yet): each bot places the bags of its fixed
+     plan (good, gaps or decoy profile) one at a time on a seeded schedule, through
+     Game.shelterPlace like a player. All pacing comes from FalloutShelterTrial hashes, zero Rng
+     draws. Applies every placement due by `limit`, oldest first; Game never passes a limit past
+     the trial deadline. A refused placement stops that bot for this call (no retry loop). */
+  shelter(game, limit, inclusive = true) {
+    const t = game.round && game.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) || !t.started || t.ranking) return;
+    const stalled = new Set();
+    let guard = 0;
+    for (;;) {
+      if (++guard > Math.max(500, game.players.length * 20)) throw new Error("Fallout Shelter bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle || stalled.has(p)) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
+      }
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      const m = t.botNextMove(best);
+      const r = m ? game.shelterPlace(best, m.bag, m.turn, m.row, m.col) : { ok: false };
+      if (!r.ok) stalled.add(best);
     }
   },
 

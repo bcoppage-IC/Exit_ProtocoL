@@ -79,6 +79,37 @@ const SHELTER = {
       ],
     },
   ],
+
+  /* Bots: each bot gets a profile from a pure hash of the saved seed and its id (about a third
+     each). Every plan is fixed: [bag, turn, row, col] per placement, built from the shelter's
+     stored solution. Bots vary only in the order and timing of their placements, never pick a
+     bag up, and finish before the deadline (20 s + 5 x 18 s = 110 s at most).
+       good   all 6 real bags (score 7)
+       gaps   5 real bags, R6 left out, decoy left out (score 5)
+       decoy  the decoy on a valid spot plus 3 real bags that do not overlap it (score 3)
+     Proven by Tests/check_shelter.js. */
+  BOT: {
+    PROFILES: ["good", "gaps", "decoy"],
+    FIRST_MS: [8000, 20000],   // first placement this long after the trial starts
+    GAP_MS: [10000, 18000],    // then one placement every this long
+  },
+  BOT_PLANS: {
+    shelter1: {
+      good: [["V5", 0, 0, 0], ["L4", 1, 0, 1], ["L5", 3, 0, 2], ["T5", 1, 2, 1], ["R6", 1, 2, 4], ["I3", 0, 4, 0]],
+      gaps: [["V5", 0, 0, 0], ["L4", 1, 0, 1], ["L5", 3, 0, 2], ["T5", 1, 2, 1], ["I3", 0, 4, 0]],
+      decoy: [["O4", 0, 2, 4], ["V5", 0, 0, 0], ["L4", 1, 0, 1], ["T5", 1, 2, 1]],
+    },
+    shelter2: {
+      good: [["L4", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2], ["R6", 0, 3, 0], ["O4", 0, 3, 4]],
+      gaps: [["L4", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2], ["O4", 0, 3, 4]],
+      decoy: [["L5", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2]],
+    },
+    shelter3: {
+      good: [["V5", 1, 0, 0], ["R6", 1, 0, 4], ["T4", 2, 1, 1], ["O4", 0, 3, 0], ["L4", 1, 3, 2], ["I3", 0, 4, 3]],
+      gaps: [["V5", 1, 0, 0], ["T4", 2, 1, 1], ["O4", 0, 3, 0], ["L4", 1, 3, 2], ["I3", 0, 4, 3]],
+      decoy: [["T5", 1, 1, 2], ["V5", 1, 0, 0], ["O4", 0, 3, 0], ["I3", 0, 4, 3]],
+    },
+  },
 };
 
 export { SHELTER };

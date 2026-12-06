@@ -9,7 +9,8 @@
    1 if the decoy is not on the grid and at least 1 bag is placed (max 7; empty grid 0).
    Team score = average of all its players (idle, Stuck and bots included). Ranking adds light
    Grit influence; ties break random. The trial runs the full 120 s and never closes early. No
-   action counts after the deadline. Rule code only. No screen code. Works in the browser and in Node. */
+   action counts after the deadline. Bots follow a fixed plan per profile (SHELTER.BOT_PLANS) on
+   a seeded schedule (SHELTER.BOT), through Bots.hooks and Game.shelterPlace. Rule code only. No screen code. Works in the browser and in Node. */
 import { SHELTER } from "./level1Data.js";
 import { Rng } from "./Rng.js";
 import { Trial } from "./Trial.js";
@@ -181,6 +182,55 @@ class FalloutShelterTrial extends Trial {
         solution: sh.solution.map(x => ({ bag: x.shape, cells: x.cells.map(([r, c]) => [r, c]) })),
       } : {}),
     };
+  }
+
+  /* ----- bots (called from Bots.hooks only) -----
+     A bot's profile, plan order and times come from a pure hash of the saved seed and its id
+     (zero Rng draws). Its progress is the number of plan bags on its floor (bots never pick up),
+     so a save holds nothing extra and a loaded game continues with no repeated or skipped moves. */
+
+  /* good, gaps or decoy (SHELTER.BOT.PROFILES), about a third each. */
+  static botProfileFor(seed, playerId) {
+    const ps = SHELTER.BOT.PROFILES;
+    return ps[shelterHash((seed >>> 0) + "|botProfile|" + playerId) % ps.length];
+  }
+  botProfile(player) { return FalloutShelterTrial.botProfileFor(this.#seed, player.id); }
+  #span([lo, hi], h) { return lo + h % (hi - lo + 1); }
+  /* This bot's fixed plan for its shelter and profile, in its seeded order. */
+  #botPlan(player, st) {
+    const plan = SHELTER.BOT_PLANS[this.#bank(st).id][this.botProfile(player)].map(x => x.slice());
+    for (let i = plan.length - 1; i > 0; i--) {
+      const j = shelterHash(this.#seed + "|botOrder|" + player.id + "|" + i) % (i + 1);
+      [plan[i], plan[j]] = [plan[j], plan[i]];
+    }
+    return plan;
+  }
+  /* When placement k (0-based) is due: first 8 to 20 s after start, then every 10 to 18 s. */
+  #botAt(player, k) {
+    let at = this.#startNow + this.#span(SHELTER.BOT.FIRST_MS, shelterHash(this.#seed + "|botFirst|" + player.id));
+    for (let i = 1; i <= k; i++) at += this.#span(SHELTER.BOT.GAP_MS, shelterHash(this.#seed + "|botGap|" + player.id + "|" + i));
+    return at;
+  }
+  #botNext(player, st) {
+    const plan = this.#botPlan(player, st);
+    const k = plan.findIndex(x => !st.placed.has(x[0]));
+    return k < 0 ? null : { k, move: plan[k] };
+  }
+  /* When this bot places its next bag (ms on the game clock), or Infinity. */
+  botDueAt(player) {
+    if (!player.isBot || !this.#started || this.ranking || player.isStuck() || player.idle) return Infinity;
+    const st = this.#state.get(player);
+    const next = st ? this.#botNext(player, st) : null;
+    return next ? this.#botAt(player, next.k) : Infinity;
+  }
+  /* The bot's next placement { bag, turn, row, col } from its plan, or null when it is done.
+     Bots.hooks passes it to Game.shelterPlace, the same method players use. */
+  botNextMove(player) {
+    const st = this.#state.get(player);
+    const next = st && player.isBot ? this.#botNext(player, st) : null;
+    if (!next) return null;
+    const [bag, turn, row, col] = next.move;
+    return { bag, turn, row, col };
   }
 
   /* Rank: team average score + light Grit influence; ties break random. */

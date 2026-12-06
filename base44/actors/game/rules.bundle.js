@@ -5904,6 +5904,37 @@ const SHELTER = {
       ],
     },
   ],
+
+  /* Bots: each bot gets a profile from a pure hash of the saved seed and its id (about a third
+     each). Every plan is fixed: [bag, turn, row, col] per placement, built from the shelter's
+     stored solution. Bots vary only in the order and timing of their placements, never pick a
+     bag up, and finish before the deadline (20 s + 5 x 18 s = 110 s at most).
+       good   all 6 real bags (score 7)
+       gaps   5 real bags, R6 left out, decoy left out (score 5)
+       decoy  the decoy on a valid spot plus 3 real bags that do not overlap it (score 3)
+     Proven by Tests/check_shelter.js. */
+  BOT: {
+    PROFILES: ["good", "gaps", "decoy"],
+    FIRST_MS: [8000, 20000],   // first placement this long after the trial starts
+    GAP_MS: [10000, 18000],    // then one placement every this long
+  },
+  BOT_PLANS: {
+    shelter1: {
+      good: [["V5", 0, 0, 0], ["L4", 1, 0, 1], ["L5", 3, 0, 2], ["T5", 1, 2, 1], ["R6", 1, 2, 4], ["I3", 0, 4, 0]],
+      gaps: [["V5", 0, 0, 0], ["L4", 1, 0, 1], ["L5", 3, 0, 2], ["T5", 1, 2, 1], ["I3", 0, 4, 0]],
+      decoy: [["O4", 0, 2, 4], ["V5", 0, 0, 0], ["L4", 1, 0, 1], ["T5", 1, 2, 1]],
+    },
+    shelter2: {
+      good: [["L4", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2], ["R6", 0, 3, 0], ["O4", 0, 3, 4]],
+      gaps: [["L4", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2], ["O4", 0, 3, 4]],
+      decoy: [["L5", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2]],
+    },
+    shelter3: {
+      good: [["V5", 1, 0, 0], ["R6", 1, 0, 4], ["T4", 2, 1, 1], ["O4", 0, 3, 0], ["L4", 1, 3, 2], ["I3", 0, 4, 3]],
+      gaps: [["V5", 1, 0, 0], ["T4", 2, 1, 1], ["O4", 0, 3, 0], ["L4", 1, 3, 2], ["I3", 0, 4, 3]],
+      decoy: [["T5", 1, 1, 2], ["V5", 1, 0, 0], ["O4", 0, 3, 0], ["I3", 0, 4, 3]],
+    },
+  },
 };
 return SHELTER;
 })();
@@ -5921,7 +5952,8 @@ const FalloutShelterTrial = (() => {
    1 if the decoy is not on the grid and at least 1 bag is placed (max 7; empty grid 0).
    Team score = average of all its players (idle, Stuck and bots included). Ranking adds light
    Grit influence; ties break random. The trial runs the full 120 s and never closes early. No
-   action counts after the deadline. Rule code only. No screen code. Works in the browser and in Node. */
+   action counts after the deadline. Bots follow a fixed plan per profile (SHELTER.BOT_PLANS) on
+   a seeded schedule (SHELTER.BOT), through Bots.hooks and Game.shelterPlace. Rule code only. No screen code. Works in the browser and in Node. */
 
 /* Pure 32-bit FNV-1a + Murmur3 mix (no Math.random, no Rng draws). */
 function shelterHash(str) {
@@ -6090,6 +6122,55 @@ class FalloutShelterTrial extends Trial {
         solution: sh.solution.map(x => ({ bag: x.shape, cells: x.cells.map(([r, c]) => [r, c]) })),
       } : {}),
     };
+  }
+
+  /* ----- bots (called from Bots.hooks only) -----
+     A bot's profile, plan order and times come from a pure hash of the saved seed and its id
+     (zero Rng draws). Its progress is the number of plan bags on its floor (bots never pick up),
+     so a save holds nothing extra and a loaded game continues with no repeated or skipped moves. */
+
+  /* good, gaps or decoy (SHELTER.BOT.PROFILES), about a third each. */
+  static botProfileFor(seed, playerId) {
+    const ps = SHELTER.BOT.PROFILES;
+    return ps[shelterHash((seed >>> 0) + "|botProfile|" + playerId) % ps.length];
+  }
+  botProfile(player) { return FalloutShelterTrial.botProfileFor(this.#seed, player.id); }
+  #span([lo, hi], h) { return lo + h % (hi - lo + 1); }
+  /* This bot's fixed plan for its shelter and profile, in its seeded order. */
+  #botPlan(player, st) {
+    const plan = SHELTER.BOT_PLANS[this.#bank(st).id][this.botProfile(player)].map(x => x.slice());
+    for (let i = plan.length - 1; i > 0; i--) {
+      const j = shelterHash(this.#seed + "|botOrder|" + player.id + "|" + i) % (i + 1);
+      [plan[i], plan[j]] = [plan[j], plan[i]];
+    }
+    return plan;
+  }
+  /* When placement k (0-based) is due: first 8 to 20 s after start, then every 10 to 18 s. */
+  #botAt(player, k) {
+    let at = this.#startNow + this.#span(SHELTER.BOT.FIRST_MS, shelterHash(this.#seed + "|botFirst|" + player.id));
+    for (let i = 1; i <= k; i++) at += this.#span(SHELTER.BOT.GAP_MS, shelterHash(this.#seed + "|botGap|" + player.id + "|" + i));
+    return at;
+  }
+  #botNext(player, st) {
+    const plan = this.#botPlan(player, st);
+    const k = plan.findIndex(x => !st.placed.has(x[0]));
+    return k < 0 ? null : { k, move: plan[k] };
+  }
+  /* When this bot places its next bag (ms on the game clock), or Infinity. */
+  botDueAt(player) {
+    if (!player.isBot || !this.#started || this.ranking || player.isStuck() || player.idle) return Infinity;
+    const st = this.#state.get(player);
+    const next = st ? this.#botNext(player, st) : null;
+    return next ? this.#botAt(player, next.k) : Infinity;
+  }
+  /* The bot's next placement { bag, turn, row, col } from its plan, or null when it is done.
+     Bots.hooks passes it to Game.shelterPlace, the same method players use. */
+  botNextMove(player) {
+    const st = this.#state.get(player);
+    const next = st && player.isBot ? this.#botNext(player, st) : null;
+    if (!next) return null;
+    const [bag, turn, row, col] = next.move;
+    return { bag, turn, row, col };
   }
 
   /* Rank: team average score + light Grit influence; ties break random. */
@@ -11939,7 +12020,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build (Level 5), Bug Bash (Level 6) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
+     onTickTo: Blind Build (Level 5), Bug Bash (Level 6), Fallout Shelter (new Level 1) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -11978,6 +12059,7 @@ const Bots = {
     onTickTo(game, limit, inclusive) {
       Bots.blindBuild(game, limit, inclusive);
       Bots.bugBash(game, limit, inclusive);
+      Bots.shelter(game, limit, inclusive);
       Bots.gauntlet(game, limit, inclusive);
     },
     onGift(game, gift) {
@@ -12056,6 +12138,31 @@ const Bots = {
       }
       if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
       t.botAct(best, bestAt);
+    }
+  },
+
+  /* Fallout Shelter bots (new Level 1, not wired in yet): each bot places the bags of its fixed
+     plan (good, gaps or decoy profile) one at a time on a seeded schedule, through
+     Game.shelterPlace like a player. All pacing comes from FalloutShelterTrial hashes, zero Rng
+     draws. Applies every placement due by `limit`, oldest first; Game never passes a limit past
+     the trial deadline. A refused placement stops that bot for this call (no retry loop). */
+  shelter(game, limit, inclusive = true) {
+    const t = game.round && game.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) || !t.started || t.ranking) return;
+    const stalled = new Set();
+    let guard = 0;
+    for (;;) {
+      if (++guard > Math.max(500, game.players.length * 20)) throw new Error("Fallout Shelter bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle || stalled.has(p)) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
+      }
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      const m = t.botNextMove(best);
+      const r = m ? game.shelterPlace(best, m.bag, m.turn, m.row, m.col) : { ok: false };
+      if (!r.ok) stalled.add(best);
     }
   },
 

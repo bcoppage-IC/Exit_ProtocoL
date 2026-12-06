@@ -385,6 +385,8 @@ classDiagram
     +teamScore(team)  average of all members
     +viewFor(player, opts)  own floor only; decoy, solution and score only after close
     +rank(round, teams) team score plus Grit influence
+    +botProfileFor(seed, playerId)$  good, gaps or decoy from a pure hash (zero Rng draws)
+    +botProfile(player), botDueAt(player), botNextMove(player)  fixed plan from SHELTER.BOT_PLANS, seeded order and times
     +toJSON(), fromJSON(data, opts)$
   }
   class BugBashTrial {
@@ -475,7 +477,7 @@ classDiagram
   }
   class ShelterData {
     <<data, level1Data.js>>
-    +SHELTER  grid, timer, scoring, 9 shapes, 3 shelters with bags, decoy and solution
+    +SHELTER  grid, timer, scoring, 9 shapes, 3 shelters with bags, decoy and solution, BOT timing, BOT_PLANS per shelter and profile
   }
   class BugBashData {
     <<data, bugBashData.js>>
@@ -626,7 +628,7 @@ classDiagram
   Game ..> Attributes : reads TIE_ORDER and ABILITY
   Bots ..> Sabotage : cost
   Bots ..> Gift : cost, pending
-  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, BugBashTrial, GauntletTrial, JudgedTrial
+  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, BugBashTrial, FalloutShelterTrial, GauntletTrial, JudgedTrial
   Bots ..> MirrorData : boostCap
 
   Round ..> Sabotage : apply
