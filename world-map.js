@@ -115,6 +115,7 @@ function minimapSVG(full){const vis=k=>full||S.visited[k];
 /* Minimap: M, a click or a tap hides or shows it. When hidden it shrinks to a small MAP tab. */
 function mmapInner(){return S.mmHidden?`<span class="mmt">MAP ▸</span>`:`<span class="mmt">FLOOR 60 · hide</span>${minimapSVG(false)}`}
 function toggleMinimap(){S.mmHidden=!S.mmHidden;const el=$("#mmap");if(!el)return;el.classList.toggle("min",S.mmHidden);el.innerHTML=mmapInner()}
+function pendingGiftBanner(mode){if(mode!=="floor"||!floorOpen()||S.step!==6||!G||!ME)return "";if(S.panel&&S.panel!=="ghost"&&S.panel!=="npc"&&S.room==="kitchen")return "";const go=G.giftOptions(ME);if(!go||!go.incoming||!go.incoming.some(x=>x.status==="pending"))return "";return `<div class="wgift" id="wgift" role="region" aria-label="Incoming gift">${incomingGifts()}</div>`}
 function worldHTML(mode){return `<div class="world" id="world" data-mode="${mode}">
   <div class="wview" id="wview">${worldSVG()}</div>
   <div class="wroom" id="wroom">${esc(RNAME[S.wroom||"elevator"])}</div>
@@ -122,12 +123,14 @@ function worldHTML(mode){return `<div class="world" id="world" data-mode="${mode
   <div class="joy" id="joy" aria-label="Move: drag inside the circle, or use arrow keys / WASD"><div class="knob" id="knob"></div></div>
   <button class="usebtn" id="usebtn" disabled>USE</button>
   ${S.panel?`<div class="wpanel"><button class="xclose" id="closeP" aria-label="Close">✕</button>${S.panel==="ghost"?ghostPanel():S.panel==="npc"?rookPanel():roomPanel()}</div>`:""}
+  ${pendingGiftBanner(mode)}
   <div class="wact" id="wact" hidden></div>
   <div class="whelp"><span class="kb">Move: arrow keys / WASD · Act: E · Map: M</span><span class="tc">Move: joystick · Act: USE</span></div>
   ${mode==="gauntlet"&&GT()?GT().layerHTML():""}
   </div>`}
 function roomPanel(){const t=T();const lockd=!floorOpen()||S.step!==6;const r=S.room;
-  if(r==="kitchen")return `<div class="panel"><span class="label">Kitchen · Gifts</span><p>Gift any teammate here during Open Floor, or in the gift window after the trial.</p><p class="hint">Your cost as ${aOrAn(t.n)}: ${giftCostText(t.ct)}.${t.ct.canAcceptGifts()?"":" You cannot accept gifts."}</p>${lockd?`<p class="hint">${GIFT_RULE}</p>`:incomingGifts()+giftRoster()}${!lockd&&S.of.msg?`<span class="okmsg">${esc(S.of.msg)}</span>`:""}</div>`;
+  if(r==="kitchen"){const go=!lockd&&G&&ME?G.giftOptions(ME):null,sent=(go?go.sent:[]).map(m=>`<span class="okmsg">${esc(giftMsg(m))}</span>`).join("");
+    return `<div class="panel"><span class="label">Kitchen · Gifts</span><p>Gift any teammate here during Open Floor, or in the gift window after the trial.</p><p class="hint">Your cost as ${aOrAn(t.n)}: ${giftCostText(t.ct)}.${t.ct.canAcceptGifts()?"":" You cannot accept gifts."}</p>${lockd?`<p class="hint">${GIFT_RULE}</p>`:incomingGifts()+giftRoster()+sent}</div>`;}
   if(r==="breakout"){const sab=G&&ME?G.sabotageOptions(ME):null;if(!sab||!sab.canRole||lockd)return `<div class="panel"><span class="label">Breakout Room</span><p>The whiteboard has been wiped, badly. The room feels like someone just left.</p></div>`;
     return `<div class="panel"><span class="label">Breakout Room · Sabotage a teammate (Contrarian only)</span><p class="hint">This one costs ${sab.cost} heart${sab.cost>1?"s":""}. Drains 2 from the target's ${AN[sab.attr]} (their Composure gives a chance it is only 1). Each extra sabotage this round costs 2.</p><div class="roster">${sab.targets.map(p=>`<div class="person"><span class="who">${avatarSVG(p.look,{head:true,label:esc(p.name)})}${esc(p.name)}</span><span class="row" style="gap:6px">${flag(p.status)}<button class="btn red sm" data-sab="${esc(p.name)}" data-sab-id="${p.id}" ${p.reason?`disabled title="${esc(p.reason)}"`:""}>Sabotage</button></span></div>`).join("")}</div>${S.of.msg?`<span class="okmsg">${esc(S.of.msg)}</span>`:""}${sab.blockedThisRound?`<span class="hint">Blocked: you were caught last round. No sabotage on any team this round.</span>`:sab.caughtByTeam?`<span class="hint">This team caught you. No sabotage while you are on it.</span>`:""}</div>`}
   if(r==="hightea"){return `<div class="panel"><span class="label">High Tea · Network with a guest</span><p class="hint">Today's guest is a program sponsor who once sat where you're sitting. You pour the tea and introduce yourself.</p><div class="memo"><p>"${esc(teaHint())}"</p></div><p class="hint">Guests share stories, not answers. Prep 3:30 · Tea 4:00 · Debrief 5:00.</p></div>`;}
@@ -187,7 +190,7 @@ function initWorld(){
     else if(t-W.ghostT>2800){W.ghostT=t;W.ghostPos.forEach((p,i)=>{if(Math.random()<.5){p.on=!p.on;if(p.on){const r=WROOMS[Math.floor(Math.random()*WROOMS.length)],sp=r.spots[Math.floor(Math.random()*r.spots.length)];p.x=sp[0];p.y=sp[1]}ghosts[i].setAttribute("opacity",p.on?".7":"0");ghosts[i].setAttribute("transform",`translate(${p.x} ${p.y})`)}})} // cosmetic-ok
     let near=-1;W.ghostPos.forEach((p,i)=>{if(p.on&&Math.hypot(p.x-S.pos.x,p.y-S.pos.y)<120)near=i});S.nearGhost=near>=0?near:S.nearGhost;W.near=near;
     /* Popups close when the player walks away: a room popup when leaving the room, others after moving ~140px. */
-    if(S.panel&&S.panelAt){const at=S.panelAt,away=S.panel==="room"?S.wroom!==at.room:Math.hypot(S.pos.x-at.x,S.pos.y-at.y)>140;if(away){S.panel=false;S.panelAt=null;const el=$(".wpanel");if(el)el.remove()}}
+    if(S.panel&&S.panelAt){const at=S.panelAt,away=S.panel==="room"?S.wroom!==at.room:Math.hypot(S.pos.x-at.x,S.pos.y-at.y)>140;if(away){const wasK=S.panel==="room"&&at.room==="kitchen";S.panel=false;S.panelAt=null;if(wasK){render();return}const el=$(".wpanel");if(el)el.remove()}}
     const act=useAction();use.textContent=act.label;use.disabled=!act.ok;use.className="usebtn "+(act.cls||"");
     const hint=act.ok&&!act.quiet?"Press E: "+act.label:"";if(wact&&wact.dataset.t!==hint){wact.dataset.t=hint;wact.textContent=hint;wact.hidden=!hint}
   };
