@@ -4988,6 +4988,82 @@ async function level6BugBashCases() {
   check("Bug Bash trial result does not show the standings tie line", !res.includes("Tied teams share a place."));
 }
 
+/* New Level 1 Fallout Shelter screen (not wired into a level yet). The test swaps the trial in
+   with Game.setTrialForTest, like Tests/check_shelter.js. The test reads the decoy and one fitting
+   layout from the trial itself; the screen only gets them from shelterView after close. */
+async function level1ShelterCases() {
+  w.eval('devJump(1);'); await sleep(30);
+  next(); ready(); await sleep(20);              // -> Open Floor (ready check)
+  finishTimedStep("openFloor"); await sleep(30); // -> trial step
+  w.eval('G.setTrialForTest(new EP.FalloutShelterTrial(G.rng)); G.round.trialKind = "shelter"; render();'); await sleep(30);
+  const view = () => w.eval("JSON.parse(JSON.stringify(G.shelterView(ME)))");
+  const ui = () => w.eval("({ sel: S.trialUI.shSel, turn: S.trialUI.shTurn })");
+  let sv = view();
+  const cell = (r, c) => $('[data-sh-cell="' + r + "," + c + '"]');
+  check("Fallout Shelter screen mounts from trial-registry.js: a 5 by 6 grid of buttons",
+    !!$("#shGrid") && sv.rows === 5 && sv.cols === 6 && $$("#shGrid [data-sh-cell]").length === 30 && $$("#shGrid .sh-cell").every(b => b.tagName === "BUTTON"));
+  check("blocked cells are drawn as disabled crates",
+    sv.blocked.length > 0 && $$("#shGrid .sh-blocked").length === sv.blocked.length && sv.blocked.every(([r, c]) => cell(r, c) && cell(r, c).disabled && !!cell(r, c).querySelector(".sh-crate")));
+  const trayBtns = () => $$("#shTray [data-sh-bag]");
+  check("the tray shows 7 bag buttons in the view's order, each with its size",
+    trayBtns().length === 7 && sv.tray.length === 7 && sv.tray.every((b, i) => trayBtns()[i].textContent.includes(b.size + " cells") && trayBtns()[i].textContent.includes("Bag " + (i + 1))));
+  check("free floor, live floor line and timer show",
+    $("#stage").textContent.includes("Free floor: " + sv.freeCount + " cells") && $("#shFloor").textContent === "Floor: 0 of " + sv.freeCount + " cells" && /^\d+:\d\d$/.test($("#shTmr").textContent.trim()));
+  const secret = w.eval("(() => { const v = G.round.trial.viewFor(ME, { done: true }); return { decoy: v.decoy, solution: v.solution }; })()");
+  const live = $("#stage").innerHTML;
+  check("before close the page holds no decoy name, no solution and no live score",
+    !/decoy|never fit|shSolution|shDecoy|Your score/i.test(live) && !live.includes(secret.decoy) && !sv.decoy && !sv.solution && sv.score === undefined);
+
+  /* Pick one bag of the fitting layout and work out its turn and top-left corner. */
+  const target = w.eval("(() => { const s = " + JSON.stringify(secret.solution[0]) + "; const minR = Math.min(...s.cells.map(x => x[0])), minC = Math.min(...s.cells.map(x => x[1])); const want = JSON.stringify(s.cells.map(([r, c]) => [r - minR, c - minC]).sort((a, b) => a[0] - b[0] || a[1] - b[1])); let turn = -1; for (let t = 0; t < 4 && turn < 0; t++) if (JSON.stringify(EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[s.bag], t)) === want) turn = t; return { bag: s.bag, turn, row: minR, col: minC, size: s.cells.length }; })()");
+  const bi = sv.tray.findIndex(b => b.id === target.bag);
+  w.eval("window.__shCalls = []; (() => { const p = G.shelterPlace.bind(G), u = G.shelterPickUp.bind(G); G.shelterPlace = (...a) => { __shCalls.push(['place', a[1], a[2], a[3], a[4]]); return p(...a); }; G.shelterPickUp = (...a) => { __shCalls.push(['pickUp', a[1]]); return u(...a); }; })()");
+  const calls = () => w.eval("JSON.parse(JSON.stringify(__shCalls))");
+  trayBtns()[bi].click(); await sleep(20);
+  check("tapping a tray bag selects it (turn 0)", ui().sel === bi && ui().turn === 0 && trayBtns()[bi].classList.contains("sel") && !$("#shRotate").disabled);
+  $("#shRotate").click(); await sleep(20);
+  const afterRotate = ui().turn;
+  d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true })); await sleep(20);
+  check("Rotate and the R key each turn the selected bag 90 degrees (screen only)", afterRotate === 1 && ui().turn === 2 && calls().length === 0);
+  while (ui().turn !== target.turn) { $("#shRotate").click(); await sleep(15); }
+  /* Hover preview: see-through bag on the floor, red where it would not fit. */
+  cell(target.row, target.col).dispatchEvent(new w.MouseEvent("mouseenter")); await sleep(10);
+  const goodPrev = $$("#shGrid .sh-prev").length === target.size && !$("#shGrid .sh-prev-bad");
+  cell(4, 5).dispatchEvent(new w.MouseEvent("mouseenter")); await sleep(10);
+  const badPrev = !!$("#shGrid .sh-prev-bad");
+  $("#shGrid").dispatchEvent(new w.MouseEvent("mouseleave")); await sleep(10);
+  check("hover shows a see-through preview that turns red where the bag would not fit", goodPrev && badPrev && !$("#shGrid .sh-prev"));
+  cell(target.row, target.col).click(); await sleep(30);
+  sv = view();
+  const c1 = calls();
+  check("tapping a cell sends one shelterPlace with the bag, turn, row and col",
+    c1.length === 1 && JSON.stringify(c1[0]) === JSON.stringify(["place", target.bag, target.turn, target.row, target.col]) && sv.placed.some(p => p.bag === target.bag));
+  check("the placed bag shows on the grid and as placed in the tray; the floor line updates",
+    $$("#shGrid .sh-bag").length === target.size && trayBtns()[bi].classList.contains("placed") && /Placed/.test(trayBtns()[bi].textContent) && $("#shFloor").textContent === "Floor: " + target.size + " of " + sv.freeCount + " cells");
+  const placedCell = sv.placed.find(p => p.bag === target.bag).cells[0];
+  cell(placedCell[0], placedCell[1]).click(); await sleep(30);
+  const c2 = calls();
+  check("tapping a placed bag sends one shelterPickUp and keeps the bag selected",
+    c2.length === 2 && JSON.stringify(c2[1]) === JSON.stringify(["pickUp", target.bag]) && view().placed.length === 0 && ui().sel === bi && ui().turn === target.turn);
+  /* A spot the rules refuse: the bag sticks out past the bottom right corner. */
+  cell(4, 5).click(); await sleep(30);
+  check("a refused move shows the rules' reason in one short line",
+    calls().length === 3 && !!$("#shMsg") && $("#shMsg").textContent === "That bag does not fit inside the floor there." && view().placed.length === 0);
+  cell(target.row, target.col).click(); await sleep(30);   // put it back for the result screen
+  w.eval("ME.idle = true; render();"); await sleep(20);
+  check("idle: \"You can't act right now.\" and the grid, tray and Rotate are locked",
+    $("#shLocked") && $("#shLocked").textContent.includes("You can't act right now.") && $$("#shGrid [data-sh-cell]").every(b => b.disabled) && trayBtns().every(b => b.disabled) && $("#shRotate").disabled);
+  w.eval("ME.idle = false; G.activity(ME); delete G.shelterPlace; delete G.shelterPickUp; render();"); await sleep(20);
+  finishTimedStep("shelter"); await sleep(40);
+  sv = view();
+  const res = $("#stage").innerHTML;
+  const di = sv.tray.findIndex(b => b.id === sv.decoy);
+  check("result: your score out of 7, your final grid and the team ranking",
+    sv.done && new RegExp("Your score: " + sv.score + " of 7").test($("#shScore").textContent) && !!$("#shFinal") && $$("#shFinal .sh-bag").length === target.size && /Team (WIN|LOSS)\. Score \d+ of 7/.test(res) && $$("#stage table.levels tbody tr").length === sv.ranking.length && !$("#navNext").disabled);
+  check("result: the decoy (\"This bag never fit\") and one correct layout as a second grid",
+    !!$("#shDecoy") && /This bag never fit/.test($("#shDecoy").textContent) && $("#shDecoy").textContent.includes("Bag " + (di + 1)) && !!$("#shSolution") && $$("#shSolution .sh-cell").length === 30 && $$("#shSolution .sh-bag").length === sv.freeCount);
+}
+
 /* Level 7 previews (in progress, dev only): the Host's riddle on the map, and the win and lose
    cutscenes. They open from the dev keys, never change the game, and Skip ends each cutscene. */
 async function level7PreviewCases() {
@@ -6551,6 +6627,8 @@ w.addEventListener("load", async () => {
     await level5BlindBuildCases();
     log("run 28: Level 6 Bug Bash screen");
     await level6BugBashCases();
+    log("run 28b: New Level 1 Fallout Shelter screen (not wired in)");
+    await level1ShelterCases();
     log("run 29: Step 2a team count, player look, non-pool roster/map, and Rook label");
     await step2aTeamCountCases();
     log("run 30: Step 2b team switch popup, gift auto-decline, A-17 live reads, and Stats Update copy");

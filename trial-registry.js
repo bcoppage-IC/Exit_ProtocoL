@@ -84,6 +84,8 @@ const TRIAL_SCREENS={
   geekWeek:trialGeekWeekScreen,
   blindBuild:trialBlindBuildScreen,
   bugBash:trialBugBashScreen,
+  /* New Level 1 Fallout Shelter (not wired into a level yet): the floor screen lives in shelter-view.js. */
+  shelter:()=>{const view=ShelterView.screen({game:G,me:ME,state:S.trialUI,header:()=>`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: Fallout Shelter</h2></div>${sabotageAlertHTML()}`,costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,onRender:render});return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};},
   auto:trialAutoScreen,
   judged:trialJudgedScreen,
 };
