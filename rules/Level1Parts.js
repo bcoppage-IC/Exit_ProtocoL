@@ -1,4 +1,4 @@
-/* Level 1 Fallout Shelter (new Level 1, not wired in yet): each player packs their own shelter
+/* Level 1 Fallout Shelter: each player packs their own shelter
    floor with bags, solo, in 120 s. Data in rules/level1Data.js (SHELTER).
    Each player's shelter (1 of 3) and tray order (the 6 real bags and the decoy, shuffled) come
    from a pure hash of the saved seed and the player id (zero Rng draws, like Geek Week).

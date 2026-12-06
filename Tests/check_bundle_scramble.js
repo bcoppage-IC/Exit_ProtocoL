@@ -469,6 +469,23 @@ function reloadGame(EP, snap, T) {
   });
 }
 
+/* First spot where a tray bag fits on this player's floor, read from the player's own view. */
+function shelterFit(EP, v) {
+  const used = new Set(v.blocked.map(([r, c]) => r + "," + c));
+  v.placed.forEach(pl => pl.cells.forEach(([r, c]) => used.add(r + "," + c)));
+  const onFloor = new Set(v.placed.map(pl => pl.bag));
+  for (const b of v.tray) {
+    if (onFloor.has(b.id)) continue;
+    for (let turn = 0; turn < 4; turn++) {
+      const cells = EP.FalloutShelterTrial.turnCells(b.cells, turn);
+      for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
+        if (cells.every(([r, c]) => r + row < v.rows && c + col < v.cols && !used.has((r + row) + "," + (c + col)))) return { bag: b.id, turn, row, col };
+      }
+    }
+  }
+  return null;
+}
+
 function activeHumans(g) {
   return g.players.filter(p => !p.isBot && !p.isStuck());
 }
@@ -511,6 +528,7 @@ function runFullGame(EP, seed) {
   const bugTriedTokens = new Map();      // playerId + "|" + puzzleId -> Set(tokenIndex)
   const bugTriedFixes = new Map();       // playerId + "|" + puzzleId -> next choice index
   const bugSkipped = new Set();
+  const shelterPicked = new Set();        // human ids that already picked a bag back up
   const gauntletTriedPopup = new Map();  // playerId + "|" + popupId -> index
   const gauntletGhostSent = new Set();
   const gauntletLastPhase = new Map();
@@ -578,36 +596,30 @@ function runFullGame(EP, seed) {
       const kind = g.round.trialKind;
       const rep = ensureReport(lv, kind);
 
-      if (kind === "sop") {
-        rep.drivenBy = "4 human seats (1/team) edit & submit SOP via setSopBoard/submitSop";
+      if (kind === "shelter") {
+        rep.drivenBy = "4 human seats place and pick up bags via shelterPlace/shelterPickUp";
         if (!g.didRun("runTrial")) {
-          const hs = activeHumans(g);
-          const steps = EP.Trial.SopTrial.STEPS;
-          if (hs[0]) {
-            g.setSopBoard(hs[0], steps); // score 7 (all 6 + endless omitted)
-            g.submitSop(hs[0]);
-            rep.humanActions += 2;
+          if (g.timer && g.timer.deadline - T.now <= 70000 && !midTrialSaves.has(lv)) {
+            g = saveMidTrial(lv, kind);
           }
-          if (hs[1]) {
-            g.setSopBoard(hs[1], steps.slice(0, 4));
-            rep.humanActions += 1;
+          for (const h of activeHumans(g)) {
+            const v = g.shelterView(h);
+            if (!v || v.done || !v.canAct || !v.tray) continue;
+            if (h.id === HUMAN_IDS[0] && !shelterPicked.has(h.id) && v.placed.length) {
+              shelterPicked.add(h.id);
+              if (g.shelterPickUp(h, v.placed[0].bag).ok) rep.humanActions += 1;
+              continue;
+            }
+            const spot = shelterFit(EP, v);
+            if (spot && g.shelterPlace(h, spot.bag, spot.turn, spot.row, spot.col).ok) rep.humanActions += 1;
           }
-          if (hs[2]) {
-            g.setSopBoard(hs[2], steps.slice(0, 2));
-            rep.humanActions += 1;
-          }
-          if (hs[3]) {
-            g.setSopBoard(hs[3], [steps[0]]);
-            rep.humanActions += 1;
-          }
-          advanceClock(10000);
-          g = saveMidTrial(lv, kind);
-          if (!g.didRun("runTrial") && g.timer) {
-            advanceClock(Math.max(0, g.timer.deadline - T.now));
-          }
+          if (!g.didRun("runTrial")) advanceClock(5000);
         }
         if (g.didRun("runTrial")) {
-          rep.realTrialRan = Object.keys(g.round.sopResults || {}).length === g.teams.length;
+          rep.realTrialRan = rep.humanActions > 0 && activeHumans(g).some(h => {
+            const v = g.shelterView(h);
+            return v && v.done && v.placed.length > 0;
+          });
         }
         continue;
       }
@@ -1197,7 +1209,7 @@ function main() {
       ["EP.MirrorParts.SetupCrew", scrambledEP && scrambledEP.MirrorParts && scrambledEP.MirrorParts.SetupCrew],
       ["EP.MirrorParts.DanceCrew", scrambledEP && scrambledEP.MirrorParts && scrambledEP.MirrorParts.DanceCrew],
       ["EP.Trial", scrambledEP && scrambledEP.Trial],
-      ["EP.Trial.SopTrial", scrambledEP && scrambledEP.Trial && scrambledEP.Trial.SopTrial],
+      ["EP.Trial.FalloutShelterTrial", scrambledEP && scrambledEP.Trial && scrambledEP.Trial.FalloutShelterTrial],
       ["EP.Trial.AutoTrial", scrambledEP && scrambledEP.Trial && scrambledEP.Trial.AutoTrial],
       ["EP.Trial.SplitBriefTrial", scrambledEP && scrambledEP.Trial && scrambledEP.Trial.SplitBriefTrial],
       ["EP.Trial.MirrorTrial", scrambledEP && scrambledEP.Trial && scrambledEP.Trial.MirrorTrial],
@@ -1219,7 +1231,7 @@ function main() {
       ["EP.Game", scrambledEP && scrambledEP.Game],
     ];
     const allEndedX = classNamesToVerify.every(([, fn]) => typeof fn === "function" && fn.name.endsWith("_x"));
-    const propsKept = scrambledEP && scrambledEP.Trial && scrambledEP.Trial.SopTrial && !scrambledEP.Trial.SopTrial_x;
+    const propsKept = scrambledEP && scrambledEP.Trial && scrambledEP.Trial.FalloutShelterTrial && !scrambledEP.Trial.FalloutShelterTrial_x;
     ok(
       "scrambler renames class bindings with _x while keeping property names intact",
       renamedClasses.length > 0 && allEndedX && !!propsKept,

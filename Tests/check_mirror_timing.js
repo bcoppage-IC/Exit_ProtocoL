@@ -126,7 +126,7 @@ console.log("-- 1. Timer constants, guards, and no Math.random or hardcoded team
   const blockedBeforeTrial = g.mirrorConnect(teams[0].members[0].id);
 
   g.advance(); // openFloor
-  g.advance(); // trial (Level 1 SopTrial)
+  g.advance(); // trial (Level 1 Fallout Shelter)
   let threwWrongTrial = false;
   try { g.closeMirrorLobby(); } catch (e) { threwWrongTrial = /no Mirror trial/i.test(e.message); }
   const blockedWrongTrial = g.mirrorCableHit(teams[0].members[0].id, "HDMI");

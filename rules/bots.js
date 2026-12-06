@@ -97,7 +97,7 @@ const Bots = {
   },
 
   /* Trial: on judged levels bots submit "Bot answer" and vote, then the trial ranks the teams (top half win).
-     Bot teams get a random SOP score on Level 1; Levels 2-4 are a random order. */
+     Trials with no mini-game (AutoTrial) rank teams in random order. */
   trial(game, rng) {
     if (game.round.trial instanceof Trial.JudgedTrial) {
       game.startWriting();
@@ -360,7 +360,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build (Level 5), Bug Bash (Level 6), Fallout Shelter (new Level 1) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
+     onTickTo: Blind Build (Level 5), Bug Bash (Level 6), Fallout Shelter (Level 1) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -481,7 +481,7 @@ const Bots = {
     }
   },
 
-  /* Fallout Shelter bots (new Level 1, not wired in yet): each bot places the bags of its fixed
+  /* Fallout Shelter bots (Level 1): each bot places the bags of its fixed
      plan (good, gaps or decoy profile) one at a time on a seeded schedule, through
      Game.shelterPlace like a player. All pacing comes from FalloutShelterTrial hashes, zero Rng
      draws. Applies every placement due by `limit`, oldest first; Game never passes a limit past

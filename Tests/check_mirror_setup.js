@@ -820,7 +820,7 @@ console.log("-- 11. Idle human Setup actions rejected while bot auto-pilot runs 
     const t1 = makeTeam(1, 4, { humans: 0, prefix: "BotOpp_" });
     const g = new Game({ teams: [t0, t1], rng: Rng.seeded(seed), clock: () => clock.now, hooks: Bots.hooks });
     g.start();
-    g.startNextRound(); g.advance(); g.advance(); g.closeSop();
+    g.startNextRound(); g.advance(); g.advance(); g.closeShelter();
     g.endTrial(); g.endGlitchReport(); g.advance(); g.advance(); g.lockIn(); g.advance();
     g.computeEarnings(); g.placeAllRemaining(); g.finishRound();
     g.startNextRound(); g.advance(); g.advance(); g.closeSplitBrief();

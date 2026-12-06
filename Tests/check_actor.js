@@ -304,7 +304,7 @@ async function main() {
   vm.runInContext(renamedBundle, actorSandbox, { filename: "base44/actors/game/rules.bundle.js" });
 
   const expectedTrialClasses = [
-    "SopTrial",
+    "FalloutShelterTrial",
     "AutoTrial",
     "SplitBriefTrial",
     "MirrorTrial",
@@ -354,78 +354,104 @@ async function main() {
     `missing=[${missingTrialClasses.join(",")}], renamedOk=${renamedClassNamesOk}, errors=${b44Errors.map(e => e.m + ":" + e.msg).join("; ")}, after1=${JSON.stringify(afterFirstReady)}, after2=${JSON.stringify(afterSecondReady)}`
   );
 
-  // 11. 2-human-team SOP over actor: Team A submits (blank allowed), Team B keeps editing,
-  //     actor reload mid-SOP keeps lock per team, 60 s closes both boards, Ready Check advances after both ready.
+  // 11. 2-human-team Fallout Shelter (Level 1) over actor: shelterPlace and shelterPickUp arrive as act
+  //     messages, actor reload mid-trial keeps each floor, 120 s closes the trial, Ready Check advances after both ready.
   {
-    const sopHost = createFakeHost(700000);
+    const shHost = createFakeHost(700000);
     // Pick a seed where Alice (id 0) and Bob (id 1) land on different teams
-    let sopSeed = 100;
+    let shSeed = 100;
     for (let s = 1; s < 50; s++) {
       const rng = globalThis.EP.Rng.seeded(s);
       const h0 = new globalThis.EP.Player({ id: 0, name: "Alice", type: "coop", spend: globalThis.EP.Bots.typicalSpend("coop"), isBot: false });
       const h1 = new globalThis.EP.Player({ id: 1, name: "Bob", type: "indep", spend: globalThis.EP.Bots.typicalSpend("indep"), isBot: false });
       const ts = globalThis.EP.Game.dealTeams([h0, h1], rng);
-      if (ts.find(t => t.has(h0)) !== ts.find(t => t.has(h1))) { sopSeed = s; break; }
+      if (ts.find(t => t.has(h0)) !== ts.find(t => t.has(h1))) { shSeed = s; break; }
     }
-    const srv1 = new GameServer({ ...sopHost.hostOpts, seed: sopSeed });
+    /* A spot where a tray bag fits on this player's floor right now (read from the view, like a player would). */
+    const fitFor = view => {
+      const F = globalThis.EP.FalloutShelterTrial;
+      const used = new Set(view.blocked.map(([r, c]) => r + "," + c));
+      view.placed.forEach(pl => pl.cells.forEach(([r, c]) => used.add(r + "," + c)));
+      const onFloor = new Set(view.placed.map(pl => pl.bag));
+      for (const b of view.tray) {
+        if (onFloor.has(b.id)) continue;
+        for (let turn = 0; turn < 4; turn++) {
+          const cells = F.turnCells(b.cells, turn);
+          for (let row = 0; row < view.rows; row++) for (let col = 0; col < view.cols; col++) {
+            const ok = cells.every(([r, c]) => r + row >= 0 && r + row < view.rows && c + col >= 0 && c + col < view.cols && !used.has((r + row) + "," + (c + col)));
+            if (ok) return { bag: b.id, turn, row, col };
+          }
+        }
+      }
+      return null;
+    };
+    const place = async (srv, conn, id) => {
+      const spot = fitFor(srv.game.shelterView(id));
+      await srv.handleMessage(conn, { t: "act", m: "shelterPlace", a: [id, spot.bag, spot.turn, spot.row, spot.col] });
+      return spot;
+    };
+    const srv1 = new GameServer({ ...shHost.hostOpts, seed: shSeed });
     await srv1.handleStart();
 
-    const cA = sopHost.makeConn("u-sop-a");
-    const cB = sopHost.makeConn("u-sop-b");
-    sopHost.connections.add(cA);
-    sopHost.connections.add(cB);
+    const cA = shHost.makeConn("u-sh-a");
+    const cB = shHost.makeConn("u-sh-b");
+    shHost.connections.add(cA);
+    shHost.connections.add(cB);
     await srv1.handleConnect(cA);
     await srv1.handleMessage(cA, { t: "hello", name: "Alice" });
     await srv1.handleConnect(cB);
     await srv1.handleMessage(cB, { t: "hello", name: "Bob" });
 
-    sopHost.setNow(700000 + LOBBY_DURATION_MS);
+    shHost.setNow(700000 + LOBBY_DURATION_MS);
     await srv1.handleWake(WAKE_LOBBY_KEY);
 
-    // Advance intermission -> briefing -> openFloor -> trial (sop), keeping both humans active
+    // Advance intermission -> briefing -> openFloor -> trial (shelter), keeping both humans active
     await srv1.handleMessage(cA, { t: "act", m: "markReady", a: [0] });
     await srv1.handleMessage(cB, { t: "act", m: "markReady", a: [1] });
     await srv1.handleMessage(cA, { t: "act", m: "markReady", a: [0] });
     await srv1.handleMessage(cB, { t: "act", m: "markReady", a: [1] });
-    sopHost.advanceBy(45000);
+    shHost.advanceBy(45000);
     await srv1.handleMessage(cA, { t: "act", m: "activity", a: [0] });
     await srv1.handleMessage(cB, { t: "act", m: "activity", a: [1] });
-    sopHost.setNow(srv1.game.timer.deadline);
+    shHost.setNow(srv1.game.timer.deadline);
     await srv1.handleTick();
     await srv1.handleMessage(cA, { t: "act", m: "activity", a: [0] });
     await srv1.handleMessage(cB, { t: "act", m: "activity", a: [1] });
 
-    const inSop = srv1.game.step === "trial" && srv1.game.timerView().name === "sop" &&
+    const inShelter = srv1.game.step === "trial" && srv1.game.timerView().name === "shelter" &&
+      srv1.game.round.trialKind === "shelter" &&
       srv1.game.teamOf(srv1.game.playerById(0)) !== srv1.game.teamOf(srv1.game.playerById(1));
 
-    // Team A submits blank board; Team A edit is refused; Team B edit succeeds
-    await srv1.handleMessage(cA, { t: "act", m: "submitSop", a: [0] });
-    const errsBeforeEdit = cA.sent.filter(m => m.t === "error").length;
-    await srv1.handleMessage(cA, { t: "act", m: "setSopBoard", a: [0, [globalThis.EP.Trial.SopTrial.STEPS[0]]] });
-    const aEditRefused = cA.sent.filter(m => m.t === "error").length === errsBeforeEdit + 1;
-    await srv1.handleMessage(cB, { t: "act", m: "setSopBoard", a: [1, globalThis.EP.Trial.SopTrial.STEPS.slice(0, 3)] });
-    const bEditOk = srv1.game.sopBoard(srv1.game.teamOf(srv1.game.playerById(1))).length === 3 &&
+    // Alice places a bag; Bob places one and picks it back up; a bad spot is refused with an error
+    const aSpot = await place(srv1, cA, 0);
+    const bSpot = await place(srv1, cB, 1);
+    const bPlacedOk = srv1.game.shelterView(1).placed.length === 1;
+    await srv1.handleMessage(cB, { t: "act", m: "shelterPickUp", a: [1, bSpot.bag] });
+    const errsBefore = cA.sent.filter(m => m.t === "error").length;
+    await srv1.handleMessage(cA, { t: "act", m: "shelterPlace", a: [0, aSpot.bag, 0, -1, -1] });
+    const badRefused = cA.sent.filter(m => m.t === "error").length === errsBefore + 1;
+    const actsOk = srv1.game.shelterView(0).placed.length === 1 && bPlacedOk &&
+      srv1.game.shelterView(1).placed.length === 0 && badRefused &&
       cB.sent.filter(m => m.t === "error").length === 0;
 
-    // Actor restarts from storage mid-SOP: Team A still locked, Team B still edits
-    const srv2 = new GameServer({ ...sopHost.hostOpts, seed: sopSeed });
+    // Actor restarts from storage mid-trial: both floors as they stood, play continues
+    const srv2 = new GameServer({ ...shHost.hostOpts, seed: shSeed });
     await srv2.handleStart();
-    const afterRestartOk = srv2.game.roundSummary(srv2.game.playerById(0)).sopSubmitted === true &&
-      srv2.game.roundSummary(srv2.game.playerById(1)).sopSubmitted === false;
-    await srv2.handleMessage(cB, { t: "act", m: "setSopBoard", a: [1, globalThis.EP.Trial.SopTrial.STEPS.slice(0, 5)] });
-    const bEditAfterRestart = srv2.game.sopBoard(srv2.game.teamOf(srv2.game.playerById(1))).length === 5;
+    const afterRestartOk = srv2.game.timerView().name === "shelter" &&
+      JSON.stringify(srv2.game.shelterView(0).placed) === JSON.stringify(srv1.game.shelterView(0).placed) &&
+      srv2.game.shelterView(1).placed.length === 0;
+    await place(srv2, cB, 1);
+    const bPlaceAfterRestart = srv2.game.shelterView(1).placed.length === 1;
 
-    // 60 s deadline closes SOP: both boards score, Ready Check opens for both, advances when both click Ready
-    sopHost.advanceBy(30000);
+    // 120 s deadline closes the trial: both floors score, Ready Check opens for both, advances when both click Ready
+    shHost.advanceBy(30000);
     await srv2.handleMessage(cA, { t: "act", m: "activity", a: [0] });
     await srv2.handleMessage(cB, { t: "act", m: "activity", a: [1] });
-    sopHost.setNow(srv2.game.timer.deadline);
+    shHost.setNow(srv2.game.timer.deadline);
     await srv2.handleTick();
-    const rsA = srv2.game.roundSummary(srv2.game.playerById(0));
-    const rsB = srv2.game.roundSummary(srv2.game.playerById(1));
-    const scoredOk = srv2.game.didRun("runTrial") &&
-      rsA.sopResult && rsA.sopResult.score === 0 && rsA.sopTimedOut === false &&
-      rsB.sopResult && rsB.sopResult.score === 6 && rsB.sopTimedOut === true;
+    const vA = srv2.game.shelterView(0), vB = srv2.game.shelterView(1);
+    const scoredOk = srv2.game.didRun("runTrial") && vA.done && vB.done &&
+      Number.isInteger(vA.score) && Number.isInteger(vB.score) && vA.score >= 1 && vB.score >= 1 && !!vA.decoy;
     const rvA = srv2.game.readyView(srv2.game.playerById(0));
     const rvB = srv2.game.readyView(srv2.game.playerById(1));
     const readyOpenBoth = !!rvA && rvA.step === "trialPay" && rvA.readyCount === 14 && rvA.total === 16 &&
@@ -437,10 +463,10 @@ async function main() {
     const advancedOk = srv2.game.step === "glitchReport" && srv2.game.didRun("payTrialCosts");
 
     ok(
-      "2-human-team SOP in actor: per-team submit/lock, mid-SOP reload, 60s close, and trialPay Ready Check",
-      inSop && aEditRefused && bEditOk && afterRestartOk && bEditAfterRestart &&
+      "2-human-team Fallout Shelter in actor: place and pick up as act messages, mid-trial reload, 120s close, and trialPay Ready Check",
+      inShelter && actsOk && afterRestartOk && bPlaceAfterRestart &&
         scoredOk && readyOpenBoth && stillWaiting && advancedOk,
-      JSON.stringify({ inSop, aEditRefused, bEditOk, afterRestartOk, bEditAfterRestart, scoredOk, readyOpenBoth, stillWaiting, advancedOk })
+      JSON.stringify({ inShelter, actsOk, afterRestartOk, bPlaceAfterRestart, scoredOk, readyOpenBoth, stillWaiting, advancedOk })
     );
   }
 

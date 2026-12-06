@@ -9,8 +9,7 @@ const TYPE_TEXT={
   contra:{blurb:"You question the system. Quick to act and hard to stop. Easier to rattle. Can sabotage.",pathDesc:"Get through 3 sabotage rounds without being caught."}};
 const CLUES=[
   {level:1,id:"L",kind:"ERROR",where:"Sign-in screen",found:"The title ends in a capital L. Systems don't make typos by accident.",hint:"Something on the very first screen was spelled wrong."},
-  {level:1,id:"id",kind:"WATCHER",where:"Your badge",found:"Your intern ID says ATTEMPT 02. You have been here before.",hint:"Your badge flickered. Did you read it closely?"},
-  {level:1,id:"loop",kind:"LOOP",where:"SOP trial",found:"One SOP step told you to repeat forever. You left it out.",hint:"One step in the procedure didn't belong."}];
+  {level:1,id:"id",kind:"WATCHER",where:"Your badge",found:"Your intern ID says ATTEMPT 02. You have been here before.",hint:"Your badge flickered. Did you read it closely?"}];
 const STEPS=["Sign in","Menu","Wardrobe","Work style","Arrival","Briefing","Open Floor","Trial","Glitch Report","Stats Update"];
 const FAC=[
   ["Players sign in with their i.c.stars email and the join code you give them.","Do NOT mention a simulation. If anyone asks about the capital L, say: \"Please report any issues to IT.\""],
@@ -18,9 +17,9 @@ const FAC=[
   ["About 5 minutes in the wardrobe. Names: letters, numbers and spaces only. No real names."],
   ["Work style is secret. Remind players: never tell anyone your type or your numbers.","Everyone ends with 24 total points and 3 hearts."],
   ["Intermission in All Skate. Teams of 4. Move players between teams if needed, then start Level 1."],
-  ["Reveal: Boot Up tests Grit. Every player pays 2 Grit after the trial."],
+  ["Reveal: Fallout Shelter tests Grit. Every player pays 2 Grit after the trial."],
   ["Open Floor: players walk the office. Breakout Room = sabotage a teammate (Contrarians). High Tea = network with a guest for a hint. All Skate = reflect and plan. Conference Room has the emergency button. Kitchen = gift any teammate (also in the gift window).","Live game: ~3 minutes. Demo timer: 90 seconds."],
-  ["Teams play the SOP challenge (coffee). Each team scores 1 point per step in the right place, +1 if they leave out the endless step. The top half of teams win."],
+  ["Teams play Fallout Shelter (Grit, cost 2). Each player packs their own shelter floor with sleeping bags: tap a bag, turn it with Rotate or R, then tap a cell to place it. Tap a placed bag to pick it up. One bag is a decoy that never fits. The trial runs the full 2 minutes and never ends early.","Player score: (real bag cells + half the decoy cells) / free cells x 6, rounded down, +1 if the decoy is left out and at least 1 bag is placed (max 7; an empty floor scores 0). Team score is the average of all its players (idle, Stuck and bots included), plus light stat influence. Ties break random. Top half win."],
   ["All-hands meeting in the Conference Room. Each player may accuse one teammate.","Then open the 30-second gift window. Glitches lock in when it closes."],
   ["Win = 4 points, Loss = 2, glitched = 1. Bonuses: correct accusation +1, Skim, Cash Out. Players place points before the next trial is revealed. Hearts refill by 1."]];
 const MEMOS=[["From: Management","Performance reviews are mandatory. Exit is not guaranteed."],["From: IT","We are aware of a typo on the sign-in screen. It is not a typo."],["From: Facilities","The Kitchen coffee machine has been restocked. Again. And again. And again."]];
@@ -29,8 +28,8 @@ const MEMOS=[["From: Management","Performance reviews are mandatory. Exit is not
 const BRIEFINGS={
   1:{
     header:"System Briefing · Level 1",
-    title:"Boot Up: Team Week",
-    memo:"Your first client, a national medical supply company, has sent a Request for Proposal. Before Sprint 1 starts on Sep 8, your team must show it has the grit to see a task through: write a Standard Operating Procedure everyone can follow. Stay active. After 60 seconds with no input, a check-in pops up. Answer it within 15 seconds or you glitch. When asked, press Ready. The game waits for everyone.",
+    title:"Fallout Shelter: Team Week",
+    memo:"Fallout Shelter. The doors are sealed. Pack the sleeping bags so every free cell of floor is covered. Tap a bag, turn it with Rotate or R, then tap a cell to place it. Tap a placed bag to pick it up. One bag never fits. Leave it out. You have 2 minutes. Your team's average decides the ranking. Stay active. After 60 seconds with no input, a check-in pops up. Answer it within 15 seconds or you glitch. When asked, press Ready. The game waits for everyone.",
     phase:"Weeks 1–2: Team Week, teams formed, Medline RFP, SOP challenge",
     workshops:"LW2A Know Your Lens · LW2B Team Agreement",
   },
@@ -81,10 +80,10 @@ const LEVEL_HINTS={
   1:{
     ghosts:{
       "USER_???":"Did you read your badge? Read it again.",
-      "ATTEMPT_01":"The coffee step that never ends... leave it out.",
+      "ATTEMPT_01":"One bag never fits... leave it out.",
       "NULL":"Someone on Team Wren keeps slipping into the Breakout Room.",
     },
-    tea:"When I wrote my first SOP, I put in a step that never ended. A good procedure has no step that sends you in circles. If a step never ends, it doesn't belong.",
+    tea:"My first week, we packed a supply closet and fought one box for an hour. It was never going to fit. Now I place the big pieces first, fill the gaps, and leave out what doesn't belong.",
   },
   2:{
     ghosts:{
@@ -172,7 +171,7 @@ const FAC_BY_LEVEL={
 const GAUNTLET_ATTEMPT_LINE="Attempt 1 is logged and fades away. Pursue Attempt 2.";
 const TIMER_LABELS={
   intermission:"Intermission",openFloor:"Open Floor",
-  sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",blindBuild:"The Trial",bugBash:"The Trial",writing:"The Trial",
+  shelter:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",blindBuild:"The Trial",bugBash:"The Trial",writing:"The Trial",
   glitchReport:"Glitch Report",giftWindow:"Gift Window",statsUpdate:"Stats Update",graduation:"Graduation",gauntlet:"Graduation Gauntlet"
 };
 const HOW_TO_PLAY={

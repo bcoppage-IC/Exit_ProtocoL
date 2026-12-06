@@ -110,7 +110,7 @@ console.log("-- 1. Hook wiring, no Game-to-Bots link, no MirrorParts duplication
     /advanceBotDance/.test(mirrorCode) &&
     /botSetupDueAt/.test(mirrorCode);
 
-  // Guard checks outside trial / on SopTrial / after MirrorTrial closes
+  // Guard checks outside trial / on the Level 1 shelter trial / after MirrorTrial closes
   const T = { now: 5000 };
   const gGuard = new Game({ teams: makeMirrorTeams({ humanTeams: 1, totalTeams: 2 }), rng: Rng.seeded(101), clock: () => T.now, hooks: Bots.hooks });
   gGuard.start();
@@ -120,7 +120,7 @@ console.log("-- 1. Hook wiring, no Game-to-Bots link, no MirrorParts duplication
   gGuard.advance();
   Bots.mirror(gGuard, T.now); // openFloor
   gGuard.advance();
-  Bots.mirror(gGuard, T.now); // SopTrial
+  Bots.mirror(gGuard, T.now); // Level 1 Fallout Shelter trial
 
   const closedCtx = startShowtimeWithBots(102, { humanTeams: 0, totalTeams: 2 });
   closedCtx.T.now = closedCtx.showStart + 75000;

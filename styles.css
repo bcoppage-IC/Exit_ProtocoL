@@ -224,12 +224,6 @@ body>.topbar{flex:none;position:relative;z-index:2;width:min(1148px,calc(100% - 
 .person .who{display:flex;align-items:center;gap:8px;font-family:var(--cond);font-weight:700;font-size:1.1rem;letter-spacing:.03em;min-width:0}
 .person svg{width:36px;height:40px;flex:none}
 .check{display:flex;gap:8px;align-items:baseline}.check .y{color:var(--ok)}.check .x{color:var(--bad)}
-.sop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
-@media (max-width:760px){.sop{grid-template-columns:1fr}}
-.pile,.built{display:grid;gap:8px;align-content:start;min-height:120px;border:3px dashed var(--frame3);border-radius:14px;padding:10px}
-.scard{text-align:left;border:3px solid var(--edge);background:var(--cream);color:#2a1a0c;border-radius:10px;padding:8px 12px;display:flex;gap:10px;align-items:baseline;font-weight:500}
-.scard .num{font-family:var(--px);font-size:.85rem;min-width:1.5em;color:var(--red2)}
-.scard.right{background:#9ee6a8}.scard.wrong{background:#ffb3bd}
 .result{background:#1d232e;border:3px solid var(--edge);border-radius:12px;padding:10px 14px;display:grid;gap:4px}
 .toast{background:var(--edge);border:3px solid var(--pink);border-radius:12px;padding:8px 14px;font-family:var(--code);font-size:1.2rem}
 .toast b{color:var(--pink)}

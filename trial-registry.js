@@ -77,15 +77,13 @@ function trialJudgedScreen(){
    To add a new trial kind: write one screen function that returns
    { html, bind, waitHint } and add one entry below matching that level's trialKind. */
 const TRIAL_SCREENS={
-  /* Level 1 SOP screen stays in game.js until Hannah deletes it; look it up by name when Level 1 starts. */
-  sop:()=>typeof trialSopScreen==="function"?trialSopScreen():trialAutoScreen(),
   splitBrief:trialSplitBriefScreen,
   mirror:trialMirrorScreen,
   geekWeek:trialGeekWeekScreen,
   blindBuild:trialBlindBuildScreen,
   bugBash:trialBugBashScreen,
-  /* New Level 1 Fallout Shelter (not wired into a level yet): the floor screen lives in shelter-view.js. */
-  shelter:()=>{const view=ShelterView.screen({game:G,me:ME,state:S.trialUI,header:()=>`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().name)}: Fallout Shelter</h2></div>${sabotageAlertHTML()}`,costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,onRender:render});return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};},
+  /* Level 1 Fallout Shelter: the floor screen lives in shelter-view.js (tick and cleanup run through currentTrialView). */
+  shelter:()=>{const view=ShelterView.screen({game:G,me:ME,state:S.trialUI,header:()=>`<div><span class="chip r">The Trial · ${AN[R().attr]}</span><h2 style="margin-top:8px">${esc(R().trialName)}</h2></div>${sabotageAlertHTML()}`,costHint:()=>`Every player now pays ${R().cost} ${AN[R().attr]}. Press <b>All-hands</b> for the meeting.`,onRender:render});return {html:view.html,bind:view.bind?()=>view.bind(document):null,tick:view.tick||null,cleanup:view.cleanup||null,waitHint:view.waitHint};},
   auto:trialAutoScreen,
   judged:trialJudgedScreen,
 };

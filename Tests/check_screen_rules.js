@@ -24,6 +24,8 @@ const REQUIRED_SCREEN_FILES = [
   "geekweek-view.js",
   "blindbuild-view.js",
   "bugbash-view.js",
+  "shelter-view.js",
+  "online-state-sig.js",
   "exit-cutscenes.js",
   "judged-view.js",
   "gauntlet-view.js",

@@ -42,6 +42,37 @@ const next = () => $("#navNext").click();
 /* Untimed one-click steps open the Ready Check popup: navNext/#nextLevel/#runAuto opens it, #readyGo clicks Ready.
    Bots ready at once, so one click finishes the step in the solo test game. */
 const ready = () => { const b = $("#readyGo"); if (b && !b.disabled) b.click(); };
+/* Level 1 Fallout Shelter: place one bag through the screen (tap a tray bag, Rotate, tap a cell).
+   The spot comes from your own view (blocked and covered cells), like a player looking at the floor. */
+const shelterSpot = () => w.eval(`(() => {
+  const v = G.shelterView(ME);
+  if (!v || !v.tray || v.done || !v.canAct) return null;
+  const used = new Set(v.blocked.map(([r, c]) => r + "," + c));
+  v.placed.forEach(p => p.cells.forEach(([r, c]) => used.add(r + "," + c)));
+  const onFloor = new Set(v.placed.map(p => p.bag));
+  for (let i = 0; i < v.tray.length; i++) {
+    const b = v.tray[i];
+    if (onFloor.has(b.id)) continue;
+    for (let turn = 0; turn < 4; turn++) {
+      const cells = EP.FalloutShelterTrial.turnCells(b.cells, turn);
+      for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
+        if (used.has(row + "," + col)) continue; // the tapped cell must be free, or the tap picks up a bag
+        if (cells.every(([r, c]) => r + row < v.rows && c + col < v.cols && !used.has((r + row) + "," + (c + col)))) return { i, bag: b.id, turn, row, col };
+      }
+    }
+  }
+  return null;
+})()`);
+async function shelterPlaceOneByUI() {
+  const s = shelterSpot();
+  if (!s) return null;
+  const bagBtn = $(`[data-sh-bag="${s.i}"]`); if (!bagBtn) return null;
+  bagBtn.click(); await sleep(5);
+  for (let k = 0; k < s.turn; k++) { $("#shRotate").click(); await sleep(5); }
+  const cell = $(`[data-sh-cell="${s.row},${s.col}"]`); if (!cell) return null;
+  cell.click(); await sleep(10);
+  return s;
+}
 const finishTimedStep = expectedName => {
   w.eval(`(() => {
     if (!G || !G.timer) return;
@@ -96,9 +127,8 @@ async function level1(trialWait) {
   next(); ready(); await sleep(50);   // > open floor (ready check)
   finishTimedStep("openFloor"); await sleep(50);   // > trial
   if (trialWait) { log("waiting " + trialWait / 1000 + " s in the trial"); await sleep(trialWait); }
-  for (let i = 0; i < 6; i++) { const c = $("[data-pile]"); if (c) { c.click(); await sleep(5); } }
-  $("#check").click(); await sleep(50);
-  finishTimedStep("sop"); await sleep(50);
+  await shelterPlaceOneByUI(); await shelterPlaceOneByUI();
+  finishTimedStep("shelter"); await sleep(50);
   next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
   $("#skipAcc").click(); await sleep(50);
   finishTimedStep("glitchReport"); await sleep(50);
@@ -113,7 +143,7 @@ async function level1(trialWait) {
   check("points locked, Level 2 unlocked", /Start Level 2/.test($("#navNext").textContent) && !$("#navNext").disabled, $("#navNext").textContent);
 }
 
-/* Full 7-level run: checks per-level briefings, Level 2 hints, trialKind screens (sop, splitBrief, auto, judged),
+/* Full 7-level run: checks per-level briefings, Level 2 hints, trialKind screens (shelter, splitBrief, auto, judged),
    continuing past Level 1 through Level 7 Graduation, and reaching the Final Results screen with zero errors. */
 async function fullSevenLevelGame() {
   w.eval('endSession(); S = fresh(); S.email = "tester@icstars.org"; S.code = "CYCLE60"; S.name = "Runner7"; S.step = 3; S.maxStep = 3; render();');
@@ -139,7 +169,7 @@ async function fullSevenLevelGame() {
 
     if (lv === 1) {
       level1HintsOk = w.eval('ghostHint("ATTEMPT_01") === LEVEL_HINTS[1].ghosts["ATTEMPT_01"] && teaHint() === LEVEL_HINTS[1].tea');
-      check("Level 1 keeps original ghost and tea hints", level1HintsOk);
+      check("Level 1 shows its own ghost and tea hints", level1HintsOk);
     } else if (lv === 2) {
       check(
         "Level 2 briefing shows exact header and title",
@@ -235,10 +265,9 @@ async function fullSevenLevelGame() {
       finishTimedStep("openFloor"); await sleep(30); // Open Floor -> Trial
     }
     const kind = w.eval("R().trialKind");
-    if (kind === "sop") {
-      for (let i = 0; i < 6; i++) { const c = $("[data-pile]"); if (c) { c.click(); await sleep(2); } }
-      $("#check").click(); await sleep(30);
-      finishTimedStep("sop"); await sleep(30);
+    if (kind === "shelter") {
+      await shelterPlaceOneByUI();
+      finishTimedStep("shelter"); await sleep(30);
     } else if (kind === "splitBrief") {
       const hasUI = !!$("#splitTmr") && !!$("#splitCards") && !!$("#splitNotesFeed") && !!$("#splitNoteIn") && !!$("#splitBoard") && !!$("#splitLockBtn");
       check("Level 2 renders Split Brief UI with timer, cards, notes, board, and Lock In", hasUI);
@@ -358,9 +387,10 @@ async function fullSevenLevelGame() {
           ($("#lobbyCd") || {}).textContent === "30s" &&
           !!$("#mirrorSignalBtn") &&
           !!$("#mirrorSigCursor") &&
-          !/bot/i.test(lobbyText0) &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(lobbyText0) &&
           !LEAK_RE.test(lobbyText0) &&
-          noOkFlags()
+          noOkFlags(),
+        JSON.stringify({ cd: ($("#lobbyCd") || {}).textContent, phase: w.eval("G.mirrorPhase()"), step: w.eval("G.step + ' ' + S.step"), btn: !!$("#mirrorSignalBtn"), cur: !!$("#mirrorSigCursor"), bot: (lobbyText0.match(/.{0,30}bot.{0,30}/i) || [""])[0], leak: (lobbyText0.match(LEAK_RE) || [""])[0], okFlags: noOkFlags() })
       );
       const hostHiddenAtTrial = $("#facBtn").hidden && $("#fac").hidden;
       toggleHost(); await sleep(10);
@@ -388,7 +418,7 @@ async function fullSevenLevelGame() {
       const allBotMatesConnected = botMates.length === 3 && botMates.every(el => el.classList.contains("in") && el.textContent.includes("IN THE CALL"));
       check(
         "Lobby countdown reads from rules timer and bots show as connected",
-        ($("#lobbyCd") || {}).textContent === "14s" && allBotMatesConnected && !/bot/i.test($("#stage").textContent),
+        ($("#lobbyCd") || {}).textContent === "14s" && allBotMatesConnected && !/(^|[^a-z])bots?([^a-z]|$)/i.test($("#stage").textContent),
         ($("#lobbyCd") || {}).textContent + ", mates=" + botMates.length
       );
 
@@ -425,7 +455,7 @@ async function fullSevenLevelGame() {
       check(
         "Crew Reveal advances into Step 6c-1 showtime frame without leaks",
         !!$("#attnBar") && !!$("#attnPct") && !!$("#mirrorSetupFrame") &&
-          !/bot/i.test(showtimeText) && !LEAK_RE.test(showtimeText) && noOkFlags()
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(showtimeText) && !LEAK_RE.test(showtimeText) && noOkFlags()
       );
 
       const lv3Role = w.eval("G.mirrorRole(ME)");
@@ -550,7 +580,7 @@ async function fullSevenLevelGame() {
           summaryOk,
           winLossOk,
           costOk: resTxt.includes("Every player now pays 3 Focus"),
-          clean: !/Cooperative|Independent|Contrarian|Secret path|Lifeline|Auditor|Exploit/i.test(stg) && !/bot/i.test(stg),
+          clean: !/Cooperative|Independent|Contrarian|Secret path|Lifeline|Auditor|Exploit/i.test(stg) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(stg),
         };
       })()`);
       check("Level 3 trial result screen shows rules score, attention, ranking, and team summary (no tie rule)", res3.rowsMatch && res3.tieOk && res3.summaryOk && res3.winLossOk && res3.costOk && res3.clean);
@@ -963,7 +993,7 @@ async function mirrorStep6bCases() {
         slotSteps: slots.map(s => s.steps.join("+")),
         setupNamesAndStepsOk,
         danceNamesOk,
-        clean: !LEAK_RE.test(dom.text) && !/bot/i.test(dom.text) && dom.flags.every(f => f !== "OK"),
+        clean: !LEAK_RE.test(dom.text) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(dom.text) && dom.flags.every(f => f !== "OK"),
       };
     }
 
@@ -1200,7 +1230,7 @@ async function mirrorStep6c1Cases() {
           statesOk &&
           !HARDCODED_TEAMS_RE.test(text) &&
           !LEAK_RE.test(text) &&
-          !/bot/i.test(text) &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(text) &&
           v.flags().every(f => f !== "OK"),
       };
     };
@@ -1332,7 +1362,7 @@ async function mirrorStep6c1Cases() {
       !vDance.q("#mirrorQaStep") &&
       !vDance.q("#mirrorWrapUpStep") &&
       !LEAK_RE.test(vDance.text()) &&
-      !/bot/i.test(vDance.text()) &&
+      !/(^|[^a-z])bots?([^a-z]|$)/i.test(vDance.text()) &&
       vDance.flags().every(f => f !== "OK");
     vDance.cleanup();
 
@@ -1369,7 +1399,7 @@ async function mirrorStep6c1Cases() {
     const placeholderFlowEndOk = g3.didRun("runTrial") &&
       /Score \\d+ of 7/.test(v2.text()) &&
       !LEAK_RE.test(v2.text()) &&
-      !/bot/i.test(v2.text());
+      !/(^|[^a-z])bots?([^a-z]|$)/i.test(v2.text());
 
     // 6. Bot-owned step runs & bot hiccup shows its attention cost
     let botCase = null;
@@ -1394,7 +1424,7 @@ async function mirrorStep6c1Cases() {
           vBotWait.q("#mirrorWaitingView").textContent.includes(st0.slots[0].name) &&
           vBotWait.q('[data-setup-step="cables"]').dataset.stepState === "live" &&
           !vBotWait.q("#mirrorSetupHiccups") &&
-          !/bot/i.test(vBotWait.text());
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(vBotWait.text());
         pNow += 3000;
         probeGame.tick();
         vBotWait.tick();
@@ -1410,7 +1440,7 @@ async function mirrorStep6c1Cases() {
             vBotWait.q('[data-setup-step="sound"]').dataset.stepState === "live",
           hiccupCostShown: !!hiccupEl && hiccupEl.textContent.includes("3") &&
             !!msgEl && msgEl.textContent.includes("after a hiccup") && msgEl.textContent.includes("3"),
-          noBotWordOrLeaks: !/bot/i.test(botText) && !LEAK_RE.test(botText) && vBotWait.flags().every(f => f !== "OK"),
+          noBotWordOrLeaks: !/(^|[^a-z])bots?([^a-z]|$)/i.test(botText) && !LEAK_RE.test(botText) && vBotWait.flags().every(f => f !== "OK"),
         };
         break;
       }
@@ -1963,6 +1993,7 @@ async function mirrorStep6c2Cases() {
           if (targetStep === "deck") ctx.advanceMs(6000);
         } else {
           if (!slots[2].isBot) continue;
+          if (!slots.some(s => s.playerId === human.id)) continue;   // the human must be on the Setup crew to see the waiting view
           if (slots[0].isBot) ctx.advanceMs(10000);
           else passCablesAndSoundViaRules(g, team);
           if (slots[1].isBot) ctx.advanceMs(12000);
@@ -1987,7 +2018,7 @@ async function mirrorStep6c2Cases() {
           vWait.q("#mirrorWaitingView").textContent.includes(botOwner.name) &&
           vWait.q("#mirrorWaitingView").textContent.includes(waitLabel) &&
           vWait.q('[data-setup-step="' + targetStep + '"]').dataset.stepState === "live" &&
-          !/bot/i.test(vWait.text());
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(vWait.text());
 
         pNow += 6000;
         pGame.tick();
@@ -2006,7 +2037,7 @@ async function mirrorStep6c2Cases() {
           vWait.q('[data-setup-step="' + nextStep + '"]').dataset.stepState === "live" &&
           !!hiccupEl && hiccupEl.textContent.includes(String(expectedTotalHiccupCost)) &&
           !!msgEl && msgEl.textContent.includes("after a hiccup") && msgEl.textContent.includes("3") &&
-          !/bot/i.test(afterText) && !LEAK_RE.test(afterText) && vWait.flags().every(f => f !== "OK");
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(afterText) && !LEAK_RE.test(afterText) && vWait.flags().every(f => f !== "OK");
 
         let botWrapEndOk = true;
         if (targetStep === "qa") {
@@ -2016,7 +2047,7 @@ async function mirrorStep6c2Cases() {
           const endText = vWait.text();
           botWrapEndOk = pGame.didRun("runTrial") &&
             /Score \\d+ of 7/.test(endText) &&
-            !/bot/i.test(endText) && !LEAK_RE.test(endText);
+            !/(^|[^a-z])bots?([^a-z]|$)/i.test(endText) && !LEAK_RE.test(endText);
         }
         return { ok: beforeOk && afterOk && botWrapEndOk, seed };
       }
@@ -2410,7 +2441,7 @@ async function mirrorStep6dCases() {
         botProgressOk = bAfter.boost > 0 &&
           !!bEl && bEl.textContent.includes("+" + bAfter.boost + " / 45") &&
           !!vBot.q('[data-dancer="' + bDancerRec.playerId + '"] svg') &&
-          !/bot/i.test(txt) && !LEAK_RE.test(txt) && vBot.flags().every(f => f !== "OK");
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(txt) && !LEAK_RE.test(txt) && vBot.flags().every(f => f !== "OK");
         vBot.cleanup();
         if (botProgressOk) break;
       }
@@ -2566,7 +2597,7 @@ async function mirrorStep6dCases() {
           const loopStartedOnStage = !!document.querySelector("#lane") && rafQueue.size === 1 &&
             typeof S.trialUI.mirror._danceCleanup === "function";
           const danceLaneText = (document.querySelector("#stage") || {}).textContent || "";
-          const danceLaneClean = !LEAK_RE.test(danceLaneText) && !/bot/i.test(danceLaneText) &&
+          const danceLaneClean = !LEAK_RE.test(danceLaneText) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(danceLaneText) &&
             [...document.querySelectorAll("#stage .flag")].every(el => el.textContent.trim() !== "OK");
 
           // Attendance popup open: arrow key closes popup and never hits dance lane
@@ -2615,7 +2646,7 @@ async function mirrorStep6dCases() {
             !document.querySelector("#lane") &&
             /Score \\d+ of 7/.test(trialEndText) &&
             !LEAK_RE.test(trialEndText) &&
-            !/bot/i.test(trialEndText);
+            !/(^|[^a-z])bots?([^a-z]|$)/i.test(trialEndText);
 
           // Complete Level 3 Glitch Report -> Gift Window -> Stats Update -> Intermission
           goForward(); document.querySelector("#readyGo").click(); // -> Glitch Report (step 8)
@@ -2850,7 +2881,7 @@ async function mirrorStep6eCases() {
     const winLossA1Ok = !!mineA1 &&
       textA1.includes("Team " + (mineA1.won ? "WIN" : "LOSS") + ". Score " + mineA1.base + " of 7.") &&
       !boxA1.querySelector("#mirrorLobbyFailed");
-    const cleanA1 = !LEAK_RE.test(textA1) && !HARDCODED_TEAMS_RE.test(textA1) && !/bot/i.test(textA1) &&
+    const cleanA1 = !LEAK_RE.test(textA1) && !HARDCODED_TEAMS_RE.test(textA1) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(textA1) &&
       [...boxA1.querySelectorAll(".flag")].every(el => el.textContent.trim() !== "OK");
 
     // Own team failed lobby view
@@ -2869,7 +2900,7 @@ async function mirrorStep6eCases() {
       boxA2.querySelector("#mirrorSumSetup").textContent.includes("lobby failed") &&
       boxA2.querySelector("#mirrorSumDance").textContent.includes("lobby failed") &&
       !boxA2.querySelector("#mirrorTieRule") &&
-      !LEAK_RE.test(textA2) && !HARDCODED_TEAMS_RE.test(textA2) && !/bot/i.test(textA2);
+      !LEAK_RE.test(textA2) && !HARDCODED_TEAMS_RE.test(textA2) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(textA2);
 
     // B. Attention-0 failure result screen and 0-dancer team summary
     let bNow = 13000000;
@@ -2933,10 +2964,24 @@ async function mirrorStep6eCases() {
       let gC = new EP.Game({ teams: cTeams, rng: EP.Rng.seeded(653), clock: () => cNow, hooks: EP.Bots.hooks });
 
       // Play Levels 1, 2, 3 with distinct outcomes for cTeams[0]: L1 WIN, L2 LOSS, L3 WIN (trialWins === 2)
-      // Level 1: cTeams[0] scores 7, cTeams[1] scores 6, others lower -> cTeams[0] WIN
+      // Level 1 Fallout Shelter: every cTeams[0] player packs the full solution (7), cTeams[1] packs 4 bags,
+      // others place nothing (no clock tick, so bots never act) -> cTeams[0] WIN
+      const fillShelter = (g, p, n) => {
+        const v = g.shelterView(p);
+        const sh = EP.SHELTER.BANK.find(b => JSON.stringify(b.blocked) === JSON.stringify(v.blocked));
+        for (const s of sh.solution.slice(0, n)) {
+          const minR = Math.min(...s.cells.map(c => c[0])), minC = Math.min(...s.cells.map(c => c[1]));
+          const want = s.cells.map(c => (c[0] - minR) + "," + (c[1] - minC)).sort().join(" ");
+          for (let turn = 0; turn < 4; turn++) {
+            const got = EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[s.shape], turn).map(c => c[0] + "," + c[1]).sort().join(" ");
+            if (got === want) { g.shelterPlace(p, s.shape, turn, minR, minC); break; }
+          }
+        }
+      };
       gC.startNextRound(); gC.advance(); gC.advance();
-      gC.setSopScore(cTeams[0], 7); gC.setSopScore(cTeams[1], 6); gC.setSopScore(cTeams[2], 1); gC.setSopScore(cTeams[3], 0);
-      gC.runTrial();
+      for (const p of cTeams[0].members) fillShelter(gC, p, 99);
+      for (const p of cTeams[1].members) fillShelter(gC, p, 4);
+      gC.closeShelter();
       gC.endTrial(); gC.endGlitchReport(); gC.advance(); gC.advance(); gC.lockIn(); gC.advance();
       gC.computeEarnings(); gC.placeAllRemaining(); gC.finishRound();
 
@@ -3045,7 +3090,7 @@ async function mirrorStep6eCases() {
         !!document.querySelector("#nextLevel") &&
         !document.querySelector("#navNext").disabled &&
         document.querySelector("#navNext").textContent.includes("Start Level 4");
-      pdcNoLeakOk = !LEAK_RE.test(pdcText) && !HARDCODED_TEAMS_RE.test(pdcText) && !/bot/i.test(pdcText);
+      pdcNoLeakOk = !LEAK_RE.test(pdcText) && !HARDCODED_TEAMS_RE.test(pdcText) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(pdcText);
 
       // Check every boardStatus() state renders cleanly (Active, At risk, Glitching, Idle, Stuck; never OK)
       const origGlitches = ME.glitches, origIdle = ME.idle, origAttrs = { ...ME.attrs }, origHearts = ME.hearts.count;
@@ -3166,17 +3211,17 @@ async function devJumpCases() {
         next(); ready(); await sleep(15); // -> Open Floor (ready check)
         const ofStep = w.eval('({ gStep: G.step, sStep: S.step, hasWorld: !!document.querySelector("#world") })');
         finishTimedStep("openFloor"); await sleep(15); // -> Trial
-        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), bug: !!document.querySelector("#bugCode"), sub5: G.board().submissions.some(s => s.level === 5) })');
+        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", shelter: !!document.querySelector("#shGrid") && !!document.querySelector("#shRotate"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), bug: !!document.querySelector("#bugCode"), sub5: G.board().submissions.some(s => s.level === 5) })');
         if (!ofStep.hasWorld || ofStep.gStep !== "openFloor" || tr.gStep !== "trial" || tr.sStep !== 7 || !noScreenLeak(lv, tr.stage, tr.hud)) {
           allSevenWorked = false;
           sevenDetail += ` step${lv}`;
         }
-        if (lv === 1 && !tr.sop) { allSevenWorked = false; sevenDetail += " sop1"; }
+        if (lv === 1 && !tr.shelter) { allSevenWorked = false; sevenDetail += " shelter1"; }
         if (lv === 2 && !tr.sb) { allSevenWorked = false; sevenDetail += " sb2"; }
         if (lv === 3) {
           level3IsMirrorLobby = tr.mirLobby && tr.stage.includes("PRESENTATION DAY") &&
             !tr.autoBtn && !tr.stage.includes("coming in Step") &&
-            w.eval('G.mirrorPhase() === "lobby"') && !/bot/i.test(tr.stage);
+            w.eval('G.mirrorPhase() === "lobby"') && !/(^|[^a-z])bots?([^a-z]|$)/i.test(tr.stage);
           if (!level3IsMirrorLobby) { allSevenWorked = false; sevenDetail += " mir3"; }
         }
         if (lv === 4) {
@@ -3334,7 +3379,7 @@ async function mirrorStep8Cases() {
     const noOk = () => [...document.querySelectorAll("#stage .flag")].every(el => el.textContent.trim() !== "OK");
     const stageClean = () => {
       const txt = (document.querySelector("#stage") || {}).textContent || "";
-      return !LEAK_RE.test(txt) && !/bot/i.test(txt) && noOk();
+      return !LEAK_RE.test(txt) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(txt) && noOk();
     };
     const rankTableMatches = game => {
       const rank = game.trialRanking();
@@ -3778,7 +3823,7 @@ async function mirrorStep8Cases() {
       sendJump(1); // backward jump 3 -> 1
       const back1Ok = G !== oldG && G !== jump3G &&
         G.level === 1 && G.step === "briefing" && S.step === 5 &&
-        document.querySelector("#stage").textContent.includes("Boot Up: Team Week") &&
+        document.querySelector("#stage").textContent.includes("Fallout Shelter: Team Week") &&
         stageClean();
 
       return {
@@ -4016,10 +4061,8 @@ async function timerBannerAndSyncCases() {
 
       simNow = G.timer.deadline;
       afterClose(G.tick());
-      G.activity(ME); // -> SOP Trial
-      G.setSopBoard(ME, EP.Trial.SopTrial.STEPS);
+      G.activity(ME); // -> Fallout Shelter Trial (120s, closes at its timer)
       render();
-      document.querySelector("#check").click();
       simNow = G.timer.deadline;
       afterClose(G.tick());
       G.activity(ME);
@@ -4258,9 +4301,9 @@ async function mirrorStep3aSeedCases() {
     };
 
     try {
-      const a = runTrace(3101);
-      const b = runTrace(3101);
-      const c = runTrace(3109);
+      const a = runTrace(3103);   // seeds where the human holds the first Setup slot (moved when Level 1 became Fallout Shelter)
+      const b = runTrace(3103);
+      const c = runTrace(3107);
 
       // Verify mid-showtime Game save/reload continues exact nextCable and nextSoundSpike/Jitter via Game
       let nowS = 31000000;
@@ -4334,7 +4377,7 @@ async function mirrorStep3bDeadlineCases() {
       let simNow = 35000000;
       const sess = EP.Bots.soloGame({
         me: { name: "Step3b", type: "coop", spend: EP.Bots.typicalSpend("coop") },
-        rng: EP.Rng.seeded(3200),
+        rng: EP.Rng.seeded(3207),   // the human holds the first Setup slot (moved when Level 1 became Fallout Shelter)
         hooks: EP.Bots.hooks,
       });
       const g = sess.game;
@@ -4611,25 +4654,29 @@ async function step5CleanupCases() {
       afterClose(G.tick());
       G.activity(ME);
 
-      // 3. SOP Trial (timed 60s): Back off, Submit SOP saves board + shows waiting state without closing timer
+      // 3. Fallout Shelter Trial (timed 120s): Back off, placing a bag on the screen saves it without closing the timer
       const back7Ok = checkBackBlocked(7);
-      for (const stepText of EP.Trial.SopTrial.STEPS) {
-        const idx = sopPile().indexOf(stepText);
-        if (idx >= 0) {
-          const btn = document.querySelector('[data-pile="' + idx + '"]');
-          if (btn) btn.click();
+      const shv = G.shelterView(ME);
+      const shUsed = new Set(shv.blocked.map(c => c[0] + "," + c[1]));
+      let shSpot = null;
+      for (let i = 0; i < shv.tray.length && !shSpot; i++) {
+        const cells = EP.FalloutShelterTrial.turnCells(shv.tray[i].cells, 0);
+        for (let row = 0; row < shv.rows && !shSpot; row++) for (let col = 0; col < shv.cols && !shSpot; col++) {
+          if (!shUsed.has(row + "," + col) && cells.every(c => c[0] + row < shv.rows && c[1] + col < shv.cols && !shUsed.has((c[0] + row) + "," + (c[1] + col)))) shSpot = { i, row, col };
         }
       }
-      document.querySelector("#check").click();
-      const sopWaitOk = G.step === "trial" && !G.didRun("runTrial") &&
-        G.timerView() && G.timerView().name === "sop" &&
+      if (shSpot) {
+        document.querySelector('[data-sh-bag="' + shSpot.i + '"]').click();
+        document.querySelector('[data-sh-cell="' + shSpot.row + "," + shSpot.col + '"]').click();
+      }
+      const shelterWaitOk = !!shSpot && G.step === "trial" && !G.didRun("runTrial") &&
+        G.timerView() && G.timerView().name === "shelter" &&
         !document.querySelector("#banner").hidden &&
-        !!document.querySelector("#sopWait") &&
-        G.roundSummary(ME).sopSubmitted === true;
+        G.shelterView(ME).placed.length === 1;
       simNow = G.timer.deadline;
       afterClose(G.tick());
       G.activity(ME);
-      const sopClosedOnTimer = G.didRun("runTrial");
+      const shelterClosedOnTimer = G.didRun("runTrial");
 
       // Advance untimed trial result -> Glitch Report (timed 30s)
       goForward();
@@ -4689,7 +4736,7 @@ async function step5CleanupCases() {
       goForward();
       document.querySelector("#readyGo").click(); // -> openFloor
       simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // -> trial
-      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close sop
+      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close shelter
       goForward();
       document.querySelector("#readyGo").click(); // -> glitchReport
       G.activity(ME);
@@ -4734,7 +4781,7 @@ async function step5CleanupCases() {
         preGameBackOk: back1Ok && back2Ok && back3Ok && back4Ok,
         liveBackOffOk: back5Ok && back6Ok && back7Ok && back8Ok && back9Ok && backGradOk,
         openFloorWaitOk: ofClicksBlocked && ofStillOpen,
-        sopWaitOk: sopWaitOk && sopClosedOnTimer,
+        shelterWaitOk: shelterWaitOk && shelterClosedOnTimer,
         glitchReportWaitOk: grWaitOk && accWaitOk,
         giftHookOk,
         statsWaitOk: statsWaitOk && statsClosedOnTimer,
@@ -4752,7 +4799,7 @@ async function step5CleanupCases() {
   check("Back button allowed on pre-game steps 1..4", res.preGameBackOk);
   check("Back button disabled and does not change S.step on live round steps 5..9", res.liveBackOffOk);
   check("Open Floor click does not close Open Floor before timer", res.openFloorWaitOk);
-  check("Submit SOP saves board and waits for SOP timer", res.sopWaitOk);
+  check("Placing a Fallout Shelter bag saves it and waits for the shelter timer", res.shelterWaitOk);
   check("Glitch Report Accuse and Skip save choice and wait for timer", res.glitchReportWaitOk);
   check("Human-to-bot gift is answered via Bots.hooks.onGift", res.giftHookOk);
   check("Stats Update Lock In saves points and waits for timer", res.statsWaitOk);
@@ -4789,9 +4836,9 @@ async function step6SplitBriefCleanupCases() {
     const rejectIntermission = rejectedOutside(true);
     g.startNextRound(); // Level 1 briefing
     g.advance();        // Level 1 openFloor
-    g.advance();        // Level 1 trial (SOP)
-    const rejectLevel1Sop = rejectedOutside(true);
-    g.closeSop();
+    g.advance();        // Level 1 trial (Fallout Shelter)
+    const rejectLevel1Shelter = rejectedOutside(true);
+    g.closeShelter();
     g.endTrial();       // glitchReport
     g.endGlitchReport(); g.advance(); g.advance(); g.lockIn(); g.advance();
     g.computeEarnings(); g.placeAllRemaining(); g.finishRound();
@@ -4848,7 +4895,7 @@ async function step6SplitBriefCleanupCases() {
     const rejectAfterClose = rejectedOutside(false);
 
     return {
-      rejectOutsideOk: rejectIntermission && rejectLevel1Sop && rejectBriefing && rejectOpenFloor && rejectAfterClose,
+      rejectOutsideOk: rejectIntermission && rejectLevel1Shelter && rejectBriefing && rejectOpenFloor && rejectAfterClose,
       actionsOk: noteOk.ok && noteOk.notesLeft === 2 && noteOtherOk.ok && board0Ok.ok && board1Ok.ok && lock1Ok.ok && lock1Ok.lockOrder === 1,
       privacyOk: cardsDisjoint && hidesOtherTeam && preCloseHidden && postCloseShown,
     };
@@ -4988,14 +5035,15 @@ async function level6BugBashCases() {
   check("Bug Bash trial result does not show the standings tie line", !res.includes("Tied teams share a place."));
 }
 
-/* New Level 1 Fallout Shelter screen (not wired into a level yet). The test swaps the trial in
-   with Game.setTrialForTest, like Tests/check_shelter.js. The test reads the decoy and one fitting
-   layout from the trial itself; the screen only gets them from shelterView after close. */
+/* Level 1 Fallout Shelter screen. The test reaches it through a normal Level 1 (dev jump, Open Floor,
+   trial step). The test reads the decoy and one fitting layout from the trial itself; the screen
+   only gets them from shelterView after close. */
 async function level1ShelterCases() {
   w.eval('devJump(1);'); await sleep(30);
   next(); ready(); await sleep(20);              // -> Open Floor (ready check)
-  finishTimedStep("openFloor"); await sleep(30); // -> trial step
-  w.eval('G.setTrialForTest(new EP.FalloutShelterTrial(G.rng)); G.round.trialKind = "shelter"; render();'); await sleep(30);
+  finishTimedStep("openFloor"); await sleep(30); // -> trial step (Fallout Shelter)
+  check("Level 1 trial step is Fallout Shelter with its 120 s timer, reached with no test swap",
+    w.eval('G.level === 1 && G.step === "trial" && G.round.trialKind === "shelter" && G.timerView().name === "shelter" && G.timerView().secondsLeft === 120'));
   const view = () => w.eval("JSON.parse(JSON.stringify(G.shelterView(ME)))");
   const ui = () => w.eval("({ sel: S.trialUI.shSel, turn: S.trialUI.shTurn })");
   let sv = view();
@@ -5417,7 +5465,7 @@ async function step7JudgedCleanupCases() {
     const rejectIntermission = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
     g.startNextRound(); // L1 briefing
     g.advance();        // L1 openFloor
-    g.advance();        // L1 sop
+    g.advance();        // L1 shelter
     const rejectLevel1 = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
 
     g.jumpToLevel(6);
@@ -5531,9 +5579,9 @@ async function step8PlayerReadsCases() {
       G.activity(ME);
       goForward();
       document.querySelector("#readyGo").click(); // -> openFloor
-      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // -> sop
-      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close sop (timed out)
-      const sopTimedOutSummary = G.roundSummary(ME).sopTimedOut === true;
+      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // -> shelter
+      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close shelter (at its timer)
+      const shelterDone = G.shelterView(ME).done === true && typeof G.shelterView(ME).score === "number";
       goForward();
       document.querySelector("#readyGo").click(); // -> glitchReport (pays trial costs)
       G.activity(ME);
@@ -5542,28 +5590,26 @@ async function step8PlayerReadsCases() {
       G.accuse(ME, mateTarget);
       const accPreReload = G.roundSummary(ME).accusation;
 
-      // Save and reload mid-round keeps trialPayment, accusation result, and sopTimedOut
+      // Save and reload mid-round keeps trialPayment, accusation result, and the closed shelter result
       const savedMid = G.toJSON();
       const GReload = Game.fromJSON(savedMid, { clock: () => simNow, hooks: Bots.hooks, tick: false });
       const meReload = GReload.players.find(p => p.id === ME.id);
       const sumReload = GReload.roundSummary(meReload);
-      const saveReloadOk = sopTimedOutSummary &&
+      const saveReloadOk = shelterDone &&
         !!paymentPreReload &&
         JSON.stringify(sumReload.trialPayment) === JSON.stringify(paymentPreReload) &&
-        sumReload.sopTimedOut === true &&
+        JSON.stringify(GReload.shelterView(meReload)) === JSON.stringify(G.shelterView(ME)) &&
         sumReload.accusation.done === true &&
         sumReload.accusation.target === accPreReload.target &&
         sumReload.accusation.result === accPreReload.result &&
         sumReload.accusation.safe === accPreReload.safe;
 
-      // Older saves missing trialPayments, sopTimedOut, and accusations[].safe load cleanly
+      // Older saves missing trialPayments and accusations[].safe load cleanly
       const oldData = JSON.parse(JSON.stringify(savedMid));
       delete oldData.round.trialPayments;
-      delete oldData.round.sopTimedOut;
       oldData.round.accusations.forEach(a => { delete a.safe; });
       const GOld = Game.fromJSON(oldData, { clock: () => simNow, hooks: Bots.hooks, tick: false });
       const oldSaveOk = JSON.stringify(GOld.round.trialPayments) === "{}" &&
-        GOld.round.sopTimedOut === false &&
         GOld.round.accusations.every(a => a.safe === false);
 
       // Advance to Stats Update to verify live Bug 6 preview before Lock In
@@ -5608,9 +5654,8 @@ async function step8PlayerReadsCases() {
       const wrongReceiver = gPriv.answerGiftByIndex(pIndep, 1, true);
       const ansOk = gPriv.answerGiftByIndex(pCoop2, 1, true);
       gPriv.advance(); // trial
-      gPriv.submitSop(pCoop, EP.Trial.SopTrial.STEPS);
-      gPriv.closeSop();
-      const sopInTimeOk = gPriv.roundSummary(pCoop).sopTimedOut === false;
+      gPriv.closeShelter();
+      const shelterScoredOk = typeof gPriv.shelterView(pCoop).score === "number";
       gPriv.endTrial(); // glitchReport
       gPriv.accuse(pCoop, pContra);
 
@@ -5628,7 +5673,7 @@ async function step8PlayerReadsCases() {
         noDraftOk: noDraftMatch && noDraftTextOk,
         saveReloadOk,
         oldSaveOk,
-        sopInTimeOk,
+        shelterScoredOk,
         privacyOk,
       };
     } finally {
@@ -5647,7 +5692,7 @@ async function step8PlayerReadsCases() {
 
   check("Stats Update ability text previews draft points live and reverts before Lock In", res.liveDraftOk);
   check("abilityLines() with no draft matches abilityLines(null) and baseline format", res.noDraftOk);
-  check("Save and reload mid-round keeps trialPayments, accusation result, and sopTimedOut (and loads old saves cleanly)", res.saveReloadOk && res.oldSaveOk && res.sopInTimeOk);
+  check("Save and reload mid-round keeps trialPayments, accusation result, and the shelter result (and loads old saves cleanly)", res.saveReloadOk && res.oldSaveOk && res.shelterScoredOk);
   check("roundSummary(p), giftOptions(p), and sabotageOptions(p) hide other players' stats, hearts, and types", res.privacyOk);
   check("game.js and world-map.js contain no stale round copies or direct Round/Gift/Sabotage calls", screensClean);
 }
@@ -5696,15 +5741,11 @@ async function step9AnomaliesCases() {
     const afterReceptionTwice = w.eval('({ list: G.anomaliesFor(ME), hudCount: anomaliesFound() })');
     const hud2 = hudAnomText();
 
-    // Advance to Level 1 SOP, leave out endless step, close SOP timer -> "loop" added, HUD & Glitch Report show 3/3
+    // Advance through Level 1 Fallout Shelter (no anomaly tied to it): HUD & Glitch Report show 2/2
     finishTimedStep("openFloor"); await sleep(20);
-    for (const stepText of w.eval('EP.Trial.SopTrial.STEPS')) {
-      const btn = $$("[data-pile]").find(b => b.textContent.includes(stepText));
-      if (btn) btn.click();
-    }
-    $("#check").click(); await sleep(10);
-    finishTimedStep("sop"); await sleep(20);
-    const afterSop = w.eval('({ list: G.anomaliesFor(ME), hudCount: anomaliesFound() })');
+    await shelterPlaceOneByUI();
+    finishTimedStep("shelter"); await sleep(20);
+    const afterShelter = w.eval('({ list: G.anomaliesFor(ME), hudCount: anomaliesFound() })');
     const hud3 = hudAnomText();
     next(); ready(); await sleep(20); // -> Glitch Report (ready check)
     const foundTags = $$(".report .clue .tag.s").map(el => el.textContent.trim());
@@ -5714,22 +5755,22 @@ async function step9AnomaliesCases() {
       pendingBeforeSession,
       afterSessionOk: afterSession.pendingL === false &&
         JSON.stringify(afterSession.list) === '["L"]' &&
-        afterSession.hudCount === 1 && hud1 === "1/3",
+        afterSession.hudCount === 1 && hud1 === "1/2",
       receptionTwiceOk: JSON.stringify(afterReceptionTwice.list) === '["L","id"]' &&
-        afterReceptionTwice.hudCount === 2 && hud2 === "2/3",
-      sopAndReportOk: JSON.stringify(afterSop.list) === '["L","id","loop"]' &&
-        afterSop.hudCount === 3 && hud3 === "3/3" && hud3Report === "3/3" &&
-        foundTags.length === 3 && foundTags.includes("ERROR") && foundTags.includes("WATCHER") && foundTags.includes("LOOP"),
+        afterReceptionTwice.hudCount === 2 && hud2 === "2/2",
+      shelterAndReportOk: JSON.stringify(afterShelter.list) === '["L","id"]' &&
+        afterShelter.hudCount === 2 && hud3 === "2/2" && hud3Report === "2/2" &&
+        foundTags.length === 2 && foundTags.includes("ERROR") && foundTags.includes("WATCHER") && !foundTags.includes("LOOP"),
     };
   } finally {
     w.eval('elevTimers.forEach(clearTimeout); elevTimers = []; endSession(); S = fresh(); render();');
   }
 
   check("Sign-in ERROR transfers to Player on creation and Reception check-in twice records WATCHER once", !!res && res.pendingBeforeSession && res.afterSessionOk && res.receptionTwiceOk);
-  check("HUD and Glitch Report anomaly counts match G.anomaliesFor(ME).length (including LOOP)", !!res && res.sopAndReportOk);
+  check("HUD and Glitch Report anomaly counts match G.anomaliesFor(ME).length (2 anomalies, no LOOP)", !!res && res.shelterAndReportOk);
 }
 
-/* Step 10: empty Split Brief Lock In, Bug 1 focus fix, idle Setup gating, sign-in helpers, and SOP empty submit. */
+/* Step 10: empty Split Brief Lock In, Bug 1 focus fix, idle Setup gating, sign-in helpers, and Fallout Shelter pick up and empty floor. */
 async function step10RuleChecksCases() {
   const gameSrc = fs.readFileSync(path.join(repo, "game.js"), "utf8");
   const noInlineSignIn = !/\/\^\[@\s\]\+@icstars\\\.org\//.test(gameSrc) && !/jc\s*!==\s*"CYCLE60"/.test(gameSrc);
@@ -5752,29 +5793,25 @@ async function step10RuleChecksCases() {
       !c3.ok && !!c3.reason && c4.ok && c4.value === "TEAM9" && !c5.ok;
   })()`);
 
-  let sopRes = null;
+  let shelterRes = null;
   let sbRes = null;
   try {
-    // 1. Level 1 SOP: Submit enabled on empty board (no warning popup), locks right away, closeSop scores 0 with endlessOut false
+    // 1. Level 1 Fallout Shelter: place a bag and tap it to pick it up again; an empty floor scores 0 (no decoy point)
     w.eval('devJump(1);'); await sleep(20);
     next(); ready(); await sleep(10); // -> Open Floor (ready check)
-    finishTimedStep("openFloor"); await sleep(20); // -> Level 1 SOP Trial
-    const sopEmptyEnabled = !!$("#check") && $("#check").disabled === false && w.eval("G.canSubmitSop(ME)") === true;
-    $("#check").click(); await sleep(10);
-    const sopBlankLocked = w.eval(`(() => {
-      const rs = G.roundSummary(ME);
-      const editAfter = G.setSopBoard(ME, [EP.Trial.SopTrial.STEPS[0]]);
-      const subAgain = G.submitSop(ME);
-      return rs && rs.sopSubmitted === true && !G.canSubmitSop(ME) &&
-        !editAfter.ok && !!editAfter.reason && !subAgain.ok &&
-        !!document.querySelector("#sopWait") && !document.querySelector("#check");
-    })()`);
+    finishTimedStep("openFloor"); await sleep(20); // -> Level 1 Fallout Shelter Trial
+    const placedSpot = await shelterPlaceOneByUI();
+    const placedOk = !!placedSpot && w.eval("G.shelterView(ME).placed.length") === 1;
+    const ownCell = w.eval('(() => { const p = G.shelterView(ME).placed[0]; return p ? p.cells[0][0] + "," + p.cells[0][1] : ""; })()');
+    const ownBtn = ownCell ? $('[data-sh-cell="' + ownCell + '"]') : null;
+    if (ownBtn) { ownBtn.click(); await sleep(10); }
+    const pickedUpOk = !!ownBtn && w.eval("G.shelterView(ME).placed.length") === 0;
     const closeEmptyOk = w.eval(`(() => {
-      G.closeSop();
-      const rs = G.roundSummary(ME);
-      return rs && rs.sopResult && rs.sopResult.score === 0 && rs.sopResult.endlessOut === false && rs.sopTimedOut === false;
+      G.closeShelter();
+      const v = G.shelterView(ME);
+      return !!v && v.done === true && v.score === 0 && !!v.decoy && Array.isArray(v.solution);
     })()`);
-    sopRes = sopEmptyEnabled && sopBlankLocked && closeEmptyOk;
+    shelterRes = placedOk && pickedUpOk && closeEmptyOk;
 
     // 2. Level 2 Split Brief: #splitLockBtn disabled on empty board, 1 task enables it, Bug 1 3rd note focus fix
     w.eval('devJump(2);'); await sleep(20);
@@ -5827,7 +5864,7 @@ async function step10RuleChecksCases() {
   }
 
   check("Game.checkEmail and Game.checkJoinCode match sign-in rules and game.js keeps no inline copy", noInlineSignIn && authCheck);
-  check("SOP Submit allows blank board immediately, locks team board, and closeSop scores 0", !!sopRes);
+  check("Fallout Shelter screen places a bag, a tap picks it up, and an empty floor scores 0", !!shelterRes);
   check("#splitLockBtn disables on empty board and 3rd note never focuses #splitLockBtn", !!sbRes);
 }
 
@@ -5836,11 +5873,11 @@ async function step11ScoringAndStandingsCases() {
   const gameSrc = fs.readFileSync(path.join(repo, "game.js"), "utf8");
   const trialRegSrc = fs.readFileSync(path.join(repo, "trial-registry.js"), "utf8");
   const sbSrc = fs.readFileSync(path.join(repo, "splitbrief-view.js"), "utf8");
+  const shelterSrc = fs.readFileSync(path.join(repo, "shelter-view.js"), "utf8");
   const cleanTextRe = /ties:|tie rule|bonus|influence|exact/i;
 
   const gameResultSlice = [
     trialRegSrc.match(/function trialResultHTML[\s\S]*?\n\}/)?.[0] || "",
-    gameSrc.match(/function trialSopScreen[\s\S]*?\n\}/)?.[0] || "",
     trialRegSrc.match(/function trialAutoScreen[\s\S]*?\n\}/)?.[0] || "",
     trialRegSrc.match(/function finalResultsScreen[\s\S]*?\n\}/)?.[0] || "",
     trialRegSrc.match(/function milestoneCompleteScreen[\s\S]*?\n\}/)?.[0] || "",
@@ -5848,41 +5885,38 @@ async function step11ScoringAndStandingsCases() {
   const noScoreMathInResults =
     !/const\s+shownScore\b/.test(gameSrc) &&
     !/const\s+shownScore\b/.test(trialRegSrc) &&
-    !/SOP\[i\]\s*===\s*t/.test(gameSrc) &&
     !/Math\.round|\.sort\(/.test(gameResultSlice) &&
+    !/Math\.round|\.sort\(/.test(shelterSrc) &&
     !/Math\.round|\.sort\(|SBT\.score/.test(sbSrc);
 
   let tieLabelOk = false;
   let sharedPlacesOk = false;
   let hintsOk = false;
-  let sopAndAutoOk = false;
+  let shelterAndAutoOk = false;
   let splitResultOk = false;
   let standingsScreensOk = false;
   let noLeakWordsOk = true;
 
   try {
-    // 1. Level 1 SOP result view + Glitch Report & Gift Window stat tie-order hints
+    // 1. Level 1 Fallout Shelter result view (rounded team score, your score, the decoy and one layout) + Glitch Report & Gift Window stat tie-order hints
     w.eval('devJump(1);'); await sleep(20);
     next(); ready(); await sleep(10); // -> Open Floor (ready check)
-    finishTimedStep("openFloor"); await sleep(20); // -> SOP Trial
-    w.eval(`(() => {
-      const steps = EP.Trial.SopTrial.STEPS;
-      G.setSopBoard(ME, [steps[0], steps[2]]);
-      G.closeSop();
-      render();
-    })()`);
+    finishTimedStep("openFloor"); await sleep(20); // -> Fallout Shelter Trial
+    await shelterPlaceOneByUI();
+    w.eval('G.closeShelter(); render();');
     await sleep(15);
-    const sopCheck = w.eval(`(() => {
+    const shelterCheck = w.eval(`(() => {
       const tv = G.trialResultView(myTeam());
-      const cards = [...document.querySelectorAll(".built .scard")];
+      const v = G.shelterView(ME);
+      const text = document.querySelector("#stage").textContent;
       return {
-        ok: !!tv && tv.done && typeof tv.shownScore === "number" &&
-          JSON.stringify(tv.sopStepCorrect) === "[true,false]" &&
-          cards.length === 2 && cards[0].classList.contains("right") && cards[1].classList.contains("wrong"),
-        text: document.querySelector("#stage").textContent,
+        ok: !!tv && tv.done && typeof tv.shownScore === "number" && text.includes("Score " + tv.shownScore + " of 7") &&
+          !!document.querySelector("#shScore") && document.querySelector("#shScore").textContent.includes("Your score: " + v.score + " of 7") &&
+          !!document.querySelector("#shDecoy") && !!document.querySelector("#shSolution") && !!document.querySelector("#shFinal"),
+        text,
       };
     })()`);
-    if (cleanTextRe.test(sopCheck.text)) noLeakWordsOk = false;
+    if (cleanTextRe.test(shelterCheck.text)) noLeakWordsOk = false;
 
     next(); ready(); await sleep(15); // -> Glitch Report (ready check)
     const tieLabel = w.eval('({ inst: G.statTieOrderLabel(), stat: EP.Game.statTieOrderLabel() })');
@@ -5967,7 +6001,7 @@ async function step11ScoringAndStandingsCases() {
     const autoRes = w.eval('({ tv: G.trialResultView(myTeam()), text: document.querySelector("#stage").textContent })');
     if (cleanTextRe.test(autoRes.text)) noLeakWordsOk = false;
     check("Geek Week trial result does not show the standings tie line", !autoRes.text.includes("Tied teams share a place."));
-    sopAndAutoOk = sopCheck.ok && !!autoRes.tv && autoRes.tv.done &&
+    shelterAndAutoOk = shelterCheck.ok && !!autoRes.tv && autoRes.tv.done &&
       autoRes.text.includes("Score " + autoRes.tv.shownScore + " of " + autoRes.tv.maxScore);
 
     // 5. Level 7 Final Results shared places + tie note
@@ -6000,22 +6034,19 @@ async function step11ScoringAndStandingsCases() {
   check("G.teamStandings() returns shared place numbers (1, 1, 3, 4) preserving order inside ties", sharedPlacesOk);
   check("Sprint 1 Complete, Presentation Day Complete, and Final Results show shared places and 'Tied teams share a place.'", standingsScreensOk);
   check("Gift and Accusation hints show stat tie order from Game.statTieOrderLabel()", tieLabelOk && hintsOk);
-  check("G.trialResultView and G.splitBriefView supply rounded scores/SOP flags with no Math.round or sort( in result code", noScoreMathInResults && sopAndAutoOk && splitResultOk);
+  check("G.trialResultView, G.shelterView and G.splitBriefView supply rounded scores with no Math.round or sort( in result code", noScoreMathInResults && shelterAndAutoOk && splitResultOk);
   check("Step 11 and Level 3 result screen text contains no 'ties:', 'tie rule', 'bonus', 'influence', or 'exact'", noLeakWordsOk);
 }
 
-/* Step 12: SOP pile order from Game.sopOrder(), protoNameStore localStorage helper, Bots.devBuild, and dead ghostHop removal. */
+/* Step 12: no SOP pile code left (Fallout Shelter tray order comes from the rules), protoNameStore localStorage helper, Bots.devBuild, and dead ghostHop removal. */
 async function step12CleanupCases() {
   const fs = require("fs");
   const path = require("path");
   const root = path.join(__dirname, "..");
   const gameSrc = fs.readFileSync(path.join(root, "game.js"), "utf8");
   const mapSrc = fs.readFileSync(path.join(root, "world-map.js"), "utf8");
-  const sopSection = gameSrc.match(/function trialSopScreen[\s\S]*?\n\}/)?.[0] || "";
-
-  const noSopRandom = !/Math\.random/.test(sopSection) &&
-    !/\bconst\s+shuffle\b/.test(gameSrc) &&
-    gameSrc.includes("G.sopOrder()");
+  const noSopCode = !/function trialSopScreen|sopPile|sopOrder|setSopBoard|submitSop/.test(gameSrc) &&
+    !/\bconst\s+shuffle\b/.test(gameSrc);
 
   const lsLines = gameSrc.split(/\r?\n/).map((line, i) => ({ line, num: i + 1 })).filter(x => /\blocalStorage\b/.test(x.line));
   const protoBlock = gameSrc.match(/\/\/ prototype-only: replaced by Base44 login\r?\nconst protoNameStore\s*=\s*\{[\s\S]*?\n\};/)?.[0] || "";
@@ -6026,31 +6057,23 @@ async function step12CleanupCases() {
   const noTypicalSpendInGame = !/typicalSpend/.test(gameSrc) && gameSrc.includes("EP.Bots.devBuild(");
   const noGhostHop = !/ghostHop/.test(mapSrc) && !/setInterval/.test(mapSrc);
 
-  let sopDeterminismOk = false;
+  let shelterTrayOk = false;
   let devJump2Ok = false;
   let nameStoreOk = false;
   try {
     w.eval('devJump(1);'); await sleep(20);
     next(); ready(); await sleep(15); // Open Floor (ready check)
-    finishTimedStep("openFloor"); await sleep(15); // -> SOP Trial
-    const sopCheck = w.eval(`(() => {
-      const r0 = G.rng.getState();
-      const firstPile = sopPile();
-      const fromRule = G.sopOrder();
-      const r1 = G.rng.getState();
-      const cards = [...document.querySelectorAll("[data-pile]")];
-      if (cards.length) cards[0].click();
-      return {
-        rUnchanged: r0 === r1,
-        matchesRule: JSON.stringify(firstPile) === JSON.stringify(fromRule) && firstPile.length === 7,
-        boardCount: G.sopBoard(myTeam()).length,
-      };
+    finishTimedStep("openFloor"); await sleep(15); // -> Fallout Shelter Trial
+    const shCheck = w.eval(`(() => {
+      const r0 = JSON.stringify(G.rng.getState());
+      const tray1 = JSON.stringify(G.shelterView(ME).tray.map(b => b.id));
+      render();
+      const tray2 = JSON.stringify(G.shelterView(ME).tray.map(b => b.id));
+      const r1 = JSON.stringify(G.rng.getState());
+      const btns = [...document.querySelectorAll("[data-sh-bag]")];
+      return { rUnchanged: r0 === r1, sameTray: tray1 === tray2, drawn: btns.length === 7 && G.shelterView(ME).tray.length === 7 };
     })()`);
-    await sleep(15);
-    $("#reset").click(); await sleep(15);
-    const afterReset = w.eval('({ pile: sopPile(), expected: G.sopOrder(), boardLen: G.sopBoard(myTeam()).length })');
-    sopDeterminismOk = sopCheck.rUnchanged && sopCheck.matchesRule && sopCheck.boardCount === 1 &&
-      afterReset.boardLen === 0 && JSON.stringify(afterReset.pile) === JSON.stringify(afterReset.expected);
+    shelterTrayOk = shCheck.rUnchanged && shCheck.sameTray && shCheck.drawn;
 
     const dbCheck = w.eval(`(() => {
       const d1 = EP.Bots.devBuild(null, {});
@@ -6073,7 +6096,7 @@ async function step12CleanupCases() {
     errors.push(String(e.message || e));
   }
 
-  check("Step 12: game.js has no Math.random in SOP pile code and G.sopOrder() is deterministic with 0 Rng draws", noSopRandom && sopDeterminismOk);
+  check("Step 12: game.js has no SOP pile code, and the Fallout Shelter tray draws the same order with 0 Rng draws", noSopCode && shelterTrayOk, JSON.stringify({ noSopCode, shelterTrayOk }));
   check("Step 12: localStorage appears only in protoNameStore (with prototype-only comment) and preserves display name", lsOnlyInProto && nameStoreOk);
   check("Step 12: dev jump to Level 2 works via Bots.devBuild and dead ghostHop interval is removed from world-map.js", noTypicalSpendInGame && devJump2Ok && noGhostHop, JSON.stringify({ noTypicalSpendInGame, devJump2Ok, noGhostHop }));
 }
@@ -6355,15 +6378,36 @@ async function step2bTeamSwitchCases() {
       const openBeforeEnd = SWITCH.isOpen();
       simNow = g.timer.deadline;
       const closed1 = g.tick();
-      afterClose(closed1); // -> trial (SOP)
+      afterClose(closed1); // -> trial (Fallout Shelter)
       const closedOnOfEnd = !SWITCH.isOpen() && document.querySelector("#switchBtn").hidden === true && S.step === 7;
 
-      // SOP trial reads new team (Team Wren)
-      document.querySelector("[data-pile]").click();
-      const sopUsesNewTeam = g.sopBoard(teams[1]).length === 1 && g.sopBoard(teams[0]).length === 0;
+      // Fallout Shelter trial reads new team (Team Wren)
+      const shSpotOf = v => {
+        const used = new Set(v.blocked.map(c => c[0] + "," + c[1]));
+        v.placed.forEach(x => x.cells.forEach(c => used.add(c[0] + "," + c[1])));
+        const onFloor = new Set(v.placed.map(x => x.bag));
+        for (let i = 0; i < v.tray.length; i++) {
+          if (onFloor.has(v.tray[i].id)) continue;
+          const cells = EP.FalloutShelterTrial.turnCells(v.tray[i].cells, 0);
+          for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
+            if (!used.has(row + "," + col) && cells.every(c => c[0] + row < v.rows && c[1] + col < v.cols && !used.has((c[0] + row) + "," + (c[1] + col)))) return { i, bag: v.tray[i].id, row, col };
+          }
+        }
+        return null;
+      };
+      const shPlaceByClick = v => {
+        const s = shSpotOf(v);
+        if (!s) return null;
+        document.querySelector('[data-sh-bag="' + s.i + '"]').click();
+        document.querySelector('[data-sh-cell="' + s.row + "," + s.col + '"]').click();
+        return s;
+      };
+      const placedOnScreen = !!shPlaceByClick(g.shelterView(me)) && g.shelterView(me).placed.length === 1;
       simNow = g.timer.deadline;
-      afterClose(g.tick()); // closeSop -> trial done
-      const sopResultOk = (document.querySelector("#stage").textContent || "").includes("Team Wren");
+      afterClose(g.tick()); // closeShelter -> trial done
+      const mineRow = (g.shelterView(me).ranking || []).find(r => r.isMine);
+      const shelterUsesNewTeam = placedOnScreen && !!mineRow && mineRow.teamName === "Team Wren";
+      const shelterResultOk = (document.querySelector("#stage").textContent || "").includes("Team Wren");
 
       // All-hands (V[8]) Glitch Report reads new team and teammates
       g.endTrial();
@@ -6403,7 +6447,7 @@ async function step2bTeamSwitchCases() {
         openOk, listsAllTeams, noLeaksInPopup, mapBlockedWhileOpen, escClosedOk,
         blockedFullOk, giftPendingBefore, switchedToWren, giftDeclinedOnSwitch, popupUpdatedOk, blockedSabOk, blockedMinOk,
         hudTeamOk, boardLiveOk, mapUpdatedOk, allSkateUpdatedOk, kitchenUpdatedOk, breakoutUpdatedOk,
-        openBeforeEnd, closedOnOfEnd, sopUsesNewTeam, sopResultOk, glitchReportUpdatedOk, statsCopyOk, badgeUpdatedOk,
+        openBeforeEnd, closedOnOfEnd, shelterUsesNewTeam, shelterResultOk, glitchReportUpdatedOk, statsCopyOk, badgeUpdatedOk,
       };
     })()`);
   } finally {
@@ -6413,14 +6457,14 @@ async function step2bTeamSwitchCases() {
   check("Step 2b: Switch popup lists teams/sizes/Your team, hides private data, blocks map keys, closes on Esc", !!res && res.openOk && res.listsAllTeams && res.noLeaksInPopup && res.mapBlockedWhileOpen && res.escClosedOk, JSON.stringify(res));
   check("Step 2b: Blocked switches show Game reason and valid switch auto-declines pending gift", !!res && res.blockedFullOk && res.giftPendingBefore && res.switchedToWren && res.giftDeclinedOnSwitch && res.popupUpdatedOk && res.blockedSabOk && res.blockedMinOk, JSON.stringify(res));
   check("Step 2b: Switch popup closes when Open Floor ends", !!res && res.openBeforeEnd && res.closedOnOfEnd, JSON.stringify(res));
-  check("Step 2b: A-17 live reads update HUD, Board, Badge, Map, All Skate, Kitchen, Breakout, SOP, and Glitch Report", !!res && res.hudTeamOk && res.boardLiveOk && res.badgeUpdatedOk && res.mapUpdatedOk && res.allSkateUpdatedOk && res.kitchenUpdatedOk && res.breakoutUpdatedOk && res.sopUsesNewTeam && res.sopResultOk && res.glitchReportUpdatedOk, JSON.stringify(res));
+  check("Step 2b: A-17 live reads update HUD, Board, Badge, Map, All Skate, Kitchen, Breakout, Fallout Shelter, and Glitch Report", !!res && res.hudTeamOk && res.boardLiveOk && res.badgeUpdatedOk && res.mapUpdatedOk && res.allSkateUpdatedOk && res.kitchenUpdatedOk && res.breakoutUpdatedOk && res.shelterUsesNewTeam && res.shelterResultOk && res.glitchReportUpdatedOk, JSON.stringify(res));
   check("Step 2b: Stats Update shows updated auto-place copy", !!res && res.statsCopyOk, JSON.stringify(res));
 }
 
-/* Per-team SOP submit, blank submit, mid-SOP save/load, old-save load, and 2-team Ready Check. */
-async function sopPerTeamSubmitCases() {
+/* 2-team Fallout Shelter: each player packs their own floor, mid-trial save/load, 120 s scoring, and 2-team Ready Check. */
+async function shelterTwoTeamCases() {
   const res = w.eval(`(() => {
-    const { Game, Team, Player, Bots, Rng, Trial } = EP;
+    const { Game, Team, Player, Bots, Rng } = EP;
     let simNow = 3000000;
     try {
       const pA = new Player({ id: 0, name: "Alice", type: "coop", spend: Bots.typicalSpend("coop"), isBot: false });
@@ -6430,6 +6474,26 @@ async function sopPerTeamSubmitCases() {
       const tB = new Team({ id: 1, name: "Wren", members: [pB, ...mkBots(20, "WB")] });
       const tC = new Team({ id: 2, name: "Finch", members: [...mkBots(30, "FC"), Bots.makePlayer(33, "FC3", "contra")] });
       const tD = new Team({ id: 3, name: "Heron", members: [...mkBots(40, "HD"), Bots.makePlayer(43, "HD3", "indep")] });
+      const shSpotOf = v => {
+        const used = new Set(v.blocked.map(c => c[0] + "," + c[1]));
+        v.placed.forEach(x => x.cells.forEach(c => used.add(c[0] + "," + c[1])));
+        const onFloor = new Set(v.placed.map(x => x.bag));
+        for (let i = 0; i < v.tray.length; i++) {
+          if (onFloor.has(v.tray[i].id)) continue;
+          const cells = EP.FalloutShelterTrial.turnCells(v.tray[i].cells, 0);
+          for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
+            if (!used.has(row + "," + col) && cells.every(c => c[0] + row < v.rows && c[1] + col < v.cols && !used.has((c[0] + row) + "," + (c[1] + col)))) return { i, bag: v.tray[i].id, row, col };
+          }
+        }
+        return null;
+      };
+      const shPlaceByClick = v => {
+        const s = shSpotOf(v);
+        if (!s) return null;
+        document.querySelector('[data-sh-bag="' + s.i + '"]').click();
+        document.querySelector('[data-sh-cell="' + s.row + "," + s.col + '"]').click();
+        return s;
+      };
 
       endSession();
       S = fresh();
@@ -6439,72 +6503,47 @@ async function sopPerTeamSubmitCases() {
       G.markReady(pA); G.markReady(pB);           // intermission -> briefing
       G.markReady(pA); G.markReady(pB);           // briefing -> openFloor
       simNow = G.timer.deadline;
-      G.tick(simNow);                             // openFloor -> trial (sop)
+      G.tick(simNow);                             // openFloor -> trial (shelter)
       G.activity(pA, simNow); G.activity(pB, simNow);
 
-      // View as Alice (Team A): submit blank board right away with no warning popup
+      // View as Alice (Team A): place a bag on her own floor; the trial stays open until its 120 s timer
       ME = pA; S.name = pA.name; S.type = pA.type.key; S.step = 7;
       render();
-      const blankEnabled = !!document.querySelector("#check") && document.querySelector("#check").disabled === false;
-      document.querySelector("#check").click();
-      const aLockedAfterSubmit = G.roundSummary(pA).sopSubmitted === true &&
-        !G.canSubmitSop(pA) &&
-        !G.setSopBoard(pA, [Trial.SopTrial.STEPS[0]]).ok &&
-        !!document.querySelector("#sopWait") &&
-        !document.querySelector("#check") &&
-        [...document.querySelectorAll("[data-pile]")].every(b => b.disabled) &&
-        G.step === "trial" && !G.didRun("runTrial") && G.timerView() && G.timerView().name === "sop";
+      const aSpot = shPlaceByClick(G.shelterView(pA));
+      const aPlacedOk = !!aSpot && G.shelterView(pA).placed.length === 1 &&
+        G.step === "trial" && !G.didRun("runTrial") && G.timerView() && G.timerView().name === "shelter";
 
-      // View as Bob (Team B): unlocked and editable
+      // View as Bob (Team B): his own floor is empty and he can act
       ME = pB; S.name = pB.name; S.type = pB.type.key;
       render();
-      const bUnlockedBeforeSave = G.roundSummary(pB).sopSubmitted === false &&
-        G.canSubmitSop(pB) === true &&
-        !document.querySelector("#sopWait") &&
-        !!document.querySelector("#check") && document.querySelector("#check").disabled === false &&
-        [...document.querySelectorAll("[data-pile]")].every(b => !b.disabled);
-      const bEdit1 = G.setSopBoard(pB, [Trial.SopTrial.STEPS[0], Trial.SopTrial.STEPS[1]]);
+      const bOwnFloorOk = G.shelterView(pB).placed.length === 0 && G.shelterView(pB).canAct === true &&
+        !!document.querySelector("#shGrid") && [...document.querySelectorAll("[data-sh-bag]")].every(b => !b.disabled);
 
-      // Save & load mid-SOP after Team A submitted
+      // Save & load mid-trial: Alice's bag stays, Bob can still place
+      const aBefore = JSON.stringify(G.shelterView(pA).placed);
       const snap = G.toJSON();
       G = Game.fromJSON(snap, { clock: () => simNow, hooks: Bots.hooks, tick: false });
       const pA2 = G.playerById(0);
       const pB2 = G.playerById(1);
       ME = pB2;
-      const afterReloadLockOk = G.roundSummary(pA2).sopSubmitted === true &&
-        !G.canSubmitSop(pA2) &&
-        !G.setSopBoard(pA2, [Trial.SopTrial.STEPS[0]]).ok &&
-        G.roundSummary(pB2).sopSubmitted === false &&
-        G.canSubmitSop(pB2) === true &&
-        G.setSopBoard(pB2, Trial.SopTrial.STEPS.slice(0, 4)).ok &&
-        G.sopBoard(G.teamOf(pB2)).length === 4;
+      const bSpot = shSpotOf(G.shelterView(pB2));
+      const bPlace = bSpot ? G.shelterPlace(pB2, bSpot.bag, 0, bSpot.row, bSpot.col) : { ok: false };
+      const afterReloadOk = JSON.stringify(G.shelterView(pA2).placed) === aBefore &&
+        bPlace.ok === true && G.shelterView(pB2).placed.length === 1 && G.timerView().name === "shelter";
 
-      // Old save with legacy round.completed "submitSop" and no submitted/timedOut fields loads cleanly
-      const legacy = JSON.parse(JSON.stringify(snap));
-      legacy.round.completed.push("submitSop");
-      delete legacy.round.trialState.submitted;
-      delete legacy.round.trialState.timedOut;
-      const gLegacy = Game.fromJSON(legacy, { clock: () => simNow, hooks: Bots.hooks, tick: false });
-      const legacyLoadOk = gLegacy.roundSummary(gLegacy.playerById(0)).sopSubmitted === true &&
-        !gLegacy.setSopBoard(gLegacy.playerById(0), [Trial.SopTrial.STEPS[0]]).ok;
-
-      // Advance to the 60 s deadline: both boards score, Team A not timed out, Team B timed out
+      // Advance to the 120 s deadline: both floors score
       simNow = G.timer.deadline;
       afterClose(G.tick(simNow));
       G.activity(pA2, simNow); G.activity(pB2, simNow);
-      const rsA = G.roundSummary(pA2);
-      const rsB = G.roundSummary(pB2);
-      const bothScoredOk = G.didRun("runTrial") &&
-        !!rsA.sopResult && rsA.sopResult.score === 0 && rsA.sopResult.endlessOut === false && rsA.sopTimedOut === false &&
-        !!rsB.sopResult && rsB.sopResult.score === 5 && rsB.sopResult.endlessOut === true && rsB.sopTimedOut === true;
+      const vA = G.shelterView(pA2), vB = G.shelterView(pB2);
+      const bothScoredOk = G.didRun("runTrial") && vA.done && vB.done &&
+        typeof vA.score === "number" && typeof vB.score === "number" && !!vA.decoy && !!vB.decoy;
 
-      // Ready Check appears for Alice (Team A, submitted) and does not advance alone
+      // Ready Check appears for Alice and does not advance alone
       ME = pA2; S.name = pA2.name; S.type = pA2.type.key;
       render();
-      const aStageText = document.querySelector("#stage").textContent;
       const aAllHandsEnabled = !document.querySelector("#navNext").disabled &&
-        document.querySelector("#navNext").textContent.includes("All-hands") &&
-        !aStageText.includes("time ran out");
+        document.querySelector("#navNext").textContent.includes("All-hands");
       document.querySelector("#navNext").click();
       const aPopBefore = !document.querySelector("#readyPop").hidden &&
         document.querySelector("#readyCt").textContent.includes("14/16");
@@ -6514,13 +6553,11 @@ async function sopPerTeamSubmitCases() {
         document.querySelector("#readyGo").disabled === true;
       closeReadyPop();
 
-      // Ready Check appears for Bob (Team B, never submitted) and advances after Bob clicks Ready
+      // Ready Check appears for Bob and advances after Bob clicks Ready
       ME = pB2; S.name = pB2.name; S.type = pB2.type.key;
       render();
-      const bStageText = document.querySelector("#stage").textContent;
       const bAllHandsEnabled = !document.querySelector("#navNext").disabled &&
-        document.querySelector("#navNext").textContent.includes("All-hands") &&
-        bStageText.includes("time ran out");
+        document.querySelector("#navNext").textContent.includes("All-hands");
       document.querySelector("#navNext").click();
       const bPopBefore = !document.querySelector("#readyPop").hidden &&
         document.querySelector("#readyCt").textContent.includes("15/16");
@@ -6529,8 +6566,7 @@ async function sopPerTeamSubmitCases() {
         S.step === 8 && document.querySelector("#readyPop").hidden === true;
 
       return {
-        blankEnabled, aLockedAfterSubmit, bUnlockedBeforeSave, bEdit1Ok: bEdit1.ok,
-        afterReloadLockOk, legacyLoadOk, bothScoredOk,
+        aPlacedOk, bOwnFloorOk, afterReloadOk, bothScoredOk,
         aAllHandsEnabled, aPopBefore, aWaiting,
         bAllHandsEnabled, bPopBefore, advancedAfterAllReady,
       };
@@ -6544,9 +6580,8 @@ async function sopPerTeamSubmitCases() {
   })()`);
 
   check(
-    "2-team SOP: per-team submit/lock, mid-SOP save/load, legacy save load, 60s scoring, and Ready Check for both teams",
-    !!res && res.blankEnabled && res.aLockedAfterSubmit && res.bUnlockedBeforeSave && res.bEdit1Ok &&
-      res.afterReloadLockOk && res.legacyLoadOk && res.bothScoredOk &&
+    "2-team Fallout Shelter: own floors, mid-trial save/load, 120s scoring, and Ready Check for both teams",
+    !!res && res.aPlacedOk && res.bOwnFloorOk && res.afterReloadOk && res.bothScoredOk &&
       res.aAllHandsEnabled && res.aPopBefore && res.aWaiting &&
       res.bAllHandsEnabled && res.bPopBefore && res.advancedAfterAllReady,
     JSON.stringify(res)
@@ -6597,7 +6632,7 @@ async function attendanceAndReadyCopyCases() {
       if (rbtn && !rbtn.disabled) rbtn.click();
 
       const memoText = (document.querySelector("#stage .memo") || {}).textContent || "";
-      const prevEnd = "write a Standard Operating Procedure everyone can follow.";
+      const prevEnd = "Your team's average decides the ranking.";
       const iPrev = memoText.indexOf(prevEnd);
       const iB1 = memoText.indexOf(briefLine1);
       const iB2 = memoText.indexOf(briefLine2);
@@ -6693,7 +6728,7 @@ w.addEventListener("load", async () => {
     await step10RuleChecksCases();
     log("run 24: Step 11 scoring, shared standings places, and stat tie-order hints");
     await step11ScoringAndStandingsCases();
-    log("run 25: Step 12 SOP pile order, protoNameStore, Bots.devBuild, and ghostHop cleanup");
+    log("run 25: Step 12 no SOP pile code, shelter tray order, protoNameStore, Bots.devBuild, and ghostHop cleanup");
     await step12CleanupCases();
     log("run 26: Ready Check popup, #runAuto, Level 7 Graduation, and popup cleanup");
     await readyCheckCases();
@@ -6701,7 +6736,7 @@ w.addEventListener("load", async () => {
     await level5BlindBuildCases();
     log("run 28: Level 6 Bug Bash screen");
     await level6BugBashCases();
-    log("run 28b: New Level 1 Fallout Shelter screen (not wired in)");
+    log("run 28b: Level 1 Fallout Shelter screen");
     await level1ShelterCases();
     log("run 29: Step 2a team count, player look, non-pool roster/map, and Rook label");
     await step2aTeamCountCases();
@@ -6713,8 +6748,8 @@ w.addEventListener("load", async () => {
     await level7GauntletCases();
     log("run 31: Level 7 endings (Level 6 unlocks 7, win and lose cutscenes, ghosts, timeout, end screen)");
     await level7EndingCases();
-    log("run 32: 2-team SOP per-team submit, mid-SOP save/load, and Ready Check");
-    await sopPerTeamSubmitCases();
+    log("run 32: 2-team Fallout Shelter own floors, mid-trial save/load, and Ready Check");
+    await shelterTwoTeamCases();
     log("run 33: Arrival tutorial and Level 1 Briefing attendance and Ready lines");
     await attendanceAndReadyCopyCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }

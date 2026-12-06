@@ -65,20 +65,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
   const W = EP.Trial.winners;
   expect("Winners: 4 teams -> 2, 5 -> 3, 7 -> 4", W(4) === 2 && W(5) === 3 && W(7) === 4, [W(4), W(5), W(7)].join(","));
 
-  const SOP = ["a", "b", "c", "d", "e", "f"], END = "loop";
-  const sc = EP.Trial.SopTrial.score;
-  expect("SOP score: all 6 right, endless step out = 7", sc(SOP, SOP, END).score === 7);
-  expect("SOP score: endless step included = right steps only", sc([...SOP.slice(0, 4), END], SOP, END).score === 4);
-  expect("SOP score: nothing placed = 0 (not counted as leaving it out)", sc([], SOP, END).score === 0);
-
   const ts = [0, 1, 2, 3].map(i => new EP.Team({ id: i, name: "S" + i, members: [EP.Bots.makePlayer(100 + i, "s" + i, "coop")] }));
-  const sop = new EP.Trial.SopTrial(() => 0.5);
-  [3, 7, 1, 5].forEach((s, i) => sop.setScore(ts[i], s));
-  const r = sop.run(new EP.Round(1), ts);
-  expect("SOP ranks by score (7, 5, 3, 1) and the top 2 win",
-         r.map(x => x.score).join(",") === "7,5,3,1" && r.map(x => x.won).join(",") === "true,true,false,false",
-         r.map(x => x.team.name + ":" + x.score).join(" "));
-
   const auto = new EP.Trial.AutoTrial(Math.random).run(new EP.Round(2), ts);
   expect("AutoTrial: 4 teams, exactly 2 win", auto.filter(x => x.won).length === 2);
 
@@ -245,9 +232,6 @@ throws("Finish the round before points are placed", () => game.finishRound());
   const at2 = new EP.Trial.AutoTrial(at(0.5)).run(new EP.Round(2), [i1, i2]);
   expect("AutoTrial: base is a whole number 0 to 7, score = base + influence",
          at2.every(x => Number.isInteger(x.base) && x.base >= 0 && x.base <= 7 && x.score === x.base + x.influence));
-  const sop = new EP.Trial.SopTrial(at(0.5)); sop.setScore(i2, 7); sop.setScore(i1, 5);
-  const sr = sop.run(new EP.Round(1), [i1, i2]);
-  expect("SOP score includes influence: 5 + 1.5 = 6.5 beats 7 - 1.5 = 5.5", sr[0].team === i1 && sr[0].score === 6.5, sr.map(x => x.score).join(" / "));
 }
 
 // Part 5: team switching in Open Floor. Teams stay 3 to 5 members. Sabotaged this round = no switch.
@@ -1198,20 +1182,25 @@ throws("Finish the round before points are placed", () => game.finishRound());
            toHuman.gift && toHuman.gift.status);
   }
 
-  // Player actions on timed steps (submitSop, skipAccusation, lockPoints) save choice only and never close the running timer.
+  // Player actions on timed steps (shelterPlace, skipAccusation, lockPoints) save choice only and never close the running timer.
   {
     const { g, me, clock } = mk(EP.Bots.hooks, 77);
     g.startNextRound();
     g.start();
     g.advance();
     clock.now = g.timer.deadline;
-    g.tick(clock.now);   // -> trial (sop)
-    const sopRes = g.submitSop(me, EP.Trial.SopTrial.STEPS);
-    expect("submitSop saves board without closing SOP timer",
-           sopRes.ok && g.step === "trial" && !g.didRun("runTrial") && g.timerView().name === "sop" &&
-           JSON.stringify(g.sopBoard(g.teamOf(me))) === JSON.stringify(EP.Trial.SopTrial.STEPS));
+    g.tick(clock.now);   // -> trial (Level 1 Fallout Shelter)
+    const shv = g.shelterView(me);
+    let placeRes = { ok: false };
+    for (const b of shv.tray) {
+      for (let r = 0; r < shv.rows && !placeRes.ok; r++) for (let c = 0; c < shv.cols && !placeRes.ok; c++) placeRes = g.shelterPlace(me, b.id, 0, r, c);
+      if (placeRes.ok) break;
+    }
+    expect("shelterPlace saves the move without closing the shelter timer",
+           placeRes.ok && g.step === "trial" && !g.didRun("runTrial") && g.timerView().name === "shelter" &&
+           g.shelterView(me).placed.length === 1);
     clock.now = g.timer.deadline;
-    g.tick(clock.now);   // closes sop
+    g.tick(clock.now);   // closes the shelter trial
     g.endTrial();        // -> glitchReport
     const skipRes = g.skipAccusation(me);
     expect("skipAccusation validates without closing Glitch Report timer",
@@ -1304,9 +1293,9 @@ throws("Finish the round before points are placed", () => game.finishRound());
   // AutoTrial (set via setTrialForTest) gates runTrial then payTrialCosts; SplitBrief, Mirror, and GeekWeek gate payTrialCosts on close.
   const g6 = mk(false);
   allReady(g6); allReady(g6);                    // intermission, briefing (Level 1)
-  g6.advance();                                  // open floor > trial (Level 1: SOP, no check)
-  expect("Ready: SOP trials have no check", g6.readyView(g6.players[0]) === null);
-  g6.closeSop(); g6.payTrialCosts(); g6.advance(); g6.endGlitchReport();
+  g6.advance();                                  // open floor > trial (Level 1: Fallout Shelter, no check)
+  expect("Ready: Fallout Shelter trials have no check", g6.readyView(g6.players[0]) === null);
+  g6.closeShelter(); g6.payTrialCosts(); g6.advance(); g6.endGlitchReport();
   g6.advance(); g6.advance(); g6.lockIn(); g6.advance();
   g6.computeEarnings(); g6.placeAllRemaining(); g6.finishRound();
   allReady(g6);                                  // intermission > Level 2 briefing
@@ -1428,7 +1417,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
 
     // Play out Round 1 into Level 1 Intermission (untimed, after finishRound).
     g.activity(h1, s(156)); g.activity(h2, s(156));
-    g.advance(); g.closeSop(); g.payTrialCosts(); g.advance(); g.endGlitchReport(); g.advance(); g.advance();
+    g.advance(); g.closeShelter(); g.payTrialCosts(); g.advance(); g.endGlitchReport(); g.advance(); g.advance();
     g.lockIn(); g.advance(); g.computeEarnings(); EP.Bots.statsUpdate(g);
     g.autoPlacePoints(h1, {}); g.autoPlacePoints(h2, {});
     clock.now = s(200);
@@ -1486,7 +1475,7 @@ throws("Finish the round before points are placed", () => game.finishRound());
 
     // Also test a step-level paused step: input at t = 165, enter Glitch Report at t = 215, exit at t = 245.
     g.activity(h1, s(165)); g.activity(h2, s(165));
-    g.advance(); g.closeSop(); g.payTrialCosts();
+    g.advance(); g.closeShelter(); g.payTrialCosts();
     clock.now = s(215);
     g.advance();                        // -> Glitch Report (paused)
     expect("Rule 3: Glitch Report pauses everyone", h1.attendancePaused && h2.attendancePaused);

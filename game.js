@@ -6,9 +6,6 @@ const TYPES=Object.fromEntries(EP.CharacterType.all().map(ct=>[ct.key,{ct,n:ct.n
 /* "1 heart per point", or "1 point costs 2 hearts, 2 points cost 3" */
 const giftCostText=ct=>ct.giftCost(1)===1&&ct.giftCost(2)===2?"1 heart per point":`1 point costs ${ct.giftCost(1)} hearts, 2 points cost ${ct.giftCost(2)}`;
 const ROUNDS=EP.Round.LEVELS.map(l=>({n:l.n,name:l.name,a:l.attr,c:l.cost}));
-const SOP=EP.Trial.SopTrial.STEPS;   // the coffee SOP lives in the rules (Trial.SopTrial)
-const DECOY=EP.Trial.SopTrial.ENDLESS;
-/* Anomalies: the 3 CLUES (game-content.js) are the only ones that count. Ghosts give hints only. */
 const anomaliesFound=()=>G&&ME?G.anomaliesFor(ME).length:0;
 const currentLevel=()=>G&&G.level?G.level:1;
 function ghostHint(name){if(name==="ATTEMPT_01"&&G&&ME&&G.level===7&&G.gauntletView){const gv=G.gauntletView(ME);if(gv&&gv.started&&gv.rooms&&["settled","skipped"].includes(gv.rooms[1].status))return GAUNTLET_ATTEMPT_LINE}const h=LEVEL_HINTS[currentLevel()]||LEVEL_HINTS[1];return (h.ghosts&&h.ghosts[name])||LEVEL_HINTS[1].ghosts[name]||"";}
@@ -411,24 +408,6 @@ ${R().attr?`<div class="cols"><div class="panel"><span class="label">This trial 
 V[6]=()=>`<div class="row" style="justify-content:space-between"><div><span class="chip b">Open Floor</span><h2 style="margin-top:8px">Walk the office</h2></div>${floorOpen()?`<span class="counter" id="floorTmr">${fmt(G?G.secondsLeft()||0:0)}</span>`:""}<span class="hint">${!floorOpen()?"Open Floor is over. Press Ready for trial to continue.":"Kitchen = gift a teammate · Breakout Room = sabotage (Contrarians) · High Tea = network with a guest · Ghosts = whispers"}</span></div>
 ${worldHTML("floor")}`;
 
-function trialSopScreen(){
-  const tm=myTeam(),rs=R(),built=G.sopBoard(tm),submitted=!!rs.sopSubmitted,locked=trialDone()||submitted,res=rs.sopResult||{right:0,endlessOut:false},tv=G.trialResultView(tm);
-  const html=`<div><span class="chip r">The Trial · ${AN[rs.attr]}</span><h2 style="margin-top:8px">Write the coffee SOP</h2></div>
-${sabotageAlertHTML()}
-<p class="hint">Tap the steps in order. Leave out anything that doesn't belong. Tap a placed step to send it back. Score: 1 point per step in the right place, +1 for leaving out the step that doesn't belong (0 to 7). The top half of teams win.</p>
-<div class="sop"><div><span class="label">Available steps</span><div class="pile">${sopPile().map((t,i)=>`<button class="scard" data-pile="${i}" ${locked?"disabled":""}><span class="num">·</span><span>${esc(t)}</span></button>`).join("")||'<span class="hint">All steps placed.</span>'}</div></div>
-<div><span class="label">Team SOP</span><div class="built">${built.map((t,i)=>`<button class="scard ${trialDone()&&tv?(tv.sopStepCorrect[i]?"right":"wrong"):""}" data-built="${i}" ${locked?"disabled":""}><span class="num">${i+1}.</span><span>${esc(t)}</span></button>`).join("")||'<span class="hint">Nothing yet.</span>'}</div></div></div>
-${trialDone()?trialResultHTML(tv,`${res.right} of 6 steps in place${!built.length?", no steps placed":res.endlessOut?", extra step left out":", extra step included"}${rs.sopTimedOut?", time ran out":""}. Your team's ${AN[rs.attr]} can move the score a little.`)
-:submitted?`<p class="hint" id="sopWait">SOP saved. Waiting for the trial timer to finish.</p>`
-:`<div class="row"><button class="btn green" id="check" ${G.canSubmitSop(ME)?"":"disabled"}>Submit SOP</button><button class="btn soft" id="reset">Start over</button></div>`}`;
-  const bind=()=>{
-    const b=()=>G.sopBoard(myTeam());   /* any teammate edits the shared board in Game */
-    $$("[data-pile]").forEach(btn=>sopPress(btn,()=>{const t=sopPile()[+btn.dataset.pile];if(G.setSopBoard(ME,[...b(),t]).ok)render()}));
-    $$("[data-built]").forEach(btn=>sopPress(btn,()=>{const t=b()[+btn.dataset.built];if(G.setSopBoard(ME,b().filter(x=>x!==t)).ok)render()}));
-    on("#check",checkSop);on("#reset",()=>{if(G.setSopBoard(ME,[]).ok)render()});
-  };
-  return {html,bind,waitHint:submitted?"Waiting for the trial timer to finish":"Submit your SOP first"};
-}
 V[7]=trialScreenHTML;
 
 V[8]=()=>{const tm=myTeam(),sm=R(),p=sm.trialPayment,a=sm.accusation,k=sm.attr,go=G.giftOptions(ME),anoms=G&&ME?G.anomaliesFor(ME):[];return `<div class="meeting">All-hands meeting</div>
@@ -673,12 +652,6 @@ function bind(){
     if(typeof GauntletView!=="undefined")GauntletView.bind();   /* Level 7: the map layer's buttons */
   }
 }
-/* SOP cards: a mouse or pen press counts on button-down, so a fast click that slips off the card is never lost.
-   The click that follows a press is ignored, so nothing counts twice. Keyboard (Enter/Space) and touch taps use click. */
-let sopDownAt=-1e9;
-function sopPress(b,fn){
-  b.onpointerdown=e=>{if(e.pointerType==="touch"||e.button!==0||b.disabled)return;e.preventDefault();sopDownAt=performance.now();fn()};
-  b.onclick=e=>{if(e.detail>0&&performance.now()-sopDownAt<1000)return;fn()}}
 /* Lock in: Game places your draft and saves your picks. Stats Update or Graduation closes only when its timer runs out.
    If the timer runs out first, Game keeps your picks and places the rest by the bot rule. */
 function lockPoints(){
@@ -686,10 +659,6 @@ function lockPoints(){
   if(!ME.isStuck()&&ME.earned>0&&!G.lockPoints(ME).ok)return;
   render();
 }
-/* Level 1: lock the player's team SOP board in Game; every board scores at the 60 s deadline. */
-function checkSop(){if(trialDone()||R().sopSubmitted)return;if(!G.submitSop(ME).ok)return;render()}
-/* Available steps: Game's deterministic order, minus the steps already on this team's board. */
-function sopPile(){if(!G)return[];const b=G.sopBoard(myTeam());return G.sopOrder().filter(t=>!b.includes(t))}
 /* All-hands pays the trial cost through a ready check (readyUp("trialPay")); Game.endTrial runs there. */
 
 $("#navBack").onclick=()=>{if(!canBack())return;if(S.step===1&&S.menu!=="map"){S.menu="map";render();return}if(S.step===1){signOut();return}go(S.step-1)};
@@ -795,51 +764,6 @@ addEventListener("keydown",e=>{if(!DEV_JUMP||!e.ctrlKey||!e.shiftKey||e.altKey||
 render();
 if(NET){
   let lastNetSig="";
-  const onlineStateSig=()=>{
-    if(!G||!ME)return"";
-    const r=G.roundSummary(ME),ps=G.playerState(ME);
-    let extra="";
-    if(S.step===4){
-      const tr=G.teamRoster(ME);
-      extra=G.level+":"+(tr?tr.members.map(m=>m.id+m.status).join(","):"");
-    }else if(S.step===6){
-      const go=G.giftOptions(ME);
-      extra=floorOpen()+":"+(go?go.incoming.map(x=>x.index+x.status).join(",")+"|"+go.sent.map(x=>x.index+x.status).join(","):"");
-    }else if(S.step===7&&r){
-      if(r.trialKind==="sop"){
-        const tm=myTeam();
-        extra=trialDone()+":"+(tm?G.sopBoard(tm).join("|"):"")+":"+r.sopSubmitted+":"+(r.drainOn||0);
-      }else if(r.trialKind==="splitBrief"){
-        const v=G.splitBriefView(ME);
-        extra=v?v.done+":"+v.locked+":"+v.board.join("|")+":"+v.twistFired:"";
-      }else if(r.trialKind==="mirror"){
-        extra=trialDone()+":"+G.mirrorPhase();
-      }else if(r.trialKind==="geekWeek"){
-        const v=G.geekWeekView(ME);
-        extra=v?v.done+":"+v.puzzleNumber+":"+v.solved+":"+v.mistakes+":"+v.skips+":"+v.canAct:"";
-      }else if(r.trialKind==="blindBuild"){
-        const v=G.blindBuildView(ME);
-        extra=v?v.done+":"+v.role:"";
-      }else if(r.trialKind==="bugBash"){
-        const v=G.bugBashView(ME);
-        extra=v?v.done+":"+v.puzzleNumber+":"+v.fixedCount+":"+(v.puzzle?v.puzzle.step+":"+v.puzzle.wrong:""):"";
-      }else if(r.trialKind==="judged"){
-        const v=G.judgedView(ME);
-        const typing=document.activeElement&&document.activeElement.id==="subDraft";
-        extra=v?v.done+":"+v.phase+":"+v.hasVoted+(typing?"":":"+v.submittedCount+":"+v.votersDone):"";
-      }else{
-        extra=trialDone()+":"+G.didRun("payTrialCosts");
-      }
-    }else if(S.step===8){
-      const go=G.giftOptions(ME);
-      extra=accDone()+":"+gwClosed()+":"+(r?r.accusation.done:"")+":"+ME.glitches+":"+ME.hearts.count+":"+ME.isGlitchingAny()+":"+(go?go.incoming.map(x=>x.index+x.status).join(",")+"|"+go.sent.map(x=>x.index+x.status).join(","):"");
-    }else if(S.step===9){
-      const gv=G.gauntletView?G.gauntletView(ME):null;
-      if(gv&&gv.started)extra="gt:"+gv.closed+":"+G.over;
-      else extra=roundDone()+":"+G.over+":"+ME.earned+":"+ME.placedThisRound+":"+ME.cashedOutThisRound+":"+ME.isStuck()+":"+ME.hearts.count+":"+JSON.stringify(ME.draft);
-    }
-    return [S.step,G.step,G.level,ps?ps.hearts:"",ps?ps.glitches:"",ps?ps.status:"",extra].join("::");
-  };
   NET.init({
     onAuthChange:()=>render(),
     onWelcome:msg=>{

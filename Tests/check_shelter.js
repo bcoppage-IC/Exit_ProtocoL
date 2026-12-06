@@ -1,6 +1,6 @@
-/* Unit tests for FalloutShelterTrial (new Level 1, rules only, not wired into Level 1 yet).
-   Level 1 still uses SopTrial, so each test opens the Level 1 trial step and swaps in a
-   FalloutShelterTrial with Game.setTrialForTest. Covers: registration and the 120 s timer,
+/* Unit tests for FalloutShelterTrial (Level 1, rules only).
+   Each game test opens the Level 1 trial step, which runs the Fallout Shelter trial.
+   Covers: registration and the 120 s timer,
    seeded shelter and tray picks with zero Rng draws, place, move and pick up, refusals, the
    four shelter 1 score cases, idle and Stuck players, the deadline (no change after it, even
    after a long sleep; never closes early), save and load mid-trial, and view privacy.
@@ -25,12 +25,11 @@ function mkGame(seed, { hooks = false, perTeam = 4, teamCount = 4, humans = [] }
   const g = new Game({ teams, rng: Rng.seeded(seed), clock: () => clock.now, hooks: hooks ? Bots.hooks : {} });
   return { g, ps, teams, clock };
 }
-/* Open the Level 1 trial step, then swap in a Fallout Shelter trial (Level 1 itself stays SOP). */
+/* Open the Level 1 trial step (the Fallout Shelter trial). */
 function openShelter(x) {
   const { g } = x;
   g.jumpToLevel(1);
   for (let k = 0; k < 5 && g.step !== "trial"; k++) g.advance();
-  g.setTrialForTest(new FalloutShelterTrial(g.rng));
   return g.round.trial;
 }
 const runOf = (t, p) => (t.toJSON().players.find(([id]) => id === p.id) || [null, null])[1];
@@ -52,12 +51,12 @@ function placeFromSolution(g, p, shelterIdx, bag) {
 /* Players on shelter 1 (bank index 0) in this game. */
 const onShelter1 = (t, ps) => ps.filter(p => runOf(t, p).shelter === 0);
 
-console.log("-- 1. Registration, Level 1 unchanged, 120 s timer");
+console.log("-- 1. Registration, Level 1 uses the shelter trial, 120 s timer");
 {
   expect("Trial registry knows shelter", Trial.kinds.shelter === FalloutShelterTrial && Trial.FalloutShelterTrial === FalloutShelterTrial);
-  expect("Level 1 still uses the SOP trial", Round.LEVELS[0].trialKind === "sop");
   const x = mkGame(11);
   const t = openShelter(x);
+  expect("Level 1 uses the Fallout Shelter trial", Round.LEVELS[0].trialKind === "shelter" && x.g.level === 1 && t.kind === "shelter");
   expect("the trial step runs the shelter timer for 120 s",
     x.g.timerName() === "shelter" && x.g.timer.deadline - x.g.now() === 120000 && t.endsAt === x.g.now() + 120000, x.g.timer && (x.g.timer.deadline - x.g.now()));
   const wake = x.g.nextWakeAt();

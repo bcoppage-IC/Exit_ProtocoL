@@ -1,4 +1,4 @@
-/* Level 1 Fallout Shelter trial screen (new Level 1, not wired into a level yet).
+/* Level 1 Fallout Shelter trial screen.
    Screen code only, loaded by index.html before game.js.
    Reads only Game.shelterView(p) and acts only through Game.shelterPlace(p, bag, turn, row, col)
    and Game.shelterPickUp(p, bag). The rules check every move and give the reason for a refusal.

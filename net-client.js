@@ -36,6 +36,7 @@
     "geekWeekView",
     "blindBuildView",
     "bugBashView",
+    "shelterView",
     "gauntletView",
     "judgedView",
     "mirrorPhase",

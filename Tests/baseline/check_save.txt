@@ -1,13 +1,13 @@
--- 1. Save and load after every action (20 games, 7790 saves)
+-- 1. Save and load after every action (20 games, 7847 saves)
 PASS  both copies hold the same state after every action  -> all equal
 PASS  final endings match the game that never reloaded
 PASS  saved and loaded at every round step  -> intermission, briefing, openFloor, trial, glitchReport, giftWindow, lockIn, statsUpdate, graduation
-PASS  saved and loaded while every timer was running  -> intermission, openFloor, sop, glitchReport, giftWindow, statsUpdate, splitBrief, mirrorLobby, geekWeek, blindBuild, bugBash, graduation, gauntlet, mirrorReveal, mirrorShowtime
--- 2. Load after a passed deadline (90 saves)
+PASS  saved and loaded while every timer was running  -> intermission, openFloor, shelter, glitchReport, giftWindow, statsUpdate, splitBrief, mirrorLobby, mirrorShowtime, geekWeek, blindBuild, bugBash, graduation, gauntlet, mirrorReveal
+-- 2. Load after a passed deadline (87 saves)
 PASS  a passed timer closes on load
 PASS  loading late gives the same game as one that never stopped  -> all equal
 PASS  the next timer starts from the missed deadline  -> all equal
-PASS  tested with every timer  -> intermission, openFloor, sop, glitchReport, giftWindow, statsUpdate, splitBrief, mirrorLobby, blindBuild, graduation, gauntlet, mirrorReveal, mirrorShowtime, bugBash, geekWeek
+PASS  tested with every timer  -> intermission, openFloor, shelter, glitchReport, statsUpdate, splitBrief, giftWindow, mirrorLobby, bugBash, graduation, gauntlet, mirrorShowtime, geekWeek, mirrorReveal, blindBuild
 -- 3. Saved JSON is plain data
 PASS  no functions, Maps, class objects, undefined or circular links in any save  -> all plain
 PASS  save is plain data at the start of a game
@@ -24,7 +24,7 @@ PASS  mid-Q&A save/reload times out at exact same timestamp
 -- 6. Mid-dance save and load restores chart, counter, and tempo
 PASS  mid-dance save/reload restores chart, spawnedCount, tempo gapTicks, and fires identical misses/spawns
 -- 7. Mid-round save/reload preserves round details and anomalies (old saves default to [])
-PASS  mid-round save/reload keeps trialPayments, accusations[].safe, sopTimedOut, and anomalies (old saves default to [])
+PASS  mid-round save/reload keeps trialPayments, accusations[].safe, and anomalies (old saves default to [], old LOOP dropped)
 -- 8. Ready Check survives a save mid-check
 PASS  a ready check is open before Level 1 (bots already ready)  -> {"step":"intermission","readyCount":14,"total":16,"iAmReady":false}
 PASS  the ready set survives a save mid-check  -> {"step":"intermission","readyCount":15,"total":16,"iAmReady":true}
@@ -32,4 +32,4 @@ PASS  the step still waits after loading
 PASS  the last Ready after loading starts Level 1
 PASS  an old save loads with an empty ready set (bots re-ready)  -> {"step":"intermission","readyCount":14,"total":16,"iAmReady":false}
 
-25 passed, 0 failed  (8.5 s)
+25 passed, 0 failed  (14.8 s)

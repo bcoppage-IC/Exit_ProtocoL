@@ -609,7 +609,7 @@ const STATUS_KEYS = ["glitches", "idle", "attendancePending"];
 const PATH_KEYS = ["pathProgress", "pathDone", "locked"];
 const WALLET_KEYS = ["earned", "draft", "placedThisRound", "skimUsed", "cashOutUsed", "cashedOutThisRound"];
 const PART_KEYS = ["attrs", ...STATUS_KEYS, ...PATH_KEYS, ...WALLET_KEYS, "anomalies", "look"];
-const ANOMALIES = Object.freeze(["L", "id", "loop"]);
+const ANOMALIES = Object.freeze(["L", "id"]);
 const LOOK_LIMITS = Object.freeze({
   body: 2, skin: 10, hair: 12, hairC: 10,
   top: 10, topS: 5, bot: 6, botS: 3,
@@ -1190,7 +1190,7 @@ const Round = (() => {
 
 // Package A order. Trial activities stay in their original levels.
 const LEVELS = [
-  { n: 1, name: "Boot Up",    trialName: "SOP mini-game",                attr: "grit",       cost: 2, judged: false, trialKind: "sop" },
+  { n: 1, name: "Fallout Shelter", trialName: "Fallout Shelter",         attr: "grit",       cost: 2, judged: false, trialKind: "shelter" },
   { n: 2, name: "Sprint 1",   trialName: "Prioritize against a timer",   attr: "collab",     cost: 3, judged: false, trialKind: "splitBrief" },
   { n: 3, name: "The Mirror", trialName: "Presentation Day",             attr: "focus",      cost: 3, judged: false, trialKind: "mirror" },
   { n: 4, name: "Geek Week",  trialName: "Geek Week",                    attr: "initiative", cost: 4, judged: false, trialKind: "geekWeek" },
@@ -1215,10 +1215,7 @@ class Round {
     this.accusations = [];  // { accuser, target, correct, safe }
     this.gifts = [];        // { giver, receiver, pts, cost, refused, cancelled }
     this.completed = new Set();   // one-time Game actions already run this round
-    this.sopBoards = {};
-    this.sopResults = {};
     this.trialPayments = {};
-    this.sopTimedOut = false;
     this.earnings = {};
     this.quietHearts = [];
     this.gritBonus = [];
@@ -1279,7 +1276,7 @@ class Round {
     if (this.trial && typeof this.trial === "object") out.trialState = this.trial.toJSON();
     if (this.quietHearts) out.quietHearts = this.quietHearts.map(id);
     if (this.gritBonus) out.gritBonus = this.gritBonus.map(id);
-    for (const k of ["sopBoards", "sopResults", "mirrorResults", "trialPayments", "sopTimedOut", "earnings", "done"]) if (this[k] !== undefined) out[k] = JSON.parse(JSON.stringify(this[k]));
+    for (const k of ["mirrorResults", "trialPayments", "earnings", "done"]) if (this[k] !== undefined) out[k] = JSON.parse(JSON.stringify(this[k]));
     return out;
   }
   /* Load. trialFromJSON rebuilds the trial (passed in so Round does not need to know the Trial class). */
@@ -1295,7 +1292,7 @@ class Round {
     if (ts) r.trial = trialFromJSON(ts);
     if (data.quietHearts) r.quietHearts = data.quietHearts.map(P);
     if (data.gritBonus) r.gritBonus = data.gritBonus.map(P);
-    for (const k of ["sopBoards", "sopResults", "mirrorResults", "trialPayments", "sopTimedOut", "earnings", "done"]) if (data[k] !== undefined) r[k] = JSON.parse(JSON.stringify(data[k]));
+    for (const k of ["mirrorResults", "trialPayments", "earnings", "done"]) if (data[k] !== undefined) r[k] = JSON.parse(JSON.stringify(data[k]));
     return r;
   }
 }
@@ -4343,7 +4340,6 @@ const Trial = (() => {
    Every trial takes the round and the teams and returns a ranked list (best first).
    Winners = half the teams, rounded up: 4 teams -> 2, 5 teams -> 3, 7 teams -> 4.
    Subclasses only decide the order:
-     SopTrial        Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
      SplitBriefTrial Level 2     Split Brief score (0 to 5) + influence, ties by post-twist lock-in order then random
      MirrorTrial     Level 3     Presentation Day coordinator (lobby, setup crew, dance crew), attention score 0 to 7 + influence
      GeekWeekTrial   Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
@@ -4425,12 +4421,11 @@ class Trial {
     return this.sortBy(entries, [e => e.score, ...extraKeys]);
   }
 
-  /* A random whole number from 0 to 7 (same range as the SOP score). */
+  /* A random whole number from 0 to 7. */
   randomBase() { return Math.floor(this.rng() * (Trial.MAX_BASE + 1)); }
 
   /* The right trial for a round's level. */
   static forRound(round, rng) {
-    if (round.trialKind === "sop") return new SopTrial(rng);
     if (round.trialKind === "splitBrief") return new SplitBriefTrial(rng);
     if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
@@ -4456,14 +4451,7 @@ class Trial {
   static fromJSON(data, { rng, teams, byId }) {
     const teamById = new Map(teams.map(t => [t.id, t]));
     let t;
-    if (data.kind === "sop") {
-      t = new SopTrial(rng, {
-        pileSeed: Number.isInteger(data.pileSeed) ? (data.pileSeed >>> 0) : 0,
-        submitted: Array.isArray(data.submitted) ? data.submitted : null,
-        timedOut: Array.isArray(data.timedOut) ? data.timedOut : null,
-      });
-      t.scores = new Map(data.scores.map(([id, s]) => [teamById.get(id), s]));
-    } else if (data.kind === "splitBrief") {
+    if (data.kind === "splitBrief") {
       t = SplitBriefTrial.fromJSON(data, { rng, teams, byId });
     } else if (data.kind === "mirror") {
       t = MirrorTrial.fromJSON(data, { rng, teams, byId });
@@ -4485,136 +4473,6 @@ class Trial {
     return t;
   }
 }
-
-/* Pure 32-bit FNV-1a + Murmur3 mix for deterministic SOP pile display order (no Math.random, no Rng draws). */
-function sopHashInt(str) {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b) >>> 0;
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35) >>> 0;
-  h ^= h >>> 16;
-  return h >>> 0;
-}
-
-/* Level 1: the coffee SOP. */
-class SopTrial extends Trial {
-  #pileSeed;
-  #submitted;
-  #timedOut;
-  #timedOutRecorded;
-  constructor(rng, { pileSeed = null, submitted = null, timedOut = null } = {}) {
-    super(rng);
-    this.scores = new Map();
-    this.#pileSeed = Number.isInteger(pileSeed) ? (pileSeed >>> 0) : (Rng.canSave(rng) ? (rng.getState() >>> 0) : 0);
-    this.#submitted = new Set(Array.isArray(submitted) ? submitted : []);
-    this.#timedOut = new Set(Array.isArray(timedOut) ? timedOut : []);
-    this.#timedOutRecorded = Array.isArray(timedOut);
-  }
-
-  get pileSeed() { return this.#pileSeed; }
-  get timedOutRecorded() { return this.#timedOutRecorded; }
-  isSubmitted(team) { return !!team && this.#submitted.has(team.id); }
-  markSubmitted(team) { if (team) this.#submitted.add(team.id); }
-  isTimedOut(team) { return !!team && this.#timedOut.has(team.id); }
-
-  /* Deterministic display order for SOP cards from round number and saved pileSeed (0 Rng draws). */
-  pileOrder(roundN = 1) {
-    const out = [...SopTrial.STEPS, SopTrial.ENDLESS];
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = sopHashInt(roundN + "|" + this.#pileSeed + "|" + i) % (i + 1);
-      [out[i], out[j]] = [out[j], out[i]];
-    }
-    return out;
-  }
-
-  static get MAX_SCORE() { return 7; }
-  /* built: the team's steps in order. correct: the right order. endless: the step that should be left out.
-     Placing nothing does not count as leaving the endless step out. */
-  static score(built, correct, endless) {
-    const right = correct.filter((t, i) => built[i] === t).length;
-    const endlessOut = built.length > 0 && !built.includes(endless);
-    return { right, endlessOut, score: right + (endlessOut ? 1 : 0) };
-  }
-  static canSubmit(built) { return Array.isArray(built); }
-
-  setScore(team, score) {
-    if (this.ranking) throw new Error("The trial already ran.");
-    this.scores.set(team, score);
-  }
-  setSopScore(team, score) { this.setScore(team, score); }
-
-  /* Level 1 in one call: score the team's SOP board, then rank every team.
-     built = the steps in board order. Returns { right, endlessOut, score, rank }. */
-  scoreSop(team, built, steps, endless, round, teams) {
-    const r = SopTrial.score(built, steps, endless);
-    this.setSopScore(team, r.score);
-    return { ...r, rank: this.runTrial(round, teams) };
-  }
-
-  /* The team's shared SOP board (Level 1): the steps in board order. Any active teammate can edit it. */
-  static sopBoard(round, team) { return ((round && round.sopBoards) || {})[team.id] || []; }
-  sopBoard(round, team) { return SopTrial.sopBoard(round, team); }
-
-  setSopBoard(round, p, team, built) {
-    const all = [...SopTrial.STEPS, SopTrial.ENDLESS];
-    const closed = !!this.ranking || !!(round && round.completed && round.completed.has("runTrial"));
-    const submitted = this.isSubmitted(team) || !!(round && round.completed && round.completed.has("submitSop"));
-    const why = (closed ? "The SOP is closed." : null) ||
-      (submitted ? "Your team already submitted the SOP." : null) ||
-      (p.isStuck() ? "You are Stuck." : null) ||
-      (!Array.isArray(built) || built.some(s => !all.includes(s)) || new Set(built).size !== built.length ? "Not a valid board." : null);
-    if (why) return { ok: false, reason: why };
-    round.sopBoards[team.id] = built.slice();
-    return { ok: true };
-  }
-
-  /* The SOP timer ended: every team with a human player on it scores its board as it stands
-     (placing nothing scores 0); bot-only teams get a random score. Teams that did not submit
-     before the deadline are marked timed out. Then the trial ranks the teams.
-     Results per team id: { right, endlessOut, score } in round.sopResults. */
-  closeSop(round, teams) {
-    round.sopResults = {};
-    this.#timedOut = new Set();
-    this.#timedOutRecorded = true;
-    const legacySubmitted = !!(round && round.completed && round.completed.has("submitSop"));
-    for (const t of teams) {
-      if (!t.members.some(p => !p.isBot)) continue;
-      const r = SopTrial.score(this.sopBoard(round, t), SopTrial.STEPS, SopTrial.ENDLESS);
-      this.setSopScore(t, r.score);
-      round.sopResults[t.id] = r;
-      if (!this.isSubmitted(t) && !legacySubmitted) this.#timedOut.add(t.id);
-    }
-    return this.runTrial(round, teams);
-  }
-
-  /* Teams with no score yet (bot teams in the prototype) get a random score from 0 to 7. */
-  rank(round, teams) {
-    for (const t of teams) if (!this.scores.has(t)) this.scores.set(t, this.randomBase());
-    return this.rankWithInfluence(round, teams, t => this.scores.get(t));
-  }
-
-  get kind() { return "sop"; }
-  toJSON() {
-    return {
-      ...super.toJSON(),
-      scores: [...this.scores].map(([team, s]) => [team.id, s]),
-      pileSeed: this.#pileSeed,
-      submitted: [...this.#submitted],
-      timedOut: [...this.#timedOut],
-    };
-  }
-}
-
-/* The coffee SOP: the steps in the right order, and the endless step that should be left out. */
-SopTrial.STEPS = ["Fill the reservoir with cold water", "Place a paper filter in the basket",
-  "Add 2 tablespoons of ground coffee per cup", "Close the lid and press Start",
-  "Wait until brewing finishes", "Pour into a mug and serve"];
-SopTrial.ENDLESS = "Repeat step 1 until performance is satisfactory";
 
 /* Levels 2-4 for now: random whole number 0 to 7 plus light influence. */
 class AutoTrial extends Trial {
@@ -5813,7 +5671,6 @@ JudgedTrial.MAX_CHARS = 300;          // submission length
 JudgedTrial.MAX_PROMPT_CHARS = 200;   // custom host prompt length
 JudgedTrial.WRITING_SECONDS = 180;    // writing timer: 3 minutes
 JudgedTrial.BOT_ANSWER = "Bot answer";
-Trial.SopTrial = SopTrial;
 Trial.AutoTrial = AutoTrial;
 Trial.SplitBriefTrial = SplitBriefTrial;
 Trial.MirrorTrial = MirrorTrial;
@@ -5941,7 +5798,7 @@ return SHELTER;
 
 /* ---------- rules/Level1Parts.js ---------- */
 const FalloutShelterTrial = (() => {
-/* Level 1 Fallout Shelter (new Level 1, not wired in yet): each player packs their own shelter
+/* Level 1 Fallout Shelter: each player packs their own shelter
    floor with bags, solo, in 120 s. Data in rules/level1Data.js (SHELTER).
    Each player's shelter (1 of 3) and tray order (the 6 real bags and the decoy, shuffled) come
    from a pure hash of the saved seed and the player id (zero Rng draws, like Geek Week).
@@ -9134,7 +8991,7 @@ const Game = (() => {
    Order each level 1 to 6 (advance() moves to the next step):
      briefing:     no player actions (Attendance paused)             > advance
      openFloor:    sabotage*, gift*, answerGift*, switchTeam*           > advance (unanswered gifts expire)
-     trial:        setSopScore (Level 1) / Level 6: setPrompt (host only), startWriting, typeSubmission*, submit*,
+     trial:        each level's trial actions (Level 1: shelterPlace*, shelterPickUp*) / judged: setPrompt (host only), startWriting, typeSubmission*, submit*,
                    closeWriting (or early close), startVote + cast; then runTrial, payTrialCosts  > advance
      glitchReport: accuse*, endGlitchReport (auto after 30 s)  > advance
      giftWindow:   gift*, answerGift*                         > advance (unanswered gifts expire)
@@ -9172,7 +9029,7 @@ const GRADUATION_PLACE_SECONDS = 60;
 
 // Other step timers the engine runs when there is no host. The screen shows the countdown.
 // Gift window: 30 seconds.
-const STEP_SECONDS = { intermission: 90, openFloor: 90, sopTrial: 60, giftWindow: 30 };
+const STEP_SECONDS = { intermission: 90, openFloor: 90, giftWindow: 30 };
 
 // What must happen before advance() may leave each step.
 const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lockIn: "lockIn" };
@@ -9181,7 +9038,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
    Only these phases are timed; every other step waits for an explicit call (decided: untimed for now).
      intermission    the first one only, before Level 1     ends: startNextRound
      openFloor                                              ends: advance (unanswered gifts expire)
-     sop             Level 1 Trial, until the SOP is scored ends: closeSop (each board scored as it stands)
+     shelter         Level 1 Trial, 120 s Fallout Shelter   ends: closeShelter (never closes early)
      splitBrief      Level 2 Trial, until locked or 180 s   ends: closeSplitBrief (fires twist first if needed)
      mirrorLobby     Level 3 Trial, 30 s connect lobby      ends: closeMirrorLobby
      mirrorReveal    Level 3 Trial, 1 s crew reveal         ends: startMirrorShowtime
@@ -9189,7 +9046,6 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      geekWeek        Level 4 Trial, 180 s SQL puzzles       ends: closeGeekWeek (never closes early)
      blindBuild      Level 5 Trial, 150 s client hints      ends: closeBlindBuild (never closes early)
      bugBash         Level 6 Trial, 150 s code puzzles      ends: closeBugBash (never closes early)
-     shelter         new Level 1 (not wired in), 120 s      ends: closeShelter (never closes early)
      writing         judged trials (no level uses one now)  ends: closeWriting
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
@@ -9199,7 +9055,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
    A timer that ends opens the next one from its own deadline (decided), so a game that slept
    catches up exactly as if it never stopped. */
 const TIMER_SECONDS = {
-  intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor, sop: STEP_SECONDS.sopTrial,
+  intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor,
   splitBrief: Trial.SplitBriefTrial.TRIAL_SECONDS,
   mirrorLobby: Trial.MirrorTrial.LOBBY_SECONDS,
   mirrorReveal: Trial.MirrorTrial.REVEAL_SECONDS,
@@ -9275,7 +9131,6 @@ class Game {
     if (s === "openFloor" || s === "giftWindow") return s;
     if (s === "trial") {
       const t = this.round.trial;
-      if (t instanceof Trial.SopTrial && !this.didRun("runTrial")) return "sop";
       if (t instanceof Trial.SplitBriefTrial && !this.didRun("runTrial")) return "splitBrief";
       if (t instanceof Trial.MirrorTrial && !this.didRun("runTrial")) {
         if (t.phase === "lobby") return "mirrorLobby";
@@ -9418,7 +9273,6 @@ class Game {
     switch (name) {
       case "intermission": this.startNextRound(); break;
       case "openFloor": this.advance(); break;
-      case "sop": this.closeSop(); break;
       case "splitBrief": this.closeSplitBrief(); break;
       case "mirrorLobby": this.closeMirrorLobby(); break;
       case "mirrorReveal": this.startMirrorShowtime(); break;
@@ -9706,10 +9560,6 @@ class Game {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
-    if (this.step === "trial" && Trial.FalloutShelterTrial && trial instanceof Trial.FalloutShelterTrial) {
-      if (!trial.started) trial.start(this.teams, this.now());
-      this.refreshTimer();
-    }
     this._syncReady();
   }
 
@@ -9799,9 +9649,6 @@ class Game {
                 this.closeMirror({ showtimeSecondsLeft: 0 });
               }
               if (hasMixed && this.didRun("runTrial")) setBotPilot(true);
-            } else if (t instanceof Trial.SopTrial) {
-              if (timerIs("sop")) this._timer.closeAt(this._timer.current.deadline);
-              else this.closeSop();
             } else if (t instanceof Trial.SplitBriefTrial) {
               if (timerIs("splitBrief")) this._timer.closeAt(this._timer.current.deadline);
               else {
@@ -9953,95 +9800,7 @@ class Game {
   }
 
   /* 2. Trial. The round's Trial ranks the teams; the top half win.
-     Level 1: the screen sets a team's SOP score (teams with none get a random score).
-     Level 6: players cast votes on startVote(), then runTrial. */
-  sop() {
-    this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.SopTrial)) throw new Error("This level has no SOP.");
-    return this.round.trial;
-  }
-  setSopScore(team, score) {
-    this.sop().setSopScore(team, score);
-  }
-  /* Level 1 in one call: score the team's SOP board, then rank every team.
-     built = the steps in board order. Returns { right, endlessOut, score, rank }. */
-  scoreSop(team, built, steps, endless) {
-    const out = this.sop().scoreSop(team, built, steps, endless, this.round, this.teams);
-    this.refreshTimer();
-    this._syncReady();
-    return out;
-  }
-  /* The team's shared SOP board (Level 1): the steps in board order. Any active teammate can edit it. */
-  sopBoard(team) {
-    return this.round && this.round.trial instanceof Trial.SopTrial
-      ? this.round.trial.sopBoard(this.round, team)
-      : Trial.SopTrial.sopBoard(this.round, team);
-  }
-  sopOrder() { return this.round && this.round.trial instanceof Trial.SopTrial ? this.round.trial.pileOrder(this.round.n) : []; }
-  _isSopSubmitted(team) {
-    if (!this.round || !team) return false;
-    const t = this.round.trial;
-    if (t instanceof Trial.SopTrial && t.isSubmitted(team)) return true;
-    return this.round.completed.has("submitSop");
-  }
-  _isSopTimedOut(team) {
-    if (!this.round || !team) return false;
-    const t = this.round.trial;
-    if (t instanceof Trial.SopTrial && t.timedOutRecorded) return t.isTimedOut(team);
-    return !!this.round.sopTimedOut && !this._isSopSubmitted(team);
-  }
-  setSopBoard(p, built) {
-    const pl = this._resolvePlayer(p);
-    const team = pl ? this.teamOf(pl) : null;
-    const why = this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.SopTrial) ? "This level has no SOP." : null) ||
-      (!pl ? "Unknown player." : null) ||
-      (!team ? "No team for player." : null);
-    if (why) return { ok: false, reason: why };
-    return this.round.trial.setSopBoard(this.round, pl, team, built);
-  }
-  canSubmitSop(p) {
-    if (this.step !== "trial" || this.didRun("runTrial")) return false;
-    if (!(this.round && this.round.trial instanceof Trial.SopTrial)) return false;
-    const pl = this._resolvePlayer(p);
-    const team = pl ? this.teamOf(pl) : null;
-    if (!pl || !team || !pl.isActive() || this._isSopSubmitted(team)) return false;
-    return Trial.SopTrial.canSubmit(this.sopBoard(team));
-  }
-  /* Player clicks Submit SOP: locks only their team's SOP board (blank allowed); never closes the SOP timer early. */
-  submitSop(p, built) {
-    const pl = this._resolvePlayer(p);
-    const team = pl ? this.teamOf(pl) : null;
-    const why = this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.SopTrial) ? "This level has no SOP." : null) ||
-      (!pl ? "Unknown player." : null) ||
-      (!team ? "No team for player." : null) ||
-      (pl.isStuck() ? "You are Stuck." : null) ||
-      (pl.idle ? "You are idle." : null) ||
-      (this._isSopSubmitted(team) ? "Your team already submitted the SOP." : null);
-    if (why) return { ok: false, reason: why };
-    const board = built === undefined ? this.sopBoard(team) : built;
-    const res = this.round.trial.setSopBoard(this.round, pl, team, board);
-    if (!res.ok) return res;
-    this.round.trial.markSubmitted(team);
-    return { ok: true, board: this.sopBoard(team).slice() };
-  }
-  /* The SOP timer ended: every team with a player on it scores its board as it stands
-     (placing nothing scores 0); bot-only teams get a random score. Then the trial ranks the teams.
-     Results per team id: { right, endlessOut, score } in round.sopResults. */
-  closeSop() {
-    const trial = this.sop();
-    const ranking = trial.closeSop(this.round, this.teams);
-    this.round.sopTimedOut = this.teams.some(t => trial.isTimedOut(t));
-    for (const t of this.teams) {
-      if (this.round.sopResults[t.id] && this.round.sopResults[t.id].endlessOut) {
-        for (const p of t.members) this.recordAnomaly(p, "loop");
-      }
-    }
-    this.refreshTimer();
-    this._syncReady();
-    return ranking;
-  }
+     Each level's trial has its own actions below (Level 1: Fallout Shelter, further down). */
   splitBrief() {
     this.mustBe("trial");
     if (!(this.round.trial instanceof Trial.SplitBriefTrial)) throw new Error("This level has no Split Brief.");
@@ -10420,14 +10179,14 @@ class Game {
       mine,
     };
   }
-  /* ----- Fallout Shelter (new Level 1, not wired in yet): pack the shelter floor with bags ----- */
+  /* ----- Level 1 Fallout Shelter: pack the shelter floor with bags ----- */
   shelter() {
     this.mustBe("trial");
     if (!(Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial)) throw new Error("This level has no Fallout Shelter trial.");
     return this.round.trial;
   }
   /* Fallout Shelter clock: runs to `now`, capped at the trial deadline (start + 120 s). The
-     trial has no twist; bots will act here through the onTickTo hook. With no hooks nothing acts. */
+     trial has no twist; bots act here through the onTickTo hook. With no hooks nothing acts. */
   _shelterClock(now) {
     const t = this.round && this.round.trial;
     if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) || !t.started || t.ranking) return;
@@ -10456,14 +10215,14 @@ class Game {
   shelterPlace(p, bag, turn, row, col) {
     const { pl, why } = this._shelterPlayer(p);
     if (why) return { ok: false, reason: why };
-    this.activity(pl);
+    if (!pl.isBot) this.activity(pl);   // bots act on Game's clock; only a human's move counts as input
     return this.round.trial.place(pl, bag, turn, row, col, this.now());
   }
   /* Pick up a placed bag. Refused after the trial deadline. */
   shelterPickUp(p, bag) {
     const { pl, why } = this._shelterPlayer(p);
     if (why) return { ok: false, reason: why };
-    this.activity(pl);
+    if (!pl.isBot) this.activity(pl);
     return this.round.trial.pickUp(pl, bag, this.now());
   }
   /* Player-scoped read-only view of your own floor: grid size, blocked cells, tray (id, shape
@@ -10943,13 +10702,12 @@ class Game {
     const trial = this.round && this.round.trial;
     if (!trial || !team) return null;
     const done = this.didRun("runTrial") || !!trial.ranking;
-    const isSop = trial instanceof Trial.SopTrial;
     const isSplit = trial instanceof Trial.SplitBriefTrial;
     const isGeekWeek = Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial;
     const isBlindBuild = Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial;
     const isBugBash = Trial.BugBashTrial && trial instanceof Trial.BugBashTrial;
     const isShelter = Trial.FalloutShelterTrial && trial instanceof Trial.FalloutShelterTrial;
-    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : isShelter ? Trial.FalloutShelterTrial.MAX_SCORE : Trial.MAX_BASE;
+    const maxScore = isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : isShelter ? Trial.FalloutShelterTrial.MAX_SCORE : Trial.MAX_BASE;
     const ranking = done
       ? (trial.ranking || []).map(r => ({
           place: r.place,
@@ -10961,7 +10719,6 @@ class Game {
         }))
       : [];
     const mine = ranking.find(x => x.isMine) || null;
-    const sopStepCorrect = isSop && done ? this.sopBoard(team).map((step, i) => Trial.SopTrial.STEPS[i] === step) : [];
     return {
       done,
       kind: trial.kind,
@@ -10970,7 +10727,6 @@ class Game {
       shownScore: mine ? mine.shownScore : 0,
       winnersCount: Trial.winners(ranking.length),
       ranking,
-      sopStepCorrect,
     };
   }
   teamTrialResults(teamOrId) { const t = typeof teamOrId === "object" && teamOrId ? teamOrId : this.teams.find(x => x.id === teamOrId); return t ? { ...t.trialResults } : {}; }
@@ -11447,9 +11203,6 @@ class Game {
       trialKind: r.trialKind,
       teamWon: !!team.won,
       trialPayment: r.trialPayments && r.trialPayments[pl.id] ? { ...r.trialPayments[pl.id] } : null,
-      sopTimedOut: this._isSopTimedOut(team),
-      sopSubmitted: this._isSopSubmitted(team),
-      sopResult: r.sopResults && r.sopResults[team.id] ? { ...r.sopResults[team.id] } : null,
       ranking: (r.trial && r.trial.ranking ? r.trial.ranking : []).map(x => ({
         place: x.place,
         teamId: x.team.id,
@@ -11568,7 +11321,7 @@ class Game {
     return this.round.answerGift(g, accept);
   }
 
-  /* Anomalies (Step 9): per-player found anomaly ids ("L", "id", "loop"), never exposed on Game.board(). */
+  /* Anomalies (Step 9): per-player found anomaly ids ("L", "id"), never exposed on Game.board(). */
   recordAnomaly(p, id) {
     const pl = this._resolvePlayer(p);
     return pl ? pl.recordAnomaly(id) : false;
@@ -11757,7 +11510,7 @@ const Bots = {
   },
 
   /* Trial: on judged levels bots submit "Bot answer" and vote, then the trial ranks the teams (top half win).
-     Bot teams get a random SOP score on Level 1; Levels 2-4 are a random order. */
+     Trials with no mini-game (AutoTrial) rank teams in random order. */
   trial(game, rng) {
     if (game.round.trial instanceof Trial.JudgedTrial) {
       game.startWriting();
@@ -12020,7 +11773,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build (Level 5), Bug Bash (Level 6), Fallout Shelter (new Level 1) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
+     onTickTo: Blind Build (Level 5), Bug Bash (Level 6), Fallout Shelter (Level 1) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -12141,7 +11894,7 @@ const Bots = {
     }
   },
 
-  /* Fallout Shelter bots (new Level 1, not wired in yet): each bot places the bags of its fixed
+  /* Fallout Shelter bots (Level 1): each bot places the bags of its fixed
      plan (good, gaps or decoy profile) one at a time on a seeded schedule, through
      Game.shelterPlace like a player. All pacing comes from FalloutShelterTrial hashes, zero Rng
      draws. Applies every placement due by `limit`, oldest first; Game never passes a limit past

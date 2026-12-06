@@ -2,7 +2,6 @@
    Every trial takes the round and the teams and returns a ranked list (best first).
    Winners = half the teams, rounded up: 4 teams -> 2, 5 teams -> 3, 7 teams -> 4.
    Subclasses only decide the order:
-     SopTrial        Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
      SplitBriefTrial Level 2     Split Brief score (0 to 5) + influence, ties by post-twist lock-in order then random
      MirrorTrial     Level 3     Presentation Day coordinator (lobby, setup crew, dance crew), attention score 0 to 7 + influence
      GeekWeekTrial   Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
@@ -89,12 +88,11 @@ class Trial {
     return this.sortBy(entries, [e => e.score, ...extraKeys]);
   }
 
-  /* A random whole number from 0 to 7 (same range as the SOP score). */
+  /* A random whole number from 0 to 7. */
   randomBase() { return Math.floor(this.rng() * (Trial.MAX_BASE + 1)); }
 
   /* The right trial for a round's level. */
   static forRound(round, rng) {
-    if (round.trialKind === "sop") return new SopTrial(rng);
     if (round.trialKind === "splitBrief") return new SplitBriefTrial(rng);
     if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
@@ -120,14 +118,7 @@ class Trial {
   static fromJSON(data, { rng, teams, byId }) {
     const teamById = new Map(teams.map(t => [t.id, t]));
     let t;
-    if (data.kind === "sop") {
-      t = new SopTrial(rng, {
-        pileSeed: Number.isInteger(data.pileSeed) ? (data.pileSeed >>> 0) : 0,
-        submitted: Array.isArray(data.submitted) ? data.submitted : null,
-        timedOut: Array.isArray(data.timedOut) ? data.timedOut : null,
-      });
-      t.scores = new Map(data.scores.map(([id, s]) => [teamById.get(id), s]));
-    } else if (data.kind === "splitBrief") {
+    if (data.kind === "splitBrief") {
       t = SplitBriefTrial.fromJSON(data, { rng, teams, byId });
     } else if (data.kind === "mirror") {
       t = MirrorTrial.fromJSON(data, { rng, teams, byId });
@@ -149,136 +140,6 @@ class Trial {
     return t;
   }
 }
-
-/* Pure 32-bit FNV-1a + Murmur3 mix for deterministic SOP pile display order (no Math.random, no Rng draws). */
-function sopHashInt(str) {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b) >>> 0;
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35) >>> 0;
-  h ^= h >>> 16;
-  return h >>> 0;
-}
-
-/* Level 1: the coffee SOP. */
-class SopTrial extends Trial {
-  #pileSeed;
-  #submitted;
-  #timedOut;
-  #timedOutRecorded;
-  constructor(rng, { pileSeed = null, submitted = null, timedOut = null } = {}) {
-    super(rng);
-    this.scores = new Map();
-    this.#pileSeed = Number.isInteger(pileSeed) ? (pileSeed >>> 0) : (Rng.canSave(rng) ? (rng.getState() >>> 0) : 0);
-    this.#submitted = new Set(Array.isArray(submitted) ? submitted : []);
-    this.#timedOut = new Set(Array.isArray(timedOut) ? timedOut : []);
-    this.#timedOutRecorded = Array.isArray(timedOut);
-  }
-
-  get pileSeed() { return this.#pileSeed; }
-  get timedOutRecorded() { return this.#timedOutRecorded; }
-  isSubmitted(team) { return !!team && this.#submitted.has(team.id); }
-  markSubmitted(team) { if (team) this.#submitted.add(team.id); }
-  isTimedOut(team) { return !!team && this.#timedOut.has(team.id); }
-
-  /* Deterministic display order for SOP cards from round number and saved pileSeed (0 Rng draws). */
-  pileOrder(roundN = 1) {
-    const out = [...SopTrial.STEPS, SopTrial.ENDLESS];
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = sopHashInt(roundN + "|" + this.#pileSeed + "|" + i) % (i + 1);
-      [out[i], out[j]] = [out[j], out[i]];
-    }
-    return out;
-  }
-
-  static get MAX_SCORE() { return 7; }
-  /* built: the team's steps in order. correct: the right order. endless: the step that should be left out.
-     Placing nothing does not count as leaving the endless step out. */
-  static score(built, correct, endless) {
-    const right = correct.filter((t, i) => built[i] === t).length;
-    const endlessOut = built.length > 0 && !built.includes(endless);
-    return { right, endlessOut, score: right + (endlessOut ? 1 : 0) };
-  }
-  static canSubmit(built) { return Array.isArray(built); }
-
-  setScore(team, score) {
-    if (this.ranking) throw new Error("The trial already ran.");
-    this.scores.set(team, score);
-  }
-  setSopScore(team, score) { this.setScore(team, score); }
-
-  /* Level 1 in one call: score the team's SOP board, then rank every team.
-     built = the steps in board order. Returns { right, endlessOut, score, rank }. */
-  scoreSop(team, built, steps, endless, round, teams) {
-    const r = SopTrial.score(built, steps, endless);
-    this.setSopScore(team, r.score);
-    return { ...r, rank: this.runTrial(round, teams) };
-  }
-
-  /* The team's shared SOP board (Level 1): the steps in board order. Any active teammate can edit it. */
-  static sopBoard(round, team) { return ((round && round.sopBoards) || {})[team.id] || []; }
-  sopBoard(round, team) { return SopTrial.sopBoard(round, team); }
-
-  setSopBoard(round, p, team, built) {
-    const all = [...SopTrial.STEPS, SopTrial.ENDLESS];
-    const closed = !!this.ranking || !!(round && round.completed && round.completed.has("runTrial"));
-    const submitted = this.isSubmitted(team) || !!(round && round.completed && round.completed.has("submitSop"));
-    const why = (closed ? "The SOP is closed." : null) ||
-      (submitted ? "Your team already submitted the SOP." : null) ||
-      (p.isStuck() ? "You are Stuck." : null) ||
-      (!Array.isArray(built) || built.some(s => !all.includes(s)) || new Set(built).size !== built.length ? "Not a valid board." : null);
-    if (why) return { ok: false, reason: why };
-    round.sopBoards[team.id] = built.slice();
-    return { ok: true };
-  }
-
-  /* The SOP timer ended: every team with a human player on it scores its board as it stands
-     (placing nothing scores 0); bot-only teams get a random score. Teams that did not submit
-     before the deadline are marked timed out. Then the trial ranks the teams.
-     Results per team id: { right, endlessOut, score } in round.sopResults. */
-  closeSop(round, teams) {
-    round.sopResults = {};
-    this.#timedOut = new Set();
-    this.#timedOutRecorded = true;
-    const legacySubmitted = !!(round && round.completed && round.completed.has("submitSop"));
-    for (const t of teams) {
-      if (!t.members.some(p => !p.isBot)) continue;
-      const r = SopTrial.score(this.sopBoard(round, t), SopTrial.STEPS, SopTrial.ENDLESS);
-      this.setSopScore(t, r.score);
-      round.sopResults[t.id] = r;
-      if (!this.isSubmitted(t) && !legacySubmitted) this.#timedOut.add(t.id);
-    }
-    return this.runTrial(round, teams);
-  }
-
-  /* Teams with no score yet (bot teams in the prototype) get a random score from 0 to 7. */
-  rank(round, teams) {
-    for (const t of teams) if (!this.scores.has(t)) this.scores.set(t, this.randomBase());
-    return this.rankWithInfluence(round, teams, t => this.scores.get(t));
-  }
-
-  get kind() { return "sop"; }
-  toJSON() {
-    return {
-      ...super.toJSON(),
-      scores: [...this.scores].map(([team, s]) => [team.id, s]),
-      pileSeed: this.#pileSeed,
-      submitted: [...this.#submitted],
-      timedOut: [...this.#timedOut],
-    };
-  }
-}
-
-/* The coffee SOP: the steps in the right order, and the endless step that should be left out. */
-SopTrial.STEPS = ["Fill the reservoir with cold water", "Place a paper filter in the basket",
-  "Add 2 tablespoons of ground coffee per cup", "Close the lid and press Start",
-  "Wait until brewing finishes", "Pour into a mug and serve"];
-SopTrial.ENDLESS = "Repeat step 1 until performance is satisfactory";
 
 /* Levels 2-4 for now: random whole number 0 to 7 plus light influence. */
 class AutoTrial extends Trial {
@@ -1477,7 +1338,6 @@ JudgedTrial.MAX_CHARS = 300;          // submission length
 JudgedTrial.MAX_PROMPT_CHARS = 200;   // custom host prompt length
 JudgedTrial.WRITING_SECONDS = 180;    // writing timer: 3 minutes
 JudgedTrial.BOT_ANSWER = "Bot answer";
-Trial.SopTrial = SopTrial;
 Trial.AutoTrial = AutoTrial;
 Trial.SplitBriefTrial = SplitBriefTrial;
 Trial.MirrorTrial = MirrorTrial;

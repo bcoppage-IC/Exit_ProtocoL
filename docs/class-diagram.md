@@ -38,14 +38,14 @@ classDiagram
     +startNextRound(), advance(), finishRound(), jumpToLevel(targetLevel)
     +activity(), checkAttendance(), pollAttendance()
     +sabotage(), gift(), answerGift(), switchTeam()
-    +setSopBoard(), canSubmitSop(p), submitSop(), sopOrder(), closeSop(), splitBrief(), closeSplitBrief()
+    +splitBrief(), closeSplitBrief()
     +splitBriefPostNote(), splitBriefSetBoard(), splitBriefLockIn(), splitBriefView()
     +mirror(), closeMirrorLobby(), startMirrorShowtime(), closeMirror(), mirrorConnect(), mirrorMiss()
     +mirrorNextCable(), mirrorReturnCable(), mirrorCableHit()..mirrorWrapUp(), mirrorNextSoundSpike(), mirrorNextSoundJitter(), mirrorSoundAdjust(), mirrorDancePress(), mirrorDanceHit()..mirrorDanceStray()
     +mirrorPhase(), mirrorAttention(), mirrorScore(), mirrorLobbyTeam(), mirrorLobbyCursorStart(), mirrorCrew(), mirrorSetupSlots(), mirrorRole(), mirrorFailReason(), mirrorSetupTeam(), mirrorSetupView(), mirrorDanceTeam(), mirrorDanceView()
     +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
     +bugBashClick(), bugBashPickFix(), bugBashSkip(), bugBashView(), closeBugBash()  Level 6
-    +shelterPlace(), shelterPickUp(), shelterView(), closeShelter()  Fallout Shelter (new Level 1, not wired in yet)
+    +shelterPlace(), shelterPickUp(), shelterView(), closeShelter()  Level 1 Fallout Shelter
     +gauntlet(), gauntletOpenRoom(), gauntletAnswer(), gauntletSettle(), gauntletSkip(), gauntletPressBuzzer(), gauntletClosePopup(), gauntletApplyCoin(), gauntletGhostRoom(), gauntletView(), closeGauntlet()  Level 7 (starts on Graduation once everyone has locked in)
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
@@ -206,7 +206,7 @@ classDiagram
     +attr, int cost, bool isFinal, int stepIndex
     +completed, trial
     +sabotages[], accusations[], gifts[]
-    +sopBoards, sopResults, mirrorResults, trialPayments, bool sopTimedOut, earnings, quietHearts, gritBonus
+    +mirrorResults, trialPayments, earnings, quietHearts, gritBonus
     +steps, step, LEVELS$, STEPS$
     +nextStep(), saboteurs(), drainOn(p), caughtOn(team, except)
     +sabotage(), gift(), answerGift(), declinePendingFor(player), accuse(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
@@ -309,26 +309,12 @@ classDiagram
   class Trial {
     <<abstract>>
     +rng, ranking  best first
-    +kind  sop, splitBrief, mirror, geekWeek, blindBuild, bugBash, shelter, auto, judged
+    +kind  shelter, splitBrief, mirror, geekWeek, blindBuild, bugBash, gauntlet, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
     +influence(round, teams)$ Levels 1 to 6
     +winners(nTeams)$, forRound(round, rng)$, register(kind, C, name)$
     +toJSON(), fromJSON(data)$
-  }
-  class SopTrial {
-    Level 1
-    -int #pileSeed
-    -Set #submitted, #timedOut
-    -bool #timedOutRecorded
-    +pileSeed, timedOutRecorded  read-only
-    +scores  per team, 0 to 7
-    +int MAX_SCORE = 7$, STEPS$, ENDLESS$
-    +score(built, steps, endless)$, canSubmit(built)$
-    +pileOrder(roundN), isSubmitted(team), markSubmitted(team), isTimedOut(team)
-    +setScore(team, score), scoreSop(...)
-    +sopBoard(round, team), setSopBoard(...), closeSop(round, teams)
-    +rank(round, teams) board score plus influence
   }
   class AutoTrial {
     fallback, placeholder for levels without a mini-game
@@ -372,7 +358,7 @@ classDiagram
     +HINT_WORDS  correct within 3; scoring full within 3, zero at 50
   }
   class FalloutShelterTrial {
-    New Level 1, not wired in yet (Level1Parts.js)
+    Level 1 (Level1Parts.js)
     -int #seed
     -Map #state  per player: shelter (bank index), tray order, placed bags (turn, row, col)
     +int TRIAL_SECONDS = 120$, MAX_SCORE = 7$
@@ -583,7 +569,6 @@ classDiagram
   class CharacterType
 
   Round "1" o-- "0..1" Trial : levels 1 to 6, set by Game
-  Trial <|-- SopTrial
   Trial <|-- AutoTrial
   Trial <|-- GeekWeekTrial
   Trial <|-- BlindBuildTrial
@@ -644,5 +629,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `sop-online-fix` (updated from commit `cc0910b`).
+Made from the rules code on branch `level1-fallout-shelter` (updated from commit `2c718f6`).
 Update this diagram whenever a class in `rules/` changes.
