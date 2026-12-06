@@ -5758,18 +5758,20 @@ async function step10RuleChecksCases() {
 /* Step 11: scoring/ranking moved to Game, shared standings places, and stat tie-order hints (Bug 7). */
 async function step11ScoringAndStandingsCases() {
   const gameSrc = fs.readFileSync(path.join(repo, "game.js"), "utf8");
+  const trialRegSrc = fs.readFileSync(path.join(repo, "trial-registry.js"), "utf8");
   const sbSrc = fs.readFileSync(path.join(repo, "splitbrief-view.js"), "utf8");
   const cleanTextRe = /ties:|tie rule|bonus|influence|exact/i;
 
   const gameResultSlice = [
-    gameSrc.match(/function trialResultHTML[\s\S]*?\n\}/)?.[0] || "",
+    trialRegSrc.match(/function trialResultHTML[\s\S]*?\n\}/)?.[0] || "",
     gameSrc.match(/function trialSopScreen[\s\S]*?\n\}/)?.[0] || "",
-    gameSrc.match(/function trialAutoScreen[\s\S]*?\n\}/)?.[0] || "",
-    gameSrc.match(/function finalResultsScreen[\s\S]*?\n\}/)?.[0] || "",
-    gameSrc.match(/function milestoneCompleteScreen[\s\S]*?\n\}/)?.[0] || "",
+    trialRegSrc.match(/function trialAutoScreen[\s\S]*?\n\}/)?.[0] || "",
+    trialRegSrc.match(/function finalResultsScreen[\s\S]*?\n\}/)?.[0] || "",
+    trialRegSrc.match(/function milestoneCompleteScreen[\s\S]*?\n\}/)?.[0] || "",
   ].join("\n");
   const noScoreMathInResults =
     !/const\s+shownScore\b/.test(gameSrc) &&
+    !/const\s+shownScore\b/.test(trialRegSrc) &&
     !/SOP\[i\]\s*===\s*t/.test(gameSrc) &&
     !/Math\.round|\.sort\(/.test(gameResultSlice) &&
     !/Math\.round|\.sort\(|SBT\.score/.test(sbSrc);
