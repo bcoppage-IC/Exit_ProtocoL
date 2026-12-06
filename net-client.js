@@ -100,15 +100,48 @@
     "finishRound",
   ]);
 
+  const KEY_PENDING_ROOM = "ep.net.pendingRoom";
+
+  function getStored(key) {
+    try {
+      return root.sessionStorage ? root.sessionStorage.getItem(key) || "" : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function setStored(key, val) {
+    try {
+      if (!root.sessionStorage) return;
+      if (val) root.sessionStorage.setItem(key, val);
+      else root.sessionStorage.removeItem(key);
+    } catch (_) {}
+  }
+
   function parseRoomCode() {
+    let urlRoom = "";
     try {
       const search = root.location && root.location.search ? root.location.search : "";
       const params = new URLSearchParams(search);
       const raw = params.get("room");
-      return raw ? raw.trim() : "";
+      urlRoom = raw ? raw.trim() : "";
     } catch (_) {
-      return "";
+      urlRoom = "";
     }
+    if (urlRoom) return urlRoom;
+    const saved = getStored(KEY_PENDING_ROOM).trim();
+    if (saved) {
+      try {
+        if (root.location && root.history && typeof root.history.replaceState === "function") {
+          const next = new URL(root.location.href);
+          if (!next.searchParams.get("room")) {
+            next.searchParams.set("room", saved);
+            root.history.replaceState(null, "", next.pathname + next.search + next.hash);
+          }
+        }
+      } catch (_) {}
+    }
+    return saved;
   }
 
   const room = parseRoomCode();
@@ -141,22 +174,6 @@
   let listenersAttached = false;
   let initStarted = false;
   let cbs = {};
-
-  function getStored(key) {
-    try {
-      return root.sessionStorage ? root.sessionStorage.getItem(key) || "" : "";
-    } catch (_) {
-      return "";
-    }
-  }
-
-  function setStored(key, val) {
-    try {
-      if (!root.sessionStorage) return;
-      if (val) root.sessionStorage.setItem(key, val);
-      else root.sessionStorage.removeItem(key);
-    } catch (_) {}
-  }
 
   function getOrCreateConnId() {
     let id = getStored(KEY_CONN_ID);
@@ -366,6 +383,19 @@
     }
   }
 
+  function buildReturnUrl() {
+    if (!root.location || !root.location.href) {
+      return "/?room=" + encodeURIComponent(room);
+    }
+    try {
+      const next = new URL(root.location.href);
+      next.searchParams.set("room", room);
+      return next.toString();
+    } catch (_) {
+      return root.location.href;
+    }
+  }
+
   async function init(callbacks) {
     cbs = callbacks || {};
     if (initStarted) return;
@@ -388,13 +418,16 @@
         authed = !!base44.auth.hasToken();
       }
       if (!authed) {
+        if (!base44.auth || typeof base44.auth.loginWithProvider !== "function") {
+          throw new Error("Base44 Google sign-in is unavailable.");
+        }
+        setStored(KEY_PENDING_ROOM, room);
         authState = "redirecting";
         if (cbs.onAuthChange) cbs.onAuthChange(authState);
-        if (base44.auth && typeof base44.auth.redirectToLogin === "function") {
-          base44.auth.redirectToLogin(root.location ? root.location.href : undefined);
-        }
+        await base44.auth.loginWithProvider("google", buildReturnUrl());
         return;
       }
+      setStored(KEY_PENDING_ROOM, "");
       authState = "ready";
       if (cbs.onAuthChange) cbs.onAuthChange(authState);
       const saved = getStored(KEY_NAME);
