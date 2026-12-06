@@ -125,7 +125,7 @@ At the start of every task, read `CLAUDE.md`.
 - `npm test` checks are listed in `TESTS` in `tools/baseline.js`.
 - `npm run test:bundle`: runs `Tests/check_bundle_scramble.js` (normal vs scrambled class names, same seed, full game with 4 human seats (one per team) plus 12 bots through every level, save and load mid-trial at every level). Not part of `npm test`. Required for any commit that changes `rules/` or the actor build, before every actor redeploy, and before every PR into `main`.
 - `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, once after the new Levels 1 and 2 are in, and when the team asks. Results are information only; a FAIL never blocks a step.
-- `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code.
+- `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code. If only the "no console errors" check fails, rerun once; if it fails again, stop and report to Ben.
 - `npm run baseline`: save fixed-seed baseline snapshot; never run unless the step says so, and explain any diff first.
 - `Tests/check_balance.js` (type gap target 1 to 3 points), `Tests/check_cheese.js` (cheese strategies), `Tests/check_teams.js` (team-size wins): balance checks, run only through `npm run test:balance`.
 
