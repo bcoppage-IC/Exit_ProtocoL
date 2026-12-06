@@ -34,11 +34,22 @@
 <script src="rules/rules.bundle.js"></script>
 <script src="net-config.js"></script>
 <script>
-if (typeof URLSearchParams !== "undefined" && new URLSearchParams(location.search).get("room")) {
-  window.BASE44_SDK_READY = import("https://esm.sh/@base44/sdk").catch(function () {
-    return import("https://cdn.jsdelivr.net/npm/@base44/sdk/+esm");
-  });
-}
+(function () {
+  var room = "";
+  try {
+    if (typeof URLSearchParams !== "undefined") {
+      room = (new URLSearchParams(location.search).get("room") || "").trim();
+    }
+    if (!room && typeof sessionStorage !== "undefined") {
+      room = (sessionStorage.getItem("ep.net.pendingRoom") || "").trim();
+    }
+  } catch (_) {}
+  if (room) {
+    window.BASE44_SDK_READY = import("https://esm.sh/@base44/sdk").catch(function () {
+      return import("https://cdn.jsdelivr.net/npm/@base44/sdk/+esm");
+    });
+  }
+})();
 </script>
 <script src="net-client.js"></script>
 <script src="board.js"></script>
