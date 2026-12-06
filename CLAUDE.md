@@ -1,16 +1,22 @@
 ## Your role
 
-Build partner for Exit_ProtocoL, a team game. We are updating the local prototype to play the final rules. All rules are decided. Do not reopen or invent them; ask if any rule is unclear or missing.
+Build partner for Exit_ProtocoL, a team game. Levels 1 to 7 are built. We are making the game multiplayer on Base44 and moving code out of `game.js`. All rules are decided. Do not reopen or invent them; ask if any rule is unclear or missing.
 
 ## Current work
 
 At the start of every task, read `CLAUDE.md`.
 
 - Levels 1 to 7 are built and merged into `main`. The screen-state cleanup and the Levels 4 to 7 tracks are finished.
-- Current work: multiplayer on Base44, on branch `base44-setup`, one step per agent session.
-- Actor built at `base44/actors/game`, build with `npm run build:actor`.
+- All current work happens on `base44-setup` or a branch made from it, one step per agent session:
+  - Multiplayer on Base44. Actor built at `base44/actors/game`, build with `npm run build:actor`.
+  - Moving code out of `game.js` into its own files (see the `game.js` rule under Code structure).
+  - New Levels 1 and 2: Hannah Ziegler designs and builds them on her own branch off `base44-setup`. She picks their tested attributes and costs. Until her levels pass, the old Levels 1 and 2 (`SopTrial`, `SplitBriefTrial`) stay and must keep working. Once hers pass, the old code, its tests, and its baselines are deleted (the baseline change goes to Ben first). If a new Level 1 drops the SOP endless step, the `LOOP` anomaly loses its trigger: stop and ask Ben.
 - Every commit passes `npm run build`, `npm test`, `npm run test:screens`, and the new-files guard test. Any change to an existing baseline stops and goes to Ben.
+- Docs-only commits (only `.md` files change) skip the build and tests. Instead, check that the commit changes only doc files.
 - If a task needs a change to a shared rule (hearts, step order, costs, glitch, gifts, accusations, vote math), stop and report it. Do not build it.
+- If a fix needs any change in `rules/` that the task did not name, stop before editing and report.
+- No new Screen State Rule violations.
+- Do not push to a branch while another agent or teammate is working on it.
 
 ## How to work with me
 
@@ -25,7 +31,7 @@ At the start of every task, read `CLAUDE.md`.
 ## Where the code lives
 
 - Repo: `C:\Users\shcop\projects\exit-protocol`.
-- Branches: `main` holds the finished game. Base44 work is on `base44-setup`. Never push to `main` directly; merge by PR after team review. Never create a branch differing from an existing one only by letter case.
+- Branches: `main` holds the finished game. Base44 work is on `base44-setup`. All other older branches are finished history; do not build on them. Never push to `main` directly; merge by PR after team review. Never create a branch differing from an existing one only by letter case.
 - Base44 app: Exit_ProtocoL in the personal workspace "Workspace". `base44/config.jsonc` is tracked; `base44/.app.jsonc` is local only (in `.gitignore`). A fresh clone runs `base44 link` and picks the app.
 - Word documents stay off GitHub. Do not edit `docs/design/Mock_Interview*` (partner's file).
 - Do not change Level 1 behavior unless the step says so.
@@ -48,30 +54,36 @@ At the start of every task, read `CLAUDE.md`.
 - Allowed in screens: pure UI state (open panels, typed text before Submit, focus, scroll, animation drawn from rules data, sound playback, minimap toggle).
 - All randomness uses the seeded `Rng`. Allowed cosmetic randomness is marked with `// cosmetic-ok`.
 
-## Screen fixes queued (after refactor)
+## Screen fixes wanted (not built yet; from the Dec 6 audit of origin/base44-setup)
 
-- Points screen: show one number per stat with the type bonus already applied (bonus starts at 3, max 10, weak stat max 4).
-- Use "hearts" everywhere. Each type briefing shows that type's real drawback (Cooperative Empathy, Independent gift refusal, Contrarian caught rules).
+- Points screens: each stat shows three numbers from the start: the points the player placed, the type bonus, and the total (a bonus stat starts at 3: 1 free + 2 type bonus; max 10; weak stat max 4). This covers character creation, Stats Update, Graduation, and the Gauntlet settle chooser. None of them show all three today.
+- Type drawbacks: players must know their type's drawback before they pick it. The work-style picker (`V[3]`) shows each type's real drawback (Cooperative Empathy, Independent gift refusal, Contrarian caught rules). `ROLE_BRIEF` already shows all 3 after picking. How to Play is missing the Contrarian caught rules.
+- Player-facing "Host" text becomes "System Administrator" (Dec 6 audit: `game.js` lines 509, 576, 906, including `ADMIN_0` in the arrival tutorial). Do not change the host code in `rules/`. Marc, the Level 7 Host, stays.
+- Graduation text (Dec 6 audit: `game.js` line 857) wrongly says a secret path beats going idle. Fix it to match the buzzer rule: a completed second path counts only when the player presses the Gauntlet buzzer in time.
+- Use "hearts" everywhere (built; keep it that way).
 
 ## Base44 plan and multiplayer (decided)
 
 - For any multiplayer work, read `docs/net-protocol.md` first. Do not change it.
-- Build the single-player prototype with bots first (no Base44 credits). v1 is multiplayer via the Base44 backend CLI (not the app editor or Base Code): deploy our frontend files and run `rules/` inside a Base44 actor over WebSockets.
+- v1 is multiplayer via the Base44 backend CLI (not the app editor or Base Code): deploy our frontend files and run `rules/` inside a Base44 actor over WebSockets.
+- The plain site link runs the solo game locally in the browser, with bots and no server. A link with `?room=CODE` joins the shared game on the actor.
 - `Game.toJSON` / `fromJSON` is the actor's saved state (must capture all state because actors sleep after ~10 s); step deadlines become scheduled wakes; seeded `Rng` saves with the game.
 - `Game.nextWakeAt(now)` returns `{ at, reason }` (or `null`) for rule deadlines only; bots catch up via `onTickTo`; reason strings are for logs.
 - v1 sends every player the full `Game.toJSON()` snapshot (design A in `docs/net-protocol.md`). View privacy is parked for v1.
-- Login uses Base44 auth (old `@icstars.org` rule replaced; see Decided, not built yet: Base44 "invited users only"). Server must run `Attendance.check()` for every player. Dev jump (`Ctrl+Shift+1` to `7`): flag off in real game, on in test copy, never removed.
-- **Lobby and bots:** join with room code and login, then create character. (Old `@icstars.org` and Host Start replaced; see Decided, not built yet: invited users only, lobby starts only on the 120 s timer.) Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Dropped connections follow the idle rule (60 s + 15 s popup).
+- Login uses Base44 auth. The Base44 app is public (since Dec 2), so no invite is needed. Server must run `Attendance.check()` for every player.
+- **Lobby and bots:** join with room code and login, then create character. No host: the online lobby starts only on the 120 s timer (built). Solo (plain site link) has no lobby: the game starts as soon as the player clicks Confirm Stats. Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Dropped connections follow the idle rule (60 s + 15 s popup).
 - Client design A: screens keep calling `G` and `ME`. On Base44 these become a thin proxy that sends player actions to the actor and reads back that player's own view (about 55 call sites change).
 - Redeploy (actor): run `npm run build` if `rules/` changed, then `npm run build:actor`, the tests, a commit, then `base44 actors deploy`.
 - Redeploy (site): run `npm run build:site`, then `base44 site deploy`.
 - After any actor redeploy, test with a new room code (`TEST2`, `TEST3`, and so on). Old saved rooms may not load.
+- Base44's actor bundler renames classes. This once broke `instanceof` checks and crashed the actor's message queue (fixed in commit `52c7bcc`). Do not add new `instanceof` checks or checks on class names for `rules/` classes; follow the pattern from that fix. Any `rules/` change gets tested online on a new room code after the actor redeploy.
 - `net-client.js` is the network layer, not a screen file. It is on the `check_screen_rules` skip list (approved by Ben).
 
 ## Code structure and file map
 
 - `rules/*.js` are ES modules (`rules/package.json`) with no DOM or screen code. Keep every `import` and `export` on one line (`tools/build-rules.js`). `npm run build` joins them into `rules/rules.bundle.js` (global `EP`); never edit `rules.bundle.js` by hand.
 - `Game` is the front desk (`Bots` connects only via `onStart`/`beforeClose` hooks). `Player` owns `#attributes`, `#status`, `#pathTracker`, `#wallet` privately (`player.hearts` stays public). `MirrorTrial` owns `#lobby`, `#setup`, `#dance` privately (`rules/MirrorParts.js`, exported via `rules/index.js`); outside code calls only `MirrorTrial`.
+- **`game.js` rule:** Any code in `game.js` that a change touches moves to its own file in the same commit. Nothing new is added to `game.js`. New levels use `rules/LevelNParts.js`, `rules/levelNData.js`, and their own view file. A new screen file gets its `<script>` tag in `index.html` before `game.js`. When code moves, update the file map, the screen file list, and any "lives in `game.js`" line in this file in the same commit.
 - `Player.type` is a `CharacterType` object (`key` only for lookups/saves); never check `type === "coop"/"indep"/"contra"` outside `CharacterType`.
 - `Game.toJSON()` / `fromJSON()` save/restore full state (players/teams by id) and close passed timers at once. `Game` owns step timers as deadlines on an injected clock; expired timers start the next from their own deadline.
 
@@ -100,14 +112,14 @@ At the start of every task, read `CLAUDE.md`.
 | `Game` | Front desk enforcing step order, owning `Timer`, `Economy`, `Attendance`, `Round`, graduation, `board()`, `toJSON`/`fromJSON`. |
 | `CharacterType` | Base class + `Cooperative`, `Independent`, `Contrarian` (bonus, penalty, max, gift cost/refund, abilities, path). |
 
-- **File map:** `rules/` (ES module rules, `index.js`, `scenarios.js`, `mirrorData.js`, `MirrorParts.js`, `level4Data.js`, `Level4Parts.js`, `blindBuildData.js`, `Level5Parts.js`, `bugBashData.js`, `Level6Parts.js`, `gauntletData.js`, `gauntletBanks.js`, `Level7Parts.js`, `Level7Puzzles.js`, built `rules.bundle.js`); `pixel-art.js` (sprites, SVG art, icons); `world-map.js` (Floor 60 map, collision, doors, ghosts, minimap, room popups); `game.js` (session, nav, `V[0]`-`V[9]`, HUD, wiring); view files (`board.js`, `switch-view.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `geekweek-view.js`, `blindbuild-view.js`, `bugbash-view.js`, `exit-cutscenes.js`, `gauntlet-view.js`, `gauntlet-puzzles-view.js`, `judged-view.js`) shared by `index.html` and `pages/vote-test.html`.
+- **File map:** `rules/` (ES module rules, `index.js`, `scenarios.js`, `mirrorData.js`, `MirrorParts.js`, `level4Data.js`, `Level4Parts.js`, `blindBuildData.js`, `Level5Parts.js`, `bugBashData.js`, `Level6Parts.js`, `gauntletData.js`, `gauntletBanks.js`, `Level7Parts.js`, `Level7Puzzles.js`, built `rules.bundle.js`); `pixel-art.js` (sprites, SVG art, icons); `world-map.js` (Floor 60 map, collision, doors, ghosts, minimap, room popups); `game.js` (session, nav, `V[0]`-`V[9]`, HUD, wiring); `sound.js` (audio playback); `net-client.js` (network layer); `base44/actors/game` (Base44 actor); view files (`board.js`, `switch-view.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `geekweek-view.js`, `blindbuild-view.js`, `bugbash-view.js`, `exit-cutscenes.js`, `gauntlet-view.js`, `gauntlet-puzzles-view.js`, `judged-view.js`) shared by `index.html` and `pages/vote-test.html`.
 
 ## Test commands
 
 - `npm run build`: rebuild `rules/rules.bundle.js`; run after any change in `rules/`.
 - `npm run build:site`: rebuild `rules/rules.bundle.js` and copy the site files into `dist/` for `base44 site deploy`.
 - `npm test`: run all 29 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_team_count`, `check_team_switch`, `check_level7`, `check_gauntlet`, `check_gauntlet_puzzles`, `check_screen_rules`, `check_rules_guard`, `check_next_wake`, `check_actor`); run after every step.
-- `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, after `levels-4-6` merges into `screen-state-cleanup`, and when the team asks. Results are information only; a FAIL never blocks a step.
+- `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, once after the new Levels 1 and 2 are in, and when the team asks. Results are information only; a FAIL never blocks a step.
 - `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code.
 - `npm run baseline`: save fixed-seed baseline snapshot; never run unless the step says so, and explain any diff first.
 - `Tests/check_balance.js` (type gap target 1 to 3 points), `Tests/check_cheese.js` (cheese strategies), `Tests/check_teams.js` (team-size wins): balance checks, run only through `npm run test:balance`.
@@ -176,7 +188,7 @@ At the start of every task, read `CLAUDE.md`.
 - **Accusations:** 1/player/round vs teammate. Prompt always `"Suspect a teammate? Accuse or Skip."` (never imply sabotage). Correct: +1 pt at Stats Update, Auditor credit; caught Contrarian loses 0 pts, loses that round's Exploit/Skim, cannot sabotage next round on any team or later on catching team (switching allows again; Exploit never lost; disabled buttons show private reason). Wrong: accuser loses 1 from highest stat (tie order `Focus, Collaboration, Initiative, Grit, Composure`; Focus may negate; can glitch).
 - **Points:** Win 4, Loss 2, Glitched 1; bonuses: correct accusation +1, Skim, Cash Out. Round 7: 3 pts.
 - **Sign in/out and Anomalies:** Sign out keeps display name only (restored on next login with same email; look/tool/progress reset). 3 anomalies only: `ERROR` (capital L on sign-in), `WATCHER` (`ATTEMPT 02` badge), `LOOP` (SOP endless step left out). HUD and Glitch Report share count out of 3; ghosts (`USER_???`, `ATTEMPT_01`, `NULL`) give hints only and never count.
-- **Host (replaced; see Decided, not built yet):** no human host (System Administrator stays as story role). Old optional-host / Host Start rules are replaced; prototype keeps `Ctrl+Shift+H` Host Script preview until removed.
+- **Host:** no human host (built online; solo has no lobby). System Administrator stays as a story role. The host code left in `rules/` stays as is. The prototype keeps the `Ctrl+Shift+H` Host Script preview until removed.
 - **Graduation (Round 7):** Graduation, win/lose cutscenes, and the Graduation Gauntlet minigames (hidden on Stats Update until L7). 60 s placement timer (unplaced auto-placed), then 510 s Gauntlet; press the buzzer in time to win with total >= 26, every stat >= 2, and not Stuck, OR a completed second path (timing out or going idle loses: "Contract renewed"). Endings lock on `results()`.
 
 ### Judged trials: submissions and player vote (no level uses them now)
@@ -202,7 +214,8 @@ At the start of every task, read `CLAUDE.md`.
 ### Per-level clues, briefings, host script, end screens, dev jump
 - Ghost hints and tea guest stories live in `game.js` (`LEVEL_HINTS`; Lobby and Open Floor, text-only, no rule effect, L1 unchanged). Briefings live in `game.js` (`BRIEFINGS`). Host scripts live in `game.js` (`FAC`, `FAC_BY_LEVEL`).
 - After L1 Stats Update, continue to L2 (`G.startNextRound` -> Briefing). After L2 ("Sprint 1 Complete", with "Start Level 3" button) and L3 ("Presentation Day Complete"), show trial results, hearts, glitches (`x/2`), status, 5 stats, team wins, all-team standings, Replay, and Back to sign-in. Never show work styles or secret paths.
-- Dev jump: `Ctrl+Shift+1` to `7`, always on in prototype (forward fast-forwards; current/earlier starts a new game and fast-forwards).
+- **Final Results (decided Dec 6, built):** each player sees only their own ending (Graduated, a completed second path, or Contract renewed). Other players show only "Exited" or "Contract renewed", so no one's type or path is revealed.
+- Dev jump: `Ctrl+Shift+1` to `7` (forward fast-forwards; current/earlier starts a new game and fast-forwards). Flag off in the real game, on in the test copy; never removed.
 
 ### Progress board
 - Read-only, open anytime (including voting), driven by `Game.board()`.
@@ -216,17 +229,15 @@ Matches `Tests\v2_balance\sim_v2.py` (fixed seed for repeatable tests): Contrari
 
 These rules are approved, but the code does not do them yet. Do not build them unless your task says so.
 
-- No human host. The lobby starts only on the 120 s timer.
 - Level 1 briefing explains attendance and Ready: "Stay active. After 60 seconds with no input, a check-in pops up. Answer it within 15 seconds or you glitch." / "When asked, press Ready. The game waits for everyone."
 - Arrival tutorial (System Administrator) explains attendance and Ready: "One rule before you start. Stay active. Go quiet for a minute and I check on you. Miss my check-in and you glitch." / "When I ask if you're Ready, answer. The floor waits for everyone."
-- Final Results may show endings (Lifeline, Auditor, Exploit).
-- Login is Base44 "invited users only."
-- Shared walking on Open Floor is must-ship. It runs on its own channel, outside `Game` rules and the save.
-- Display names are unique, ignoring capitals. No other name rule.
+- Display names (decided Dec 6): letters and numbers only, real names allowed, unique ignoring capitals. No other name rule. Built: bots skip names a human uses. Not built: the actor rejects a duplicate human name on `hello` and `character`, and the screen shows that error. The code's block on real names gets removed.
 
 ## Parked (not in this build)
 
 - View privacy (per-player views).
+- Shared walking on Open Floor (players see each other walk): parked unless Ben approves a quick build. If built, it runs on its own channel, outside `Game` rules and the save.
+- Online bugs, not fixed yet (do not fix unless the task says so): an idle player lets a bots-only Ready pass (the fix touches idle and Ready rules and needs Ben's OK); reconnect and reload may be broken; joining the shared game from the plain site link (no `?room=`).
 - Host mode controls (replaced: no human host); difficulty dials (R6 cost 7, graduation 23); clue system and special abilities; engine auto-dials; no-repeat prompts across games (judged trials); Ollama prompt generation (judged trials); SOP click fix (the page scrolls while clicking steps, so steps can land in the wrong place).
 
 ## Known limits (do not try to fix now)
