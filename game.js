@@ -1,5 +1,4 @@
 /* ---------- code rain ---------- */
-const WORDS=["JavaScript","Python","HTML","CSS","React","Node.js","SQL","Git","GitHub","API","JSON","TypeScript","Java","C#","Bash","Linux","Docker","Azure","AWS","Cloud","Figma","UX","Agile","Scrum","Sprint","Backlog","Debug","Deploy","Commit","Merge","Excel","Power BI","Base44","flexbox","<div>","async","await","function()","const","return","import","console.log","for loop","if/else","null","true","404","localhost","README","DevOps","Jira","Wireframe","Data","Kanban","Retro","Standup"];
 const cv=document.getElementById("rain"),cx=cv.getContext("2d");let cols=[],rainOn=false,FS=20,lastT=0,sized=false;
 const pick=()=>WORDS[Math.floor(Math.random()*WORDS.length)]; // cosmetic-ok
 function sizeRain(){const d=Math.min(2,window.devicePixelRatio||1);cv.width=innerWidth*d;cv.height=innerHeight*d;cx.setTransform(d,0,0,d,0,0);FS=innerWidth<600?16:20;const n=Math.ceil(innerWidth/(FS*1.2));cols=Array.from({length:n},()=>({w:pick(),i:0,y:-Math.random()*innerHeight*1.2,gap:0}));sized=true} // cosmetic-ok
@@ -23,13 +22,8 @@ function setRain(level){
 addEventListener("resize",()=>{if(sized){sizeRain();if(!rainOn)staticRain()}});
 
 /* ---------- data ---------- */
-const A=[{k:"focus",n:"Focus"},{k:"collab",n:"Collaboration"},{k:"initiative",n:"Initiative"},{k:"grit",n:"Grit"},{k:"composure",n:"Composure"}];
 const AN=Object.fromEntries(A.map(a=>[a.k,a.n]));
-/* Rule data lives in rules/*.js. These tables only add display text. */
-const TYPE_TEXT={
-  coop:{blurb:"You lift the team. Strong at working with others and staying calm. Slower to jump in first.",pathDesc:"Cancel 1 teammate glitch with a gift in the gift window."},
-  indep:{blurb:"You lock in and push through. Strong focus and grit. Teamwork costs you more.",pathDesc:"Make 1 correct accusation yourself."},
-  contra:{blurb:"You question the system. Quick to act and hard to stop. Easier to rattle. Can sabotage.",pathDesc:"Get through 3 sabotage rounds without being caught."}};
+/* Rule data lives in rules/*.js; display text tables live in game-content.js. */
 /* ct is the rules CharacterType. Ask it (T().ct.canSabotage(), ...) instead of checking the type name. */
 const TYPES=Object.fromEntries(EP.CharacterType.all().map(ct=>[ct.key,{ct,n:ct.name,bonus:ct.bonus,pen:ct.penalty,path:ct.pathName,goal:ct.goal,...TYPE_TEXT[ct.key]}]));
 /* "1 heart per point", or "1 point costs 2 hearts, 2 points cost 3" */
@@ -37,172 +31,9 @@ const giftCostText=ct=>ct.giftCost(1)===1&&ct.giftCost(2)===2?"1 heart per point
 const ROUNDS=EP.Round.LEVELS.map(l=>({n:l.n,name:l.name,a:l.attr,c:l.cost}));
 const SOP=EP.Trial.SopTrial.STEPS;   // the coffee SOP lives in the rules (Trial.SopTrial)
 const DECOY=EP.Trial.SopTrial.ENDLESS;
-const CLUES=[
-  {level:1,id:"L",kind:"ERROR",where:"Sign-in screen",found:"The title ends in a capital L. Systems don't make typos by accident.",hint:"Something on the very first screen was spelled wrong."},
-  {level:1,id:"id",kind:"WATCHER",where:"Your badge",found:"Your intern ID says ATTEMPT 02. You have been here before.",hint:"Your badge flickered. Did you read it closely?"},
-  {level:1,id:"loop",kind:"LOOP",where:"SOP trial",found:"One SOP step told you to repeat forever. You left it out.",hint:"One step in the procedure didn't belong."}];
-/* Anomalies: the 3 CLUES above are the only ones that count. Ghosts give hints only. */
+/* Anomalies: the 3 CLUES (game-content.js) are the only ones that count. Ghosts give hints only. */
 const anomaliesFound=()=>G&&ME?G.anomaliesFor(ME).length:0;
-const STEPS=["Sign in","Menu","Wardrobe","Work style","Arrival","Briefing","Open Floor","Trial","Glitch Report","Stats Update"];
-const FAC=[
-  ["Players sign in with their i.c.stars email and the join code you give them.","Do NOT mention a simulation. If anyone asks about the capital L, say: \"Please report any issues to IT.\""],
-  ["Tell everyone to press PLAY. How to Play is the onboarding packet; give the room 3 minutes with it."],
-  ["About 5 minutes in the wardrobe. Names: letters, numbers and spaces only. No real names."],
-  ["Work style is secret. Remind players: never tell anyone your type or your numbers.","Everyone ends with 24 total points and 3 hearts."],
-  ["Intermission in All Skate. Teams of 4. Move players between teams if needed, then start Level 1."],
-  ["Reveal: Boot Up tests Grit. Every player pays 2 Grit after the trial."],
-  ["Open Floor: players walk the office. Breakout Room = sabotage a teammate (Contrarians). High Tea = network with a guest for a hint. All Skate = reflect and plan. Conference Room has the emergency button. Kitchen = gift any teammate (also in the gift window).","Live game: ~3 minutes. Demo timer: 90 seconds."],
-  ["Teams play the SOP challenge (coffee). Each team scores 1 point per step in the right place, +1 if they leave out the endless step. The top half of teams win."],
-  ["All-hands meeting in the Conference Room. Each player may accuse one teammate.","Then open the 30-second gift window. Glitches lock in when it closes."],
-  ["Win = 4 points, Loss = 2, glitched = 1. Bonuses: correct accusation +1, Skim, Cash Out. Players place points before the next trial is revealed. Hearts refill by 1."]];
-const MEMOS=[["From: Management","Performance reviews are mandatory. Exit is not guaranteed."],["From: IT","We are aware of a typo on the sign-in screen. It is not a typo."],["From: Facilities","The Kitchen coffee machine has been restocked. Again. And again. And again."]];
-
-/* Per-level briefing, ghost/tea hint, and host script tables (keyed by level 1 to 7). */
-const BRIEFINGS={
-  1:{
-    header:"System Briefing · Level 1",
-    title:"Boot Up: Team Week",
-    memo:"Your first client, a national medical supply company, has sent a Request for Proposal. Before Sprint 1 starts on Sep 8, your team must show it has the grit to see a task through: write a Standard Operating Procedure everyone can follow.",
-    phase:"Weeks 1–2: Team Week, teams formed, Medline RFP, SOP challenge",
-    workshops:"LW2A Know Your Lens · LW2B Team Agreement",
-  },
-  2:{
-    header:"System Briefing · Level 2",
-    title:"Sprint 1: Back-Plan the Demo",
-    memo:"Medline wants a demo in 4 days. Your team has more work than time. Each of you holds part of the client brief. Share what you know, pick the 2 tasks that matter, and put them in order. Plans change. Stay alert.",
-    phase:"Weeks 2–4 (Sep 8 – Sep 25)",
-    workshops:"LW3A Perception vs. Intent · LW3B Roles + Handoff · BW3B Prioritize Under Pressure · W3A 14-Week Budget · BW4A Credibility in Writing · BW4B Tell the Story · LW4A Act on Purpose Under Pressure · W4A Emotional Patterns Map",
-  },
-  3:{
-    header:"System Briefing · Level 3",
-    title:"The Mirror: Presentation Day",
-    memo:"Today you present to Medline. The call opens in 30 seconds. Every active member must connect before the doors close, or the room empties and your team scores zero. Once you're in, crews are drawn at random. Setup Crew runs the steps in order: cables, sound, mic, deck, Q&A. Dance Crew keeps the audience awake. Attention drains from the moment showtime starts. Finish fast and finish clean.",
-    phase:"Week 5 (Oct 1): Medline presentation and Q&A feedback",
-    workshops:"Q&A prep · Presentation review",
-  },
-  4:{
-    header:"System Briefing · Level 4",
-    title:"Geek Week: Testing Challenge",
-    memo:"Medline's review board meets at the end of the week, and the incident reports are still sitting in the database. Pull them up: complete each query by filling the blanks with the right keywords in the right clause order, then Check your work. A wrong check costs one mistake. The trial ends when the timer runs out, not a second before. Step up and close the gap.",
-    phase:"Week 6 (Oct 5 – Oct 9): Geek Week, incident report pull for the Medline review",
-    workshops:"LW6A Adaptability · LW6B Team Inclusion Audit · BW6B Organize for Outcomes · W6A Reframing for Growth",
-  },
-  5:{
-    header:"System Briefing · Level 5",
-    title:"Sprint 2: Blind Build",
-    memo:"Signal needs its landing page today. One of you has seen the client's design. Everyone else has not. Client: watch the page and send hints. Builders: tune your section until it matches. The client may change their mind. Stay in sync.",
-    phase:"Sprint 2, Oct 5 – Oct 30",
-    workshops:"",
-  },
-  6:{
-    header:"System Briefing · Level 6",
-    title:"Sprint 3: Bug Bash",
-    memo:"Final testing found bugs in the build. Each of you gets your own set of 5 broken lines of code. Find the piece that broke, then pick the fix. Every wrong try costs points. The trial ends when the timer runs out.",
-    phase:"Sprint 3, Nov 2 – Nov 27",
-    workshops:"",
-  },
-  7:{
-    header:"System Briefing · Level 7",
-    title:"Graduation: Final Performance Review",
-    memo:`Week 14. Floor 60 reaches its final review. Place your final 3 points and face the exit check: ${EP.Player.GRAD_TOTAL} or more total points, every attribute at least ${EP.Player.GRAD_MIN}, and not Stuck. A completed secret path also counts as a win.`,
-    phase:"Week 14 (Nov 30 – Dec 1): Dry run and final Medline presentation",
-    workshops:"Final Performance Review",
-  },
-};
-const LEVEL_HINTS={
-  1:{
-    ghosts:{
-      "USER_???":"Did you read your badge? Read it again.",
-      "ATTEMPT_01":"The coffee step that never ends... leave it out.",
-      "NULL":"Someone on Team Wren keeps slipping into the Breakout Room.",
-    },
-    tea:"When I wrote my first SOP, I put in a step that never ended. A good procedure has no step that sends you in circles. If a step never ends, it doesn't belong.",
-  },
-  2:{
-    ghosts:{
-      "ATTEMPT_01":"We locked our plan in early. Then the client changed everything.",
-      "NULL":"Not every note is true. Check who wrote it.",
-      "USER_???":"The news comes halfway through. Only one of you hears it first.",
-    },
-    tea:"On my first sprint, we committed to a plan on day one. Halfway through, our vendor went down and the plan was dead. Now I wait for the news before I commit. And whoever hears it first tells everyone.",
-  },
-  3:{
-    ghosts:{
-      "USER_???":"The doors closed with one of us still outside. They don't wait for stragglers. Neither does the client.",
-      "ATTEMPT_01":"I grabbed the first deck I saw. Draft. Wrong version. The client only trusts what they signed.",
-      "NULL":"Seventy to eighty-five. Louder is not better. When the crowd roars, pull the sound down.",
-    },
-    tea:"My first client demo, the projector cable didn't fit. We had tested everything except the room. Now I check the setup first, I keep the signed version of the deck in one place, and I know the client's problem cold before anyone asks me a question. A presentation fails in the setup long before it fails on stage.",
-  },
-  4:{
-    ghosts:{
-      "USER_???":"Every word you need is in the bank. The order is the whole answer.",
-      "ATTEMPT_01":"I burned a mistake checking too soon. Fill every blank, read it once, then Check.",
-      "NULL":"Filter first. Group second. Count before you sort. The database rewards patience.",
-    },
-    tea:"My first review board, I pulled every record in the system and sorted it at my desk. They only wanted the open cases. Now I filter before I group and count before I sort, and I never check my work in a rush. A wrong check costs more than a slow one.",
-  },
-  5:{
-    ghosts:{
-      "USER_???":"The client sees the design. You do not. Listen to the words, not the noise.",
-      "ATTEMPT_01":"We all moved at once. Nobody knew which change helped.",
-      "NULL":"The design can change. Check again before the end.",
-    },
-    tea:"When you cannot see the target, small steps and clear feedback beat big guesses.",
-  },
-  6:{
-    ghosts:{
-      "USER_???":"One floor left. Check your numbers before the final bell.",
-      "ATTEMPT_01":"Five points is a steep price if your Focus is thin.",
-      "NULL":"Every round counts toward who leaves Floor 60.",
-    },
-    tea:"At hand-off, the client only keeps what works cleanly. Cut the noise and ship what stands on its own.",
-  },
-  7:{
-    ghosts:{
-      "USER_???":`Every attribute at ${EP.Player.GRAD_MIN} or higher. Total ${EP.Player.GRAD_TOTAL}. Do the math.`,
-      "ATTEMPT_01":"The elevator remembers everyone who stayed.",
-      "NULL":"Even if the numbers miss, a second path still opens the door.",
-    },
-    tea:"There is no trick left on Floor 7. Either the record holds together or the contract renews.",
-  },
-};
-const FAC_BY_LEVEL={
-  1:{
-    5:FAC[5],
-    7:FAC[7],
-  },
-  2:{
-    5:["Reveal: Sprint 1 tests Collaboration. Every player pays 3 Collaboration after the trial."],
-    7:["Teams play Split Brief (Collaboration, cost 3). Each player gets private brief cards and can share up to 3 team notes (80 characters max).","Teams pick 2 tasks in order on the board. Halfway through the 180-second timer (at 90s), one active player per team gets a twist card.","Post-twist scoring is out of 5. Ties after influence break to the earliest Lock In after the twist fired, then random. Top half win."],
-  },
-  3:{
-    5:["Level 3. Presentation Day. Read the memo. You present to the Medline client today."],
-    7:{
-      lobby:["Doors open. Connect to the call in the next 30 seconds. Anyone left outside, the whole team fails."],
-      showtime:["Crews are locked. Setup, work your steps in order. Dancers, keep the room awake. Attention is draining. Go."],
-    },
-  },
-  4:{
-    5:["Reveal: Geek Week tests Initiative. Every player pays 4 Initiative after the trial."],
-    7:["Teams play Geek Week (Initiative, cost 4). Each player gets their own queue of SQL puzzles: tap a keyword tile to fill the next blank, tap a filled blank to send it back, Check submits. A right answer moves to the next puzzle, a wrong one costs one mistake. The trial runs the full 3 minutes and never ends early.","Score is puzzles solved, averaged across the team, out of 15, plus light stat influence. Ties break to fewer team mistakes, then random. Top 2 of 4 teams win."],
-  },
-  5:{
-    5:["Reveal: Sprint 2 tests Composure. Every player pays 4 Composure after the trial."],
-    7:["Teams play Blind Build (Composure, cost 4). One teammate is the client and sees the target page settings. Every other teammate is a builder and owns one page section (color, alignment and size sliders), but never sees the targets: the client sends distance words (correct, very close, close, off, far, way off) with an optional closer or further trend, one hint every 2 seconds. With 60 seconds left the client changes their mind on one setting.","Score is how close every slider lands, averaged across the team as a percent out of 100, plus light stat influence. Ties break random. The trial runs the full 150 seconds. Top half win."],
-  },
-  6:{
-    5:["Reveal: Sprint 3 tests Focus. Every player pays 5 Focus after the trial."],
-    7:["Teams play Bug Bash (Focus, cost 5). Each player gets their own 5 code puzzles (2 easy, 2 medium, 1 hard): click the broken piece, then pick 1 of 3 fixes. The trial runs the full 150 seconds.","A fixed puzzle scores 100 minus 15 per wrong try (never below 25); an unfixed one scores 0. Team score is the average of all its players, plus light stat influence. Ties break random. Top half win."],
-  },
-  7:{
-    5:["Final review: no trial cost. Players go straight to Graduation to place their final 3 points."],
-    9:[`Graduation check: ${EP.Player.GRAD_TOTAL}+ total points, every attribute ${EP.Player.GRAD_MIN}+, not Stuck, or a completed secret path. Lock in final points or wait out the 60-second timer to see endings.`],
-  },
-};
 const currentLevel=()=>G&&G.level?G.level:1;
-/* Level 7: once All Skate is done, ATTEMPT_01 says this instead of the level hint. */
-const GAUNTLET_ATTEMPT_LINE="Attempt 1 is logged and fades away. Pursue Attempt 2.";
 function ghostHint(name){if(name==="ATTEMPT_01"&&G&&ME&&G.level===7&&G.gauntletView){const gv=G.gauntletView(ME);if(gv&&gv.started&&gv.rooms&&["settled","skipped"].includes(gv.rooms[1].status))return GAUNTLET_ATTEMPT_LINE}const h=LEVEL_HINTS[currentLevel()]||LEVEL_HINTS[1];return (h.ghosts&&h.ghosts[name])||LEVEL_HINTS[1].ghosts[name]||"";}
 function teaHint(){const h=LEVEL_HINTS[currentLevel()]||LEVEL_HINTS[1];return h.tea||LEVEL_HINTS[1].tea;}
 function facLines(step,level,phase){const byLv=FAC_BY_LEVEL[level],entry=byLv&&byLv[step];if(entry&&!Array.isArray(entry)){const p=phase||(G&&G.mirrorPhase?G.mirrorPhase():null);if(p==="lobby")return entry.lobby;if(p==="reveal"||p==="showtime")return entry.showtime;return [...entry.lobby,...entry.showtime]}return entry||FAC[step]||[];}
@@ -429,11 +260,6 @@ function updateNav(){
 }
 
 /* ---------- chrome ---------- */
-const TIMER_LABELS={
-  intermission:"Intermission",openFloor:"Open Floor",
-  sop:"The Trial",splitBrief:"The Trial",mirrorLobby:"The Trial",mirrorReveal:"The Trial",mirrorShowtime:"The Trial",geekWeek:"The Trial",blindBuild:"The Trial",bugBash:"The Trial",writing:"The Trial",
-  glitchReport:"Glitch Report",giftWindow:"Gift Window",statsUpdate:"Stats Update",graduation:"Graduation",gauntlet:"Graduation Gauntlet"
-};
 function drawHud(){
   const h=$("#hud");
   const cin=S.step===4&&!S.arrived;
@@ -506,7 +332,7 @@ V[0]=()=>{
   <div class="idcard"><div class="strip"><b>Employee access</b><span>i.c.stars only</span></div>
   <form id="signForm" novalidate>
     <div class="field"><label for="em">i.c.stars email</label><input type="email" id="em" autocomplete="email" placeholder="you@icstars.org" value="${esc(S.email)}"></div>
-    <div class="field"><label for="jc">Join code</label><input type="text" id="jc" autocomplete="off" placeholder="FROM YOUR HOST" value="${esc(S.code)}" style="text-transform:uppercase"></div>
+    <div class="field"><label for="jc">Join code</label><input type="text" id="jc" autocomplete="off" placeholder="FROM YOUR SYSTEM ADMINISTRATOR" value="${esc(S.code)}" style="text-transform:uppercase"></div>
     <div class="err" id="signErr" role="alert"></div>
     <button class="btn red" type="submit">Clock in</button>
     <div class="row" style="justify-content:space-between"><span class="label">Demo code: CYCLE60</span><span class="barcode" style="width:120px"></span></div>
@@ -527,13 +353,10 @@ function badgeCard(){const idn=String(((S.name.length*37)+S.email.length*11)%900
    <span><span class="k">Level</span><br><span class="v">${lv}</span></span><span><span class="k">XP · ${dn} of 7 levels</span><div class="xp"><i style="width:${Math.round(dn/7*100)}%"></i></div></span>
   </div></div><div class="row" style="justify-content:center"><button class="btn outline" id="toWardrobe">Change look</button><button class="btn outline" id="toName">Change name</button></div>`}
 function packet(){return `<div style="display:grid;gap:12px">
-  <div class="memo"><span class="label">Onboarding packet · Cycle 60</span><p>You've been given a second chance: a 14-week tech internship. Everything here looks normal. Learn fast, support your team and pass each review. Complete all 7 phases and pass your final <b>Performance Review</b> to exit. Interns who don't qualify are kept on for another contract.</p>
-  <p style="font-family:var(--code);font-size:1.2rem;color:var(--red2)">&gt; note: exit_conditions could not be located. Continue anyway.</p></div>
-  <div class="cols"><div class="panel"><span class="chip b">5 attributes</span><p>Focus, Collaboration, Initiative, Grit and Composure. Each review tests one and costs points from it.</p></div>
-  <div class="panel"><span class="chip r">3 hearts</span><p>They cover you when an attribute runs short. Refill 1 per round.</p></div>
-  <div class="panel"><span class="chip p">Glitches</span><p>Below 0 and you glitch. A teammate's gift can save you. Glitch twice and you're stuck.</p></div>
-  <div class="panel"><span class="chip g">To exit</span><p>By Level 7: ${EP.Player.GRAD_TOTAL}+ total points, every attribute ${EP.Player.GRAD_MIN}+, not stuck.</p></div></div>
-  <div class="panel"><span class="label">Work style extras</span><div class="cols"><div><b>Skim (Contrarian)</b><p class="hint">+1 point for each round you sabotage and nobody catches you. Up to ${EP.Player.SKIM_MAX} per game.</p></div><div><b>Cash Out (Independent)</b><p class="hint">Once per game at Stats Update, with full hearts: trade ${EP.Player.CASHOUT_COST} hearts for 1 point.</p></div><div><b>Heart loss (Cooperative)</b><p class="hint">When a teammate's glitch locks in, each Cooperative on the team loses 1 heart.</p></div><div><b>Gifts to Independents</b><p class="hint">Independents cannot accept gifts. A gift to one comes back to you as a decline, and your hearts return.</p></div></div></div>
+  <div class="memo"><span class="label">${HOW_TO_PLAY.label}</span><p>${HOW_TO_PLAY.intro}</p>
+  <p style="font-family:var(--code);font-size:1.2rem;color:var(--red2)">${esc(HOW_TO_PLAY.note)}</p></div>
+  <div class="cols">${HOW_TO_PLAY.cards.map(c=>`<div class="panel"><span class="chip ${c.chip}">${c.title}</span><p>${c.text}</p></div>`).join("")}</div>
+  <div class="panel"><span class="label">${HOW_TO_PLAY.extrasLabel}</span><div class="cols">${HOW_TO_PLAY.extras.map(x=>`<div><b>${x.title}</b><p class="hint">${x.text}</p></div>`).join("")}</div></div>
   <div class="panel tw"><table class="levels"><thead><tr><th>Level</th><th>Phase</th><th>Tests</th><th>Cost</th></tr></thead><tbody>
   ${ROUNDS.map(r=>`<tr><td class="n">${r.n}</td><td>${r.name}</td><td>${r.a?"Revealed at briefing":"Final review"}</td><td class="n">${r.n===1?r.c:r.c?"?":"0"}</td></tr>`).join("")}
   </tbody></table></div></div>`}
@@ -573,7 +396,7 @@ V[2]=()=>{const t=S.tab,a=S.av;let left="",nm="",tag="Equipped";
     </div>
   </div></div>`};
 
-V[3]=()=>{const left=spendLeft(),P=EP.Player,CT=EP.CharacterType;return `<div><span class="chip p">Secret</span><h2 style="margin-top:8px">Pick your work style</h2><p class="hint" style="margin-top:6px">Only you and the host see this. Other players only see your character, name, team and status.</p></div>
+V[3]=()=>{const left=spendLeft(),P=EP.Player,CT=EP.CharacterType;return `<div><span class="chip p">Secret</span><h2 style="margin-top:8px">Pick your work style</h2><p class="hint" style="margin-top:6px">Only you and the System Administrator see this. Other players only see your character, name, team and status.</p></div>
 <div class="types">${Object.entries(TYPES).map(([k,t])=>`<button class="type" data-type="${k}" aria-pressed="${S.type===k}" ${S.maxStep>=5?"disabled":""}><h3>${t.n}</h3><span style="opacity:.9">${t.blurb}</span>
   <span class="row" style="gap:6px">${t.bonus.map(b=>`<span class="tag b">+${P.BOOST} ${AN[b]}</span>`).join("")}<span class="tag p">${AN[t.pen]} max ${CT.PEN_MAX}</span></span>
   <span style="opacity:.9;font-size:.92rem"><b>Secret path · ${t.path}:</b> ${t.pathDesc}</span></button>`).join("")}</div>
@@ -774,7 +597,6 @@ function bindIncoming(){$$("[data-ans]").forEach(b=>b.onclick=()=>{if(!G.answerG
 function caughtNotices(){return R().caughtOn.map(q=>`<div class="toast"><b>&gt; CAUGHT:</b> ${esc(q.name)} was caught sabotaging. They cannot sabotage this team again.</div>`).join("")}
 /* The first time any glitch locks in, a background character quietly leaves the program.
    Pressure and real life, never a failure, never a real intern's name. Shows once per session. */
-const GLITCH_FAREWELL={who:"ATTENDANT_06",line:"station 06 is dark. The pressure off the floor got to be a lot, so they stepped out to take care of real life. No strike, no mark. Their chair stays theirs."};
 function glitchFarewellHTML(){
   if(!G||S.farewellShown)return"";
   if(!G.players.some(p=>p.glitches>0))return"";
@@ -854,7 +676,7 @@ V[9]=()=>{
     <p class="hint">Graduation ends when the 60-second timer runs out. Unplaced points go in automatically.</p>
     ${pointBuyHTML()}`}
     <div class="cols"><div class="panel"><span class="label">Graduation check</span>${gradChecks()}</div>
-    <div class="panel"><span class="label">Status</span>${flag(status())}<span class="hint">${ME.idle?"Idle at results counts as Contract renewed unless a secret path is complete.":"Be active when results lock in to graduate."}</span></div>
+    <div class="panel"><span class="label">Status</span>${flag(status())}<span class="hint">${ME.idle?"A completed second path counts only if you press the Gauntlet buzzer in time. Running out of time or going idle means Contract renewed.":"Be active when results lock in to graduate."}</span></div>
     <div class="panel"><span class="label">Secret path · ${t.path}</span><span>${ME.pathDone?"Complete. This counts as a win.":`Progress ${ME.pathProgress} / ${t.goal}`}</span></div></div>`;
   }
 return `<div><span class="chip g">Stats Update</span><h2 style="margin-top:8px">Level ${R().n} complete, ${esc(S.name)}</h2></div>
@@ -903,23 +725,11 @@ function elevatorScene(){const open=S.arr!=="elev",opening=open&&!S.doorsDone;
   <g transform="translate(880 250)"><rect x="-30" y="-10" width="64" height="150" rx="8" fill="#2a3140" stroke="#0b0e13" stroke-width="5"/>${[0,1,2,3,4,5].map(i=>`<circle cx="${i%2?16:-12}" cy="${14+Math.floor(i/2)*40}" r="10" fill="${i===5?"#e0394d":"#cbd3dc"}" stroke="#0b0e13" stroke-width="3"/>`).join("")}</g>
   </svg>
   ${S.arr==="elev"?`<div class="cinecap">Connecting<span class="dotsanim">...</span></div>`:""}
-  ${S.arr==="admin"?vnBox("ADMIN_0","Host",adminPortrait(),ADMIN_LINES[S.arrLine],S.arrLine,ADMIN_LINES.length):""}
+  ${S.arr==="admin"?vnBox("ADMIN_0","System Administrator",adminPortrait(),ADMIN_LINES[S.arrLine],S.arrLine,ADMIN_LINES.length):""}
   ${S.arr==="role"?roleBrief():""}
   ${S.arr==="elev"||S.arr==="admin"?`<button class="btn soft sm cineskip" id="skipIntro">Skip intro ▶</button>`:""}
   ${S.arr==="spawn"?`<div class="spawn"><div class="spfig">${avatarSVG(S.av,{label:S.name})}</div><span class="sptxt">SPAWNING ${esc(S.name.toUpperCase())} · FLOOR 60</span></div>`:""}
   </div>`}
-const ADMIN_LINES=[
-  "Welcome to Floor 60. You don't remember the elevator ride. No one ever does.",
-  "You agreed to all of this. You signed. You just don't remember signing.",
-  "Out there, you are someone else. In here, you are an intern. The two of you will not meet.",
-  "This is a 14-week internship. Seven floors. Every floor ends in a review, and every review costs you something.",
-  "Pass all seven and the exit opens. Fail, and your contract is renewed. Indefinitely.",
-  "You'll see things on this floor that aren't on the org chart. Don't follow them. Listen to them.",
-  "You chose your work style. Your orientation lead will brief you now."];
-const ROLE_BRIEF={
-  coop:{lead:2,lines:["Hey, Cooperative! I'm Meep. On this floor you're the glue.","Your gifts cost only 1 heart per point. Gift any teammate during Open Floor or the gift window. A gift can pull a glitching teammate back to safety.","Watch out: you're slow to take Initiative. It caps at 4. And when a teammate's glitch locks in, you lose a heart too.","Your secret path is Lifeline. Cancel 1 teammate glitch with a gift and you win your own way, even if the floor goes badly."],face:"Collaboration +2 · Composure +2",weak:"Initiative caps at 4",watch:"A teammate's locked glitch costs you a heart."},
-  indep:{lead:3,lines:["Signal received, Independent. I'm Projection.","You're strongest at Focus and Grit. You'll carry trials others can't.","Collaboration costs you more. 1 gift point costs 2 hearts, 2 points cost 3. And you can't accept gifts.","Your secret path is Auditor. Make 1 correct accusation yourself. Once per game, with full hearts, you can Cash Out 2 hearts for 1 point."],face:"Focus +2 · Grit +2",weak:"Collaboration caps at 4",watch:"Someone on your team may be sabotaging."},
-  contra:{lead:1,lines:["So. You don't trust the system either. Good. I'm SYS-ADMIN 02.","From the Breakout Room you can sabotage a teammate. The first one each round costs 1 heart and drains 2 points.","At every all-hands, each teammate can accuse one person. Get caught and that round does not count. You cannot sabotage on any team next round, and never again on the team that caught you.","Your secret path is Exploit: 3 sabotage rounds nobody catches. Each uncaught round also pays +1 point, up to 2. Stay calm. Your Composure caps at 4."],face:"Initiative +2 · Grit +2",weak:"Composure caps at 4",watch:"Don't be the one who's always near the Breakout Room."}};
 function vnBox(who,role,portrait,line,i,n,extra=""){return `<div class="vn"><div class="vnp">${portrait}</div><div class="vnt"><div class="vnh"><b>${who}</b><span class="chip b">${role}</span></div><p class="vnl">${esc(line)}</p>${extra}<div class="vnf"><span class="dots">${Array.from({length:n},(_,j)=>`<i class="${j<=i?"on":""}"></i>`).join("")}</span><span class="label">Press Continue</span></div></div></div>`}
 function roleBrief(){const rb=ROLE_BRIEF[S.type],d=DIALOGS[rb.lead],t=T();
   const dossier=`<div class="dossier"><span><b>Strengths</b>${rb.face}</span><span><b>Weakness</b>${rb.weak}</span><span><b>Gifts</b>${giftCostText(t.ct)}</span><span><b>Secret path</b>${t.path}</span><span class="w"><b>Watch for</b>${rb.watch}</span></div>`;
@@ -1126,10 +936,6 @@ addEventListener("keydown",e=>{if(!DEV_JUMP)return;const lv=devJumpLevel(e);if(!
    Dev only, like the dev jump: Ctrl+Shift+8 = the Host's riddle, Ctrl+Shift+9 = the win cutscene,
    Ctrl+Shift+L (or Ctrl+Shift+0) = the lose cutscene (also devHostRiddle(), devExitCutscene("win" | "lose")).
    Previews only read the game; they never change it. */
-const HOST_LINES=[
-  "Welcome, intern! Rules in a riddle: run alone, room by room, in order. Solve one, pay a point from a stat you pick, place your reward where you like.",
-  "Too many mistakes? You may skip, but the reward slips away. The clock reads 8:30, so don't delay.",
-  "Every build begins the same: align your team before you aim. Roll to the room that skates with no wheels."];
 const HOST_AT={x:420,y:740};
 let hostLine=0;
 function hostMapSVG(){

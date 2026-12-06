@@ -7,6 +7,7 @@ const path = require("path");
 const ROOT = path.join(__dirname, "..");
 
 const REQUIRED_SCREEN_FILES = [
+  "game-content.js",
   "game.js",
   "world-map.js",
   "pixel-art.js",
