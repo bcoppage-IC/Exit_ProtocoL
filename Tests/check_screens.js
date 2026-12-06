@@ -5279,7 +5279,7 @@ async function level7GauntletCases() {
   /* JV at 180 s */
   place("hightea"); await sleep(20);
   check("High Tea: the sponsor, the opening story, the fact story and the flowchart; only connected boxes are clickable",
-    !!$(".gt-p-escapeLoop") && !!$(".gt-sponsor svg") && /When I wrote my first SOP/.test($(".gt-quote").textContent) && !!$(".gt-story") && $$("[data-gt-fbox]").length >= 8 && $$("[data-gt-fbox]:not([disabled])").length === 1);
+    !!$(".gt-p-escapeLoop") && !!$(".gt-sponsor svg") && /In the shelter, one bag never fit/.test($(".gt-quote").textContent) && !!$(".gt-story") && $$("[data-gt-fbox]").length >= 8 && $$("[data-gt-fbox]:not([disabled])").length === 1);
   at(180); await sleep(30);
   const wins = () => $$(".gt-win").length;
   check("JV pops on screen with 5 fake windows that block everything else", !!$(".gt-jvsprite") && /JV/.test($(".gt-jvsprite").textContent) && wins() === 5 && w.eval("GauntletView.freeze() && !useAction().ok") && !$(".gt-p-escapeLoop"));

@@ -6218,7 +6218,7 @@ return Level4Data;
 const GeekWeekTrial = (() => {
 /* Level 4 Geek Week: timed fill-in-the-keyword SQL puzzles (replaces the Level 4 AutoTrial placeholder).
    Each player gets their own puzzle queue. The queue order comes from a pure hash of a saved seed
-   snapshot (like SopTrial.#pileSeed), so it costs zero Rng draws and Levels 1 to 3 stay identical.
+   snapshot (a pure hash of the saved seed), so it costs zero Rng draws and Levels 1 to 3 stay identical.
    Player score = puzzles solved. Team score = average solved across team members. Top half win.
    Ties break hidden: fewer team mistakes first, then a seeded draw.
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -7602,7 +7602,7 @@ const GAUNTLET_BANKS = {
 
   hightea: {
     title: "Escape the Loop",
-    opening: "When I wrote my first SOP, I put in a step that never ends. A good procedure has no step that sends you in circles. If a step never ends, it doesn't belong.",
+    opening: "In the shelter, one bag never fit, no matter how you turned it. A procedure works the same way. If a step sends you in circles, it doesn't belong. Leave it out.",
     prompt: "Follow the flowchart from Start to Done. Use the story's facts at every question.",
     charts: [
       { story: "The client meeting is at 2 in the Conference Room. The slides were approved this morning. The projector bulb burned out yesterday, and nobody has replaced it.",

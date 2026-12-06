@@ -146,7 +146,7 @@ const GAUNTLET_BANKS = {
 
   hightea: {
     title: "Escape the Loop",
-    opening: "When I wrote my first SOP, I put in a step that never ends. A good procedure has no step that sends you in circles. If a step never ends, it doesn't belong.",
+    opening: "In the shelter, one bag never fit, no matter how you turned it. A procedure works the same way. If a step sends you in circles, it doesn't belong. Leave it out.",
     prompt: "Follow the flowchart from Start to Done. Use the story's facts at every question.",
     charts: [
       { story: "The client meeting is at 2 in the Conference Room. The slides were approved this morning. The projector bulb burned out yesterday, and nobody has replaced it.",
