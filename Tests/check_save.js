@@ -278,7 +278,11 @@ ok("final endings match the game that never reloaded", sameEndings);
 const ALL_STEPS = ["intermission", "briefing", "openFloor", "trial", "glitchReport", "giftWindow", "lockIn", "statsUpdate", "graduation"];
 ok("saved and loaded at every round step", ALL_STEPS.every(s => stepsSaved.has(s)), [...stepsSaved].join(", "));
 /* The writing timer belongs to judged trials; no level is judged now (Level 6 is Bug Bash), so it cannot run. */
-const ALL_TIMERS = Object.keys(Game.TIMER_SECONDS).filter(n => n !== "writing" || EP.Round.LEVELS.some(l => l.trialKind === "judged"));
+/* The shelter timer belongs to the new Level 1 Fallout Shelter, not wired in yet, so it cannot run.
+   Remove this skip when the shelter trial is wired into Level 1. */
+const ALL_TIMERS = Object.keys(Game.TIMER_SECONDS)
+  .filter(n => n !== "writing" || EP.Round.LEVELS.some(l => l.trialKind === "judged"))
+  .filter(n => n !== "shelter" || EP.Round.LEVELS.some(l => l.trialKind === "shelter"));
 ok("saved and loaded while every timer was running", ALL_TIMERS.every(s => timersSaved.has(s)), [...timersSaved].join(", "));
 
 /* ----- 2. passed deadlines ----- */

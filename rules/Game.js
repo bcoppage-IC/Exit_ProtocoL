@@ -72,6 +72,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      geekWeek        Level 4 Trial, 180 s SQL puzzles       ends: closeGeekWeek (never closes early)
      blindBuild      Level 5 Trial, 150 s client hints      ends: closeBlindBuild (never closes early)
      bugBash         Level 6 Trial, 150 s code puzzles      ends: closeBugBash (never closes early)
+     shelter         new Level 1 (not wired in), 120 s      ends: closeShelter (never closes early)
      writing         judged trials (no level uses one now)  ends: closeWriting
      glitchReport    until accusations close                ends: closeGlitchReport
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
@@ -89,6 +90,7 @@ const TIMER_SECONDS = {
   geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 120,
   blindBuild: Trial.BlindBuildTrial ? Trial.BlindBuildTrial.TRIAL_SECONDS : 150,
   bugBash: Trial.BugBashTrial ? Trial.BugBashTrial.TRIAL_SECONDS : 150,
+  shelter: Trial.FalloutShelterTrial ? Trial.FalloutShelterTrial.TRIAL_SECONDS : 120,
   gauntlet: Trial.GauntletTrial ? Trial.GauntletTrial.LEVEL_SECONDS : 510,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
@@ -167,6 +169,7 @@ class Game {
       if (Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
       if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
       if (Trial.BugBashTrial && t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
+      if (Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial && !this.didRun("runTrial")) return "shelter";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -272,6 +275,7 @@ class Game {
     closed.push(...this._timer.tick(now));
     this._blindBuildClock(now);   // Level 5: runs to the tick time, capped at the trial deadline
     this._bugBashClock(now);      // Level 6: the same, for Bug Bash bots
+    this._shelterClock(now);      // Fallout Shelter: the same, capped at its deadline
     this._gauntletClock(now);     // Level 7: wild cards and Gauntlet bots, in time order, capped at the deadline
     this._checkTwist(now);
     if (this._isMirrorShowtimeActive()) {
@@ -313,6 +317,12 @@ class Game {
         const end = this._timer.current ? this._timer.current.deadline : this.now();
         this._bugBashClock(Math.min(this.now(), end));
         this.closeBugBash();
+        break;
+      }
+      case "shelter": {      // catch up to the close time, never past the trial deadline
+        const end = this._timer.current ? this._timer.current.deadline : this.now();
+        this._shelterClock(Math.min(this.now(), end));
+        this.closeShelter();
         break;
       }
       case "writing": this.closeWriting(); break;
@@ -546,6 +556,9 @@ class Game {
     if (step === "trial" && Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
+    if (step === "trial" && Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
     this._syncReady();
     this.syncAttendance();
     this.refreshTimer();
@@ -573,6 +586,10 @@ class Game {
       this.refreshTimer();
     }
     if (this.step === "trial" && Trial.BugBashTrial && trial instanceof Trial.BugBashTrial) {
+      if (!trial.started) trial.start(this.teams, this.now());
+      this.refreshTimer();
+    }
+    if (this.step === "trial" && Trial.FalloutShelterTrial && trial instanceof Trial.FalloutShelterTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
@@ -692,6 +709,12 @@ class Game {
               else {
                 this._bugBashClock(this.now());
                 this.closeBugBash();
+              }
+            } else if (Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) {
+              if (timerIs("shelter")) this._timer.closeAt(this._timer.current.deadline);
+              else {
+                this._shelterClock(this.now());
+                this.closeShelter();
               }
             } else if (t instanceof Trial.JudgedTrial) {
               if (!t.writing) {
@@ -1280,7 +1303,94 @@ class Game {
       mine,
     };
   }
-  /* ----- Level 7 Graduation Gauntlet (rooms in order, settle, skip, buzzer, wild cards) ----- */
+  /* ----- Fallout Shelter (new Level 1, not wired in yet): pack the shelter floor with bags ----- */
+  shelter() {
+    this.mustBe("trial");
+    if (!(Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial)) throw new Error("This level has no Fallout Shelter trial.");
+    return this.round.trial;
+  }
+  /* Fallout Shelter clock: runs to `now`, capped at the trial deadline (start + 120 s). The
+     trial has no twist; bots will act here through the onTickTo hook. With no hooks nothing acts. */
+  _shelterClock(now) {
+    const t = this.round && this.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) || !t.started || t.ranking) return;
+    if (this.hooks.onTickTo) this.hooks.onTickTo(this, Math.min(now, t.endsAt), true);
+  }
+  /* The 120 s timer ran out: rank the teams as the floors stand. The trial never closes early. */
+  closeShelter() {
+    const ranking = this.shelter().close(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  _shelterPlayer(p) {
+    const why = this.wrongStep("trial") ||
+      (!(Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial) ? "This level has no Fallout Shelter trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+    if (why) return { why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { why: "Unknown player." };
+    if (pl.isStuck()) return { why: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { why: "Idle players cannot act." };
+    return { pl };
+  }
+  /* Place a bag (bag id, turn 0 to 3, row, col of the turned shape's top-left), or move it if it
+     is already on the floor. Refused after the trial deadline. */
+  shelterPlace(p, bag, turn, row, col) {
+    const { pl, why } = this._shelterPlayer(p);
+    if (why) return { ok: false, reason: why };
+    this.activity(pl);
+    return this.round.trial.place(pl, bag, turn, row, col, this.now());
+  }
+  /* Pick up a placed bag. Refused after the trial deadline. */
+  shelterPickUp(p, bag) {
+    const { pl, why } = this._shelterPlayer(p);
+    if (why) return { ok: false, reason: why };
+    this.activity(pl);
+    return this.round.trial.pickUp(pl, bag, this.now());
+  }
+  /* Player-scoped read-only view of your own floor: grid size, blocked cells, tray (id, shape
+     cells, size per bag), placed bags, free and covered cell counts, time left, and whether you
+     can act. Before close it never names the decoy or holds the solution. After close it adds
+     your score, the decoy id, the solution layout, and the ranking with rounded scores. Never
+     another player's floor or bot flags. */
+  shelterView(p) {
+    const t = this.round && this.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const maxScore = Trial.FalloutShelterTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    const own = t.started ? t.viewFor(pl, { done }) : null;
+    return {
+      done,
+      kind: "shelter",
+      level: this.level,
+      secondsLeft: this.running && !done ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.FalloutShelterTrial.TRIAL_SECONDS,
+      maxScore,
+      ...(own || {}),
+      canAct: !done && pl.isActive() && !(t.endsAt != null && this.now() > t.endsAt),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+      mine,
+    };
+  }  /* ----- Level 7 Graduation Gauntlet (rooms in order, settle, skip, buzzer, wild cards) ----- */
   _gauntletTrial() {
     const t = this.round && this.round.isFinal ? this.round.trial : null;
     return Trial.GauntletTrial && t instanceof Trial.GauntletTrial ? t : null;
@@ -1721,7 +1831,8 @@ class Game {
     const isGeekWeek = Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial;
     const isBlindBuild = Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial;
     const isBugBash = Trial.BugBashTrial && trial instanceof Trial.BugBashTrial;
-    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : Trial.MAX_BASE;
+    const isShelter = Trial.FalloutShelterTrial && trial instanceof Trial.FalloutShelterTrial;
+    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : isShelter ? Trial.FalloutShelterTrial.MAX_SCORE : Trial.MAX_BASE;
     const ranking = done
       ? (trial.ranking || []).map(r => ({
           place: r.place,

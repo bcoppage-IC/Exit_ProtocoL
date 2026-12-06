@@ -45,6 +45,7 @@ classDiagram
     +mirrorPhase(), mirrorAttention(), mirrorScore(), mirrorLobbyTeam(), mirrorLobbyCursorStart(), mirrorCrew(), mirrorSetupSlots(), mirrorRole(), mirrorFailReason(), mirrorSetupTeam(), mirrorSetupView(), mirrorDanceTeam(), mirrorDanceView()
     +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
     +bugBashClick(), bugBashPickFix(), bugBashSkip(), bugBashView(), closeBugBash()  Level 6
+    +shelterPlace(), shelterPickUp(), shelterView(), closeShelter()  Fallout Shelter (new Level 1, not wired in yet)
     +gauntlet(), gauntletOpenRoom(), gauntletAnswer(), gauntletSettle(), gauntletSkip(), gauntletPressBuzzer(), gauntletClosePopup(), gauntletApplyCoin(), gauntletGhostRoom(), gauntletView(), closeGauntlet()  Level 7 (starts on Graduation once everyone has locked in)
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
@@ -308,7 +309,7 @@ classDiagram
   class Trial {
     <<abstract>>
     +rng, ranking  best first
-    +kind  sop, splitBrief, mirror, geekWeek, blindBuild, bugBash, auto, judged
+    +kind  sop, splitBrief, mirror, geekWeek, blindBuild, bugBash, shelter, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
     +influence(round, teams)$ Levels 1 to 6
@@ -369,6 +370,22 @@ classDiagram
     cooldown, scoring, sections, settings, bot pacing
     +SETTINGS  color, align, size
     +HINT_WORDS  correct within 3; scoring full within 3, zero at 50
+  }
+  class FalloutShelterTrial {
+    New Level 1, not wired in yet (Level1Parts.js)
+    -int #seed
+    -Map #state  per player: shelter (bank index), tray order, placed bags (turn, row, col)
+    +int TRIAL_SECONDS = 120$, MAX_SCORE = 7$
+    +pickFor(seed, playerId)$  shelter and tray from a pure hash (zero Rng draws)
+    +turnCells(cells, turn)$  quarter turns, never a flip
+    +start(teams, now), endsAt
+    +place(player, bag, turn, row, col, now)  place or move, refused if off grid, blocked or covered
+    +pickUp(player, bag, now)
+    +playerScore(player)  floor((real + 0.5 x decoy cells) / free x 6) + 1 if no decoy and 1+ bag, max 7
+    +teamScore(team)  average of all members
+    +viewFor(player, opts)  own floor only; decoy, solution and score only after close
+    +rank(round, teams) team score plus Grit influence
+    +toJSON(), fromJSON(data, opts)$
   }
   class BugBashTrial {
     Level 6
@@ -455,6 +472,10 @@ classDiagram
   class GauntletData {
     <<data, gauntletData.js>>
     +GAUNTLET  LEVEL_SECONDS, FLASH_MS, ROOM_COST, REWARD_BASE, REWARD_PER_MISTAKE, SKIP_AFTER_MISTAKES, JV_AT_SECONDS, B_AT_SECONDS, COIN_POINTS, POPUPS, ROOMS, BOT_PROFILES
+  }
+  class ShelterData {
+    <<data, level1Data.js>>
+    +SHELTER  grid, timer, scoring, 9 shapes, 3 shelters with bags, decoy and solution
   }
   class BugBashData {
     <<data, bugBashData.js>>
@@ -565,6 +586,7 @@ classDiagram
   Trial <|-- GeekWeekTrial
   Trial <|-- BlindBuildTrial
   Trial <|-- BugBashTrial
+  Trial <|-- FalloutShelterTrial
   Trial <|-- GauntletTrial
   Trial <|-- SplitBriefTrial
   Trial <|-- MirrorTrial
@@ -572,6 +594,7 @@ classDiagram
   GeekWeekTrial ..> Level4Data : reads puzzle data
   BlindBuildTrial ..> BlindBuildData : reads constants
   BugBashTrial ..> BugBashData : reads constants and puzzles
+  FalloutShelterTrial ..> ShelterData : reads constants and shelters
   GauntletTrial ..> GauntletData : reads constants and rooms
   GauntletTrial *-- PlaceholderPuzzle : older saves
   GauntletTrial ..> GauntletPuzzles : one real puzzle per room (plug-in)
