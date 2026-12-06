@@ -1,1 +1,4 @@
 Tests/baseline/*.txt text eol=lf
+rules/rules.bundle.js text eol=lf
+base44/actors/game/rules.bundle.js text eol=lf
+

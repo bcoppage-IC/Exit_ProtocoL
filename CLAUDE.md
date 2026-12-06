@@ -11,7 +11,7 @@ At the start of every task, read `CLAUDE.md`.
   - Multiplayer on Base44. Actor built at `base44/actors/game`, build with `npm run build:actor`.
   - Moving code out of `game.js` into its own files (see the `game.js` rule under Code structure).
   - New Levels 1 and 2: Hannah Ziegler designs and builds them on her own branch off `base44-setup`. She picks their tested attributes and costs. Until her levels pass, the old Levels 1 and 2 (`SopTrial`, `SplitBriefTrial`) stay and must keep working. Once hers pass, the old code, its tests, and its baselines are deleted (the baseline change goes to Ben first). If a new Level 1 drops the SOP endless step, the `LOOP` anomaly loses its trigger: stop and ask Ben.
-- Every commit passes `npm run build`, `npm test`, `npm run test:screens`, and the new-files guard test. Any change to an existing baseline stops and goes to Ben.
+- Every commit passes `npm run build`, `npm test` (which includes the guard checks `check_screen_rules`, `check_rules_guard`, and `check_rules_class_guard`), and `npm run test:screens`. Any change to an existing baseline stops and goes to Ben.
 - Docs-only commits (only `.md` files change) skip the build and tests. Instead, check that the commit changes only doc files.
 - If a task needs a change to a shared rule (hearts, step order, costs, glitch, gifts, accusations, vote math), stop and report it. Do not build it.
 - If a fix needs any change in `rules/` that the task did not name, stop before editing and report.
@@ -43,6 +43,7 @@ At the start of every task, read `CLAUDE.md`.
 
 - PowerShell 5.1 does not support `&&`. Run commands one at a time, or chain with `cmd1; if ($LASTEXITCODE -eq 0) { cmd2 }`.
 - `rg` is not installed; use `Select-String`. `git grep` and `findstr` exit 1 when nothing matches (not an error).
+- `.gitattributes` keeps both `rules.bundle.js` files on LF line endings.
 
 ## Screen State Rule
 
@@ -73,7 +74,7 @@ At the start of every task, read `CLAUDE.md`.
 - Login uses Base44 auth. The Base44 app is public (since Dec 2), so no invite is needed. Server must run `Attendance.check()` for every player.
 - **Lobby and bots:** join with room code and login, then create character. No host: the online lobby starts only on the 120 s timer (built). Solo (plain site link) has no lobby: the game starts as soon as the player clicks Confirm Stats. Unfinished characters auto-finish (keep choices made, random missing look/style, bot-place unspent points). Shuffle into even teams of 3 to 5; hidden bots (no tag, believable names, random looks) fill empty seats up to 16. Dropped connections follow the idle rule (60 s + 15 s popup).
 - Client design A: screens keep calling `G` and `ME`. On Base44 these become a thin proxy that sends player actions to the actor and reads back that player's own view (about 55 call sites change).
-- Redeploy (actor): run `npm run build` if `rules/` changed, then `npm run build:actor`, the tests, a commit, then `base44 actors deploy`.
+- Redeploy (actor): run `npm run build` if `rules/` changed, then `npm run build:actor`, the tests (including `npm run test:bundle`), a commit, then `base44 actors deploy`.
 - Redeploy (site): run `npm run build:site`, then `base44 site deploy`.
 - After any actor redeploy, test with a new room code (`TEST2`, `TEST3`, and so on). Old saved rooms may not load.
 - Base44's actor bundler renames classes. This once broke `instanceof` checks and crashed the actor's message queue (fixed in commit `52c7bcc`). Do not add new `instanceof` checks or checks on class names for `rules/` classes; follow the pattern from that fix. Any `rules/` change gets tested online on a new room code after the actor redeploy.
@@ -120,6 +121,8 @@ At the start of every task, read `CLAUDE.md`.
 - `npm run build`: rebuild `rules/rules.bundle.js`; run after any change in `rules/`.
 - `npm run build:site`: rebuild `rules/rules.bundle.js` and copy the site files into `dist/` for `base44 site deploy`.
 - `npm test`: run all 30 baseline checks (`check_bundle`, `check_rules`, `check_gifts`, `check_steps`, `check_save`, `check_scenarios`, `check_split_brief`, `check_split_timing`, `check_split_bots`, `check_mirror_data`, `check_mirror_lobby`, `check_mirror_setup`, `check_mirror_dance`, `check_mirror_score`, `check_mirror_timing`, `check_mirror_bots`, `check_geek_week`, `check_blind_build`, `check_bug_bash`, `check_bug_bash_bank`, `check_team_count`, `check_team_switch`, `check_level7`, `check_gauntlet`, `check_gauntlet_puzzles`, `check_screen_rules`, `check_rules_guard`, `check_rules_class_guard`, `check_next_wake`, `check_actor`); run after every step.
+- `npm test` checks are listed in `TESTS` in `tools/baseline.js`.
+- `npm run test:bundle`: runs `Tests/check_bundle_scramble.js` (normal vs scrambled class names, same seed, full bot game through every level, save and load mid-trial at every level). Not part of `npm test`. Required for any commit that changes `rules/` or the actor build, before every actor redeploy, and before every PR into `main`.
 - `npm run test:balance`: run the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`). Not part of `npm test`. Run only at balance checkpoints: before a PR into `main`, once after the new Levels 1 and 2 are in, and when the team asks. Results are information only; a FAIL never blocks a step.
 - `npm run test:screens`: run `Tests/check_screens.js` in jsdom (requires `npm install` once); run when a step touches screen code.
 - `npm run baseline`: save fixed-seed baseline snapshot; never run unless the step says so, and explain any diff first.
