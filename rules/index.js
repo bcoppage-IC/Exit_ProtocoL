@@ -20,6 +20,7 @@ export { Scenarios } from "./scenarios.js";
 export { MirrorData } from "./mirrorData.js";
 export { MirrorParts } from "./MirrorParts.js";
 export { Trial } from "./Trial.js";
+export { SHELTER } from "./level1Data.js";
 export { Level4Data } from "./level4Data.js";
 export { GeekWeekTrial } from "./Level4Parts.js";
 export { BLIND_BUILD } from "./blindBuildData.js";
