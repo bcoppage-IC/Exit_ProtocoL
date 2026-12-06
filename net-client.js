@@ -309,7 +309,6 @@
       const desc = typeof prop === "string" && proto ? Object.getOwnPropertyDescriptor(proto, prop) : null;
       if (desc && typeof desc.value === "function") {
         return (...args) => {
-          lastActivityAt = Date.now();
           sendMessage({ t: "act", m: prop, a: args.map(serializeArg) });
           return actionStub(prop, args);
         };

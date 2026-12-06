@@ -6756,6 +6756,349 @@ async function openFloorGiftBannerCases() {
   );
 }
 
+/* Online audit fixes: Level 0 Intermission attendance popup (fix 2), Open Floor team switch sig (fix 3),
+   #restart hidden online on L1-6 and shown on L7 & solo (fix 4), S.type sync (fix 5), and act/activity throttle (fix 1). */
+async function onlineFixesNetCases() {
+  // 1. Fix 2: Attendance popup shows in Level 0 Intermission (G.round === null) and stays hidden while paused.
+  const attL0 = w.eval(`(() => {
+    try {
+      let simNow = 20000000;
+      const p0 = new EP.Player({ id: 0, name: "AttL0", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const human2 = new EP.Player({ id: 1, name: "AttL0B", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const teams = EP.Team.deal([p0, human2], EP.Rng.seeded(206));
+      const g = new EP.Game({ teams, rng: EP.Rng.seeded(206), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = g;
+      ME = p0;
+      S = {
+        ...fresh(),
+        email: "att0@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 4,
+        maxStep: 4,
+      };
+      render();
+
+      const beforeStartPaused = G.round === null && G.attendancePausedFor(ME) === true;
+      simNow += 65000;
+      ATT.sync(G.pollAttendance());
+      const beforeStartQuiet = !ATT.isOpen();
+      ATT.sync([{ player: ME, state: "popup", msLeft: 15000 }]);
+      const pausedGuardOk = !ATT.isOpen();
+
+      G.start();
+      const startedL0Ok = G.round === null && G.step === "intermission" && !G.attendancePausedFor(ME);
+      simNow += 60000;
+      ATT.sync(G.pollAttendance());
+      const popOpensL0Ok = G.round === null && ATT.isOpen() && ATT.kind() === "popup" &&
+        (document.querySelector("#attSec") || {}).textContent === "15";
+
+      simNow += 1000;
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", bubbles: true, cancelable: true }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "a", code: "KeyA", bubbles: true, cancelable: true }));
+      const keyClearsL0Ok = !ATT.isOpen() && ME.lastActivity === simNow;
+
+      G.activity(human2);
+      simNow += 60000;
+      ATT.sync(G.pollAttendance());
+      const reopenedOk = ATT.isOpen() && ATT.kind() === "popup";
+      G.markReady(ME);
+      const readyPausedOk = G.round === null && G.attendancePausedFor(ME) === true;
+      ATT.sync(G.pollAttendance());
+      const readyClosesPopOk = !ATT.isOpen();
+
+      return {
+        beforeStartPaused,
+        beforeStartQuiet,
+        pausedGuardOk,
+        startedL0Ok,
+        popOpensL0Ok,
+        keyClearsL0Ok,
+        reopenedOk,
+        readyPausedOk,
+        readyClosesPopOk,
+      };
+    } finally {
+      ATT.close();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "Level 0 Intermission shows attendance popup with G.round === null and hides when paused or ready",
+    !!attL0 && attL0.beforeStartPaused && attL0.beforeStartQuiet && attL0.pausedGuardOk &&
+      attL0.startedL0Ok && attL0.popOpensL0Ok && attL0.keyClearsL0Ok &&
+      attL0.reopenedOk && attL0.readyPausedOk && attL0.readyClosesPopOk,
+    JSON.stringify(attL0)
+  );
+
+  // 2. Fix 3: onlineStateSig() in Open Floor (step 6) changes on team switch, join/leave, and member status change.
+  const sigRes = w.eval(`(() => {
+    try {
+      const sess = EP.Bots.soloGame({
+        me: { name: "SigMe", type: "coop", spend: EP.Bots.typicalSpend("coop") },
+        rng: EP.Rng.seeded(207),
+        hooks: EP.Bots.hooks,
+      });
+      G = sess.game;
+      ME = sess.me;
+      G.start();
+      G.startNextRound();
+      G.advance(); // openFloor
+      S = {
+        ...fresh(),
+        email: "sig@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 6,
+        maxStep: 6,
+      };
+      resetRoundUI();
+
+      const oldTeam = myTeam();
+      const otherTeam = G.teams.find(t => t !== oldTeam && t.size() < EP.Team.MAX);
+      const thirdTeam = G.teams.find(t => t !== oldTeam && t !== otherTeam);
+      const sig0 = onlineStateSig();
+
+      const sw1 = G.switchTeam(ME, otherTeam);
+      const sig1 = onlineStateSig();
+
+      const mateOut = otherTeam.mates(ME)[0];
+      const sw2 = G.switchTeam(mateOut, oldTeam);
+      const sig2 = onlineStateSig();
+
+      const joiner = thirdTeam.members[0];
+      const sw3 = G.switchTeam(joiner, otherTeam);
+      const sig3 = onlineStateSig();
+
+      joiner.idle = true;
+      const sig4 = onlineStateSig();
+
+      return {
+        ok: sw1.ok && sw2.ok && sw3.ok &&
+          sig0 !== sig1 && sig1 !== sig2 && sig2 !== sig3 && sig3 !== sig4,
+        sig0, sig1, sig2, sig3, sig4,
+      };
+    } finally {
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "onlineStateSig() updates in Open Floor when switching teams, teammates join/leave, or status changes",
+    !!sigRes && sigRes.ok,
+    JSON.stringify(sigRes)
+  );
+
+  // 3. Fix 4 (solo): #restart remains visible on Level 1-6 end screens and final results in solo mode.
+  const soloEndRes = w.eval(`(() => {
+    try {
+      const sess = EP.Bots.soloGame({
+        me: { name: "SoloEnd", type: "coop", spend: EP.Bots.typicalSpend("coop") },
+        rng: EP.Rng.seeded(208),
+        hooks: EP.Bots.hooks,
+      });
+      G = sess.game;
+      ME = sess.me;
+      S = {
+        ...fresh(),
+        email: "solo@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 9,
+        maxStep: 9,
+      };
+      G.start();
+      G.startNextRound();
+      G.advance();
+      G.advance();
+      G.runTrial();
+      G.endTrial();
+      G.endGlitchReport();
+      G.advance();
+      G.advance();
+      G.lockIn();
+      G.advance();
+      G.computeEarnings();
+      G.placeAllRemaining();
+      G.finishRound();
+      render();
+
+      const domHasRestart = !!document.querySelector("#restart");
+      const allMidHaveRestart = [1, 2, 3, 4, 5, 6].every(lv => END_SCREENS[lv]().includes('id="restart"'));
+
+      G.jumpToLevel(7);
+      G.advance();
+      G.placeAllRemaining();
+      G.closeGauntlet();
+      G.results();
+      const finalHasRestart = END_SCREENS[7]().includes('id="restart"');
+
+      return { domHasRestart, allMidHaveRestart, finalHasRestart };
+    } finally {
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "Solo mode keeps #restart (Back to sign-in) on Level 1-6 end screens and final results",
+    !!soloEndRes && soloEndRes.domHasRestart && soloEndRes.allMidHaveRestart && soloEndRes.finalHasRestart,
+    JSON.stringify(soloEndRes)
+  );
+
+  // 4. Online window checks: Fix 1 (act doesn't block sendActivity), Fix 4 (#restart hidden L1-6, shown L7), Fix 5 (S.type sync).
+  const rawHtml = fs.readFileSync(path.join(repo, "index.html"), "utf8");
+  const onlineHtml = rawHtml.replace(
+    /window\.BASE44_SDK_READY\s*=\s*import\([\s\S]*?\}\);/,
+    "/* test stubbed */"
+  );
+  const onlineErrors = [];
+  const ovc = new VirtualConsole();
+  ovc.on("jsdomError", e => {
+    const msg = String(e.message || e).split("\n")[0];
+    if (!isFontError(msg)) onlineErrors.push(msg);
+  });
+  ovc.on("error", e => onlineErrors.push("console.error " + e));
+
+  const sent = [];
+  let onMsg = null;
+  const onlineDom = new JSDOM(onlineHtml, {
+    url: "file:///" + repo.replace(/\\/g, "/") + "/index.html?room=FIXTEST",
+    runScripts: "dangerously",
+    resources: "usable",
+    pretendToBeVisual: true,
+    virtualConsole: ovc,
+    beforeParse(ow) {
+      ow.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => ({}) });
+      ow.confirm = () => true;
+      ow.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+      ow.HTMLElement.prototype.scrollTo = () => {};
+      if (!ow.HTMLFormElement.prototype.requestSubmit) {
+        ow.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new ow.Event("submit", { cancelable: true })); };
+      }
+      ow.BASE44_SDK = {
+        createClient: () => ({
+          auth: { isAuthenticated: async () => true },
+          actors: {
+            game: () => ({
+              connect: () => ({
+                subscribe: fn => { onMsg = fn; return { unsubscribe: () => {} }; },
+                send: msg => { sent.push(msg); },
+                close: () => {},
+              }),
+            }),
+          },
+        }),
+      };
+    },
+  });
+
+  try {
+    const ow = onlineDom.window, od = ow.document;
+    await new Promise(r => ow.addEventListener("load", r));
+    for (let i = 0; i < 20 && ow.NetClient.authStatus() !== "ready"; i++) await sleep(10);
+
+    ow.NetClient.connect("AutoPl");
+    ow.eval('S.step = 3; S.type = "coop";');
+
+    const srv1 = w.eval(`(() => {
+      const sess = EP.Bots.soloGame({
+        me: { name: "AutoPl", type: "contra", spend: EP.Bots.typicalSpend("contra") },
+        rng: EP.Rng.seeded(209),
+        hooks: EP.Bots.hooks,
+      });
+      window._srvFixGame = sess.game;
+      sess.game.start();
+      return sess.game.toJSON();
+    })()`);
+
+    onMsg({ t: "welcome", playerId: 0, serverNow: Date.now(), seq: 1, state: srv1 });
+    await sleep(10);
+    const fix5Ok = ow.eval('S.type === "contra" && ME.type.key === "contra"');
+    check("Online state handler updates S.type to match server's me.type (fix 5)", fix5Ok, ow.eval("S.type"));
+
+    sent.length = 0;
+    ow.eval("G.markReady(ME);");
+    ow.dispatchEvent(new ow.KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    ow.dispatchEvent(new ow.KeyboardEvent("keydown", { key: "b", bubbles: true }));
+    const actMsgs = sent.filter(m => m.t === "act" && m.m === "markReady");
+    const activityMsgs = sent.filter(m => m.t === "act" && m.m === "activity");
+    check(
+      "Game action proxy does not block sendActivity() while keeping 5s throttle (fix 1)",
+      actMsgs.length === 1 && activityMsgs.length === 1 && activityMsgs[0].a[0] === 0,
+      `act=${actMsgs.length}, activity=${activityMsgs.length}`
+    );
+
+    const srv2 = w.eval(`(() => {
+      const g = window._srvFixGame;
+      g.startNextRound();
+      g.advance();
+      g.advance();
+      g.runTrial();
+      g.endTrial();
+      g.endGlitchReport();
+      g.advance();
+      g.advance();
+      g.lockIn();
+      g.advance();
+      g.computeEarnings();
+      g.placeAllRemaining();
+      g.finishRound();
+      return g.toJSON();
+    })()`);
+    onMsg({ t: "state", serverNow: Date.now(), seq: 2, state: srv2 });
+    await sleep(10);
+    const onlineMidHidden = !od.querySelector("#restart") &&
+      [1, 2, 3, 4, 5, 6].every(lv => !ow.eval("END_SCREENS[" + lv + "]()").includes('id="restart"'));
+    check(
+      "Online Level 1-6 end screens hide #restart (Back to sign-in) (fix 4)",
+      onlineMidHidden && !!od.querySelector("#nextLevel"),
+      `restartInDom=${!!od.querySelector("#restart")}`
+    );
+
+    const srv3 = w.eval(`(() => {
+      const g = window._srvFixGame;
+      g.jumpToLevel(7);
+      g.advance();
+      g.placeAllRemaining();
+      g.closeGauntlet();
+      g.results();
+      delete window._srvFixGame;
+      return g.toJSON();
+    })()`);
+    onMsg({ t: "state", serverNow: Date.now(), seq: 3, state: srv3 });
+    await sleep(10);
+    if (od.querySelector("#xcsSkip")) od.querySelector("#xcsSkip").click();
+    const onlineFinalShown = ow.eval('G.over === true && END_SCREENS[7]().includes(\'id="restart"\')') &&
+      !!od.querySelector("#restart");
+    check("Online final results screen still shows #restart (fix 4)", onlineFinalShown);
+    check("Online mode test window had no console errors", onlineErrors.length === 0, onlineErrors.join(" | ") || "none");
+  } finally {
+    onlineDom.window.eval("if (typeof elevTimers !== 'undefined') { elevTimers.forEach(clearTimeout); elevTimers = []; }");
+    onlineDom.window.close();
+  }
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -6848,6 +7191,8 @@ w.addEventListener("load", async () => {
     await attendanceAndReadyCopyCases();
     log("run 34: Open Floor floating gift banner and Kitchen sent status");
     await openFloorGiftBannerCases();
+    log("run 35: Online audit fixes (attendance L0, team switch sig, #restart online, S.type sync, activity throttle)");
+    await onlineFixesNetCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

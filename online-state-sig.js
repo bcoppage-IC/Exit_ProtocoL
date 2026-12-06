@@ -11,8 +11,9 @@ function onlineStateSig(){
     const tr=G.teamRoster(ME);
     extra=G.level+":"+(tr?tr.members.map(m=>m.id+m.status).join(","):"");
   }else if(S.step===6){
-    const go=G.giftOptions(ME);
-    extra=floorOpen()+":"+(go?go.incoming.map(x=>x.index+x.status).join(",")+"|"+go.sent.map(x=>x.index+x.status).join(","):"");
+    const go=G.giftOptions(ME),tr=G.teamRoster(ME);
+    const teamSig=tr?tr.teamId+":"+tr.members.map(m=>m.id+":"+m.status).join(","):"";
+    extra=floorOpen()+":"+teamSig+":"+(go?go.incoming.map(x=>x.index+x.status).join(",")+"|"+go.sent.map(x=>x.index+x.status).join(","):"");
   }else if(S.step===7&&r){
     if(r.trialKind==="shelter"){
       /* Level 1 Fallout Shelter: redraw when your own floor changes (a bag placed, moved or picked up) or the trial closes. */

@@ -780,7 +780,7 @@ if(NET){
       const hadGame=!!G;
       G=proxy;ME=me;
       if(me){
-        if(!S.type&&me.type)S.type=me.type.key;
+        if(me.type)S.type=me.type.key;
         if(me.name&&(!S.name||!hadGame)){S.name=me.name;if(!S.draft)S.draft=me.name}
         if(me.look&&!hadGame)S.av={...S.av,...me.look};
       }

@@ -11,7 +11,7 @@
     el.className = "board-ov";
     el.hidden = true;
     document.body.appendChild(el);
-    const live = () => { const G = opts.game(), ME = opts.me(); return G && ME && G.round ? { G, ME } : null; };
+    const live = () => { const G = opts.game(), ME = opts.me(); return G && ME ? { G, ME } : null; };
     const input = () => { const l = live(); if (l) l.G.activity(l.ME); };
 
     const api = {
@@ -30,7 +30,8 @@
       /* Show or hide the popup from the results returned by Game.pollAttendance(). */
       sync(events) {
         const l = live();
-        if (!l || l.G.over) { if (api.kind() === "popup") api.close(); return; }
+        const paused = l ? (l.G.attendancePausedFor ? l.G.attendancePausedFor(l.ME) : !!l.ME.attendancePaused) : false;
+        if (!l || l.G.over || paused) { if (api.kind() === "popup") api.close(); return; }
         const r = Array.isArray(events) ? events.find(x => x.player === l.ME) : null;
         if (!r) { if (api.kind() === "popup") api.close(); return; }
         if (r.state === "popup") {

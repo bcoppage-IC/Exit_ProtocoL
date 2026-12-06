@@ -97,10 +97,12 @@ function tickTrialScreen(txt,low){if(currentTrialView&&currentTrialView.tick)cur
 function trialWaitHint(){return (currentTrialView&&currentTrialView.waitHint)||"Finish the trial first";}
 
 const milestoneTitle=()=>R().n===2?"Sprint 1 Complete":R().n===3?"Presentation Day Complete":null;
+const isOnlineEnd=()=>typeof NetClient!=="undefined"&&!!NetClient&&!!NetClient.isOnline();
+const restartBtn=()=>isOnlineEnd()?"":'<button class="btn soft" id="restart">Back to sign-in</button>';
 function nextLevelCard(level,detail){
   const nx=EP.Round.LEVELS[level]||null;
   return `<div class="locked" style="border-style:solid;border-color:var(--ok)"><div><span class="label">Next · Level ${nx?nx.n:""}</span><h3>${nx?esc(nx.name):""}</h3><span class="hint">${esc(detail)}</span></div><span class="tag" style="background:var(--ok)">READY</span></div>
-  <div class="row"><button class="btn red" id="nextLevel">Start Level ${nx?nx.n:""} ▶</button><button class="btn blue" id="replay">Replay Level ${level}</button><button class="btn soft" id="restart">Back to sign-in</button></div>`;
+  <div class="row"><button class="btn red" id="nextLevel">Start Level ${nx?nx.n:""} ▶</button><button class="btn blue" id="replay">Replay Level ${level}</button>${restartBtn()}</div>`;
 }
 function finalResultsScreen(){
   const res=G.results(),mine=res.find(r=>r.player===ME),t=T(),tm=myTeam();
@@ -125,9 +127,9 @@ function milestoneCompleteScreen({title,levelCount,locked,nextDetail}){
   const nx=EP.Round.LEVELS[levelCount];
   const nextCard=locked
     ?`<div class="locked"><div><span class="label">Next · Level ${nx.n}</span><h3>Level ${nx.n} locked</h3><span class="hint">${esc(nextDetail)}</span></div><span class="tag">LOCKED</span></div>
-  <div class="row"><button class="btn blue" id="replay">Replay</button><button class="btn soft" id="restart">Back to sign-in</button></div>`
+  <div class="row"><button class="btn blue" id="replay">Replay</button>${restartBtn()}</div>`
     :`<div class="locked" style="border-style:solid;border-color:var(--ok)"><div><span class="label">Next · Level ${nx.n}</span><h3>${esc(nx.name)}</h3><span class="hint">${esc(nextDetail)}</span></div><span class="tag" style="background:var(--ok)">READY</span></div>
-  <div class="row"><button class="btn red" id="nextLevel">Start Level ${nx.n} ▶</button><button class="btn blue" id="replay">Replay</button><button class="btn soft" id="restart">Back to sign-in</button></div>`;
+  <div class="row"><button class="btn red" id="nextLevel">Start Level ${nx.n} ▶</button><button class="btn blue" id="replay">Replay</button>${restartBtn()}</div>`;
   return `<div><span class="chip g">${esc(title)}</span><h2 style="margin-top:8px">${esc(title)}, ${esc(S.name)}</h2></div>
   <div class="cols">
     <div class="panel"><span class="label">Your trial results</span>${rows}</div>
