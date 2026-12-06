@@ -30,7 +30,7 @@ const BRIEFINGS={
     header:"System Briefing · Level 1",
     title:"Fallout Shelter: Team Week",
     memo:"Fallout Shelter. The doors are sealed. Pack the sleeping bags so every free cell of floor is covered. Tap a bag, turn it with Rotate or R, then tap a cell to place it. Tap a placed bag to pick it up. One bag never fits. Leave it out. You have 2 minutes. Your team's average decides the ranking. Stay active. After 60 seconds with no input, a check-in pops up. Answer it within 15 seconds or you glitch. When asked, press Ready. The game waits for everyone.",
-    phase:"Weeks 1–2: Team Week, teams formed, Medline RFP, SOP challenge",
+    phase:"Weeks 1–2: Team Week, teams formed, Medline RFP, Fallout Shelter",
     workshops:"LW2A Know Your Lens · LW2B Team Agreement",
   },
   2:{

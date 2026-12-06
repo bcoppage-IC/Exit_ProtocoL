@@ -29,8 +29,6 @@ const ONE_PLAYER_ARG_METHODS = new Set([
   "activity",
   "markReady",
   "switchTeam",
-  "setSopBoard",
-  "submitSop",
   "splitBriefPostNote",
   "splitBriefSetBoard",
   "splitBriefLockIn",
@@ -85,8 +83,6 @@ const TEAM_ARG0_METHODS = new Set([
   "mirrorReshuffleDeck",
   "mirrorCheckAttention",
   "mirrorFinishTeam",
-  "setSopScore",
-  "scoreSop",
 ]);
 
 function cloneJson(value) {
