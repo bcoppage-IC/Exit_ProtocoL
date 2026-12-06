@@ -82,6 +82,7 @@
     "closeGeekWeek",
     "closeBlindBuild",
     "closeBugBash",
+    "closeShelter",
     "closeGauntlet",
     "closeWriting",
     "startVote",

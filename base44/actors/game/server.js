@@ -39,6 +39,8 @@ const ONE_PLAYER_ARG_METHODS = new Set([
   "bugBashClick",
   "bugBashPickFix",
   "bugBashSkip",
+  "shelterPlace",
+  "shelterPickUp",
   "gauntletOpenRoom",
   "gauntletAnswer",
   "gauntletSettle",
