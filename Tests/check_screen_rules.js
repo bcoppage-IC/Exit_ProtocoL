@@ -9,9 +9,11 @@ const ROOT = path.join(__dirname, "..");
 const REQUIRED_SCREEN_FILES = [
   "game-content.js",
   "effects.js",
+  "trial-registry.js",
   "game.js",
   "world-map.js",
   "pixel-art.js",
+  "sound.js",
   "board.js",
   "switch-view.js",
   "attendance-view.js",
@@ -24,6 +26,8 @@ const REQUIRED_SCREEN_FILES = [
   "bugbash-view.js",
   "exit-cutscenes.js",
   "judged-view.js",
+  "gauntlet-view.js",
+  "gauntlet-puzzles-view.js",
   "pages/vote-test.js",
 ];
 
