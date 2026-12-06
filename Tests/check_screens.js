@@ -6366,7 +6366,7 @@ async function step2bTeamSwitchCases() {
       const allSkateUpdatedOk = t1.filter(m => m !== me).every(m => allSkateTxt.includes(m.name)) && !allSkateTxt.includes("T0a");
 
       S.room = "kitchen"; S.panel = "room"; render();
-      const kitchenTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+      const kitchenTxt = (document.querySelector(".wpanel .roster") || {}).textContent || "";
       const kitchenUpdatedOk = t1.filter(m => m !== me).every(m => kitchenTxt.includes(m.name)) && !kitchenTxt.includes("T0a");
 
       S.room = "breakout"; S.panel = "room"; render();
@@ -6662,6 +6662,100 @@ async function attendanceAndReadyCopyCases() {
   );
 }
 
+/* Open Floor floating gift banner anywhere on Floor 60, single prompt in Kitchen, and Kitchen sent status from Game. */
+async function openFloorGiftBannerCases() {
+  const res = w.eval(`(() => {
+    try {
+      endSession();
+      S = fresh();
+      S.email = "tester@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "GiftMap";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+      G.start();
+      G.startNextRound();
+      G.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+
+      const mates = myTeam().mates(ME).filter(m => m.isBot && !m.isStuck());
+      const bot1 = mates[0];
+      const bot2 = mates[1] || mates[0];
+
+      // Case 1: Kitchen panel closed, pending gift shows in #world floating banner; clicking Accept clears it.
+      S.panel = false;
+      S.room = "allskate";
+      const r1 = G.gift(bot1, ME, 1);
+      render();
+      const worldEl1 = document.querySelector("#world");
+      const worldTxt1 = worldEl1 ? worldEl1.textContent : "";
+      const banner1 = document.querySelector("#world #wgift");
+      const count1 = worldTxt1.split("Accept or Decline").length - 1;
+      const shownClosedOk = r1.ok && r1.gift.status === "pending" && !!worldEl1 && !!banner1 &&
+        !document.querySelector(".wpanel") &&
+        worldTxt1.includes("Gift from " + bot1.name) && count1 === 1;
+
+      const acceptBtn = document.querySelector('#world [data-ans][data-yes="1"]');
+      if (acceptBtn) acceptBtn.click();
+      const worldTxtAfter = (document.querySelector("#world") || {}).textContent || "";
+      const acceptedClearedOk = r1.gift.status === "accepted" &&
+        !document.querySelector("#wgift") &&
+        !worldTxtAfter.includes("Accept or Decline");
+
+      // Case 2: Kitchen panel open, pending gift prompt shows exactly once (GIFT_RULE in roster also mentions "Accept or Decline").
+      S.room = "kitchen";
+      S.panel = "room";
+      const r2 = G.gift(bot2, ME, 1);
+      render();
+      const worldTxt2 = (document.querySelector("#world") || {}).textContent || "";
+      const count2 = worldTxt2.split("Gift from " + bot2.name).length - 1;
+      const kitchenOnceOk = r2.ok && r2.gift.status === "pending" &&
+        !document.querySelector("#wgift") &&
+        !!document.querySelector(".wpanel") &&
+        count2 === 1 &&
+        document.querySelectorAll('#world [data-ans][data-yes="1"]').length === 1;
+
+      // Case 3: Kitchen sender status reads G.giftOptions(ME).sent via giftMsg() even when S.of.msg is blank.
+      S.of.msg = "";
+      const r3 = G.gift(ME, bot2, 1);
+      render();
+      const sent = G.giftOptions(ME).sent;
+      const expectedSent = sent.length ? giftMsg(sent[0]) : "";
+      const panelTxt3 = (document.querySelector(".wpanel") || {}).textContent || "";
+      const sentStatusOk = r3.ok && S.of.msg === "" && !!expectedSent && panelTxt3.includes(expectedSent);
+
+      return { shownClosedOk, acceptedClearedOk, kitchenOnceOk, sentStatusOk, count1, count2, expectedSent };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Open Floor gift banner shows in #world when Kitchen panel is closed and clears on Accept",
+    !!res && res.shownClosedOk && res.acceptedClearedOk,
+    JSON.stringify(res)
+  );
+  check(
+    "Open Floor gift prompt shows exactly once when Kitchen panel is open",
+    !!res && res.kitchenOnceOk,
+    JSON.stringify(res)
+  );
+  check(
+    "Kitchen panel renders sent gift status from G.giftOptions(ME).sent even when S.of.msg is blank",
+    !!res && res.sentStatusOk,
+    JSON.stringify(res)
+  );
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -6752,6 +6846,8 @@ w.addEventListener("load", async () => {
     await shelterTwoTeamCases();
     log("run 33: Arrival tutorial and Level 1 Briefing attendance and Ready lines");
     await attendanceAndReadyCopyCases();
+    log("run 34: Open Floor floating gift banner and Kitchen sent status");
+    await openFloorGiftBannerCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");
