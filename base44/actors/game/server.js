@@ -5,6 +5,7 @@ import "./rules.bundle.js";
 
 export const LOBBY_DURATION_MS = 120000;
 export const BROADCAST_THROTTLE_MS = 500;
+export const IMMEDIATE_MIN_GAP_MS = 100;
 export const DEFAULT_OP_TIMEOUT_MS = 5000;
 export const WAKE_LOBBY_KEY = "lobby-start";
 export const WAKE_GAME_KEY = "game-next-wake";
@@ -421,9 +422,10 @@ export class GameServer {
     if (metaErr) throw metaErr;
   }
 
-  async _flushBroadcastIfDue(now, stateJson = null, force = false) {
+  async _flushBroadcastIfDue(now, stateJson = null, immediate = false) {
     if (!this.game || !this._dirtyBroadcast) return false;
-    if (!force && now - this._lastBroadcastAt < BROADCAST_THROTTLE_MS) return false;
+    const minGap = immediate ? IMMEDIATE_MIN_GAP_MS : BROADCAST_THROTTLE_MS;
+    if (now - this._lastBroadcastAt < minGap) return false;
     await this._sendStateNow(now, stateJson);
     return true;
   }

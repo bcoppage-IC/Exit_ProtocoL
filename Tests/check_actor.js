@@ -91,7 +91,7 @@ async function main() {
   );
 
   const mod = await import(pathToFileURL(serverPath).href);
-  const { GameServer, LOBBY_DURATION_MS, WAKE_LOBBY_KEY, WAKE_GAME_KEY, REFUSED_METHODS } = mod;
+  const { GameServer, LOBBY_DURATION_MS, BROADCAST_THROTTLE_MS, IMMEDIATE_MIN_GAP_MS, WAKE_LOBBY_KEY, WAKE_GAME_KEY, REFUSED_METHODS } = mod;
 
   ok(
     "EP rules bundle loads onto globalThis.EP",
@@ -576,7 +576,7 @@ async function main() {
       !!giftBob && giftBob.lastActivity === bobAct2 &&
       giftIdx >= 0;
 
-    tHost.advanceBy(50);
+    tHost.advanceBy(100);
     await tSrv.handleMessage(tB, { t: "act", m: "answerGiftByIndex", a: [1, giftIdx, true] });
     const stateAfterAnswer = getStates().pop();
     const answerCountAfter = getStates().length;
@@ -665,6 +665,102 @@ async function main() {
         mainCount: mainStates.length,
         thCount: thStates.length,
       })
+    );
+  }
+
+  // 15. 100 ms floor on immediate broadcasts:
+  //     Two accepted non-activity acts 50 ms apart: first sends at once, second is held
+  //     and flushes when due with the latest state; seq still increments +1 per state sent.
+  {
+    const fHost = createFakeHost(900000);
+    const spend = { focus: 3, initiative: 2, collab: 4, composure: 4, grit: 2 };
+    const look = { body: 1, skin: 2, hair: 3, hairC: 4, top: 2, topS: 1, bot: 1, botS: 1, hat: 0, extra: 0, acc: 1, tool: 2 };
+    let fSeed = 1;
+    for (let s = 1; s < 100; s++) {
+      const rng = globalThis.EP.Rng.seeded(s);
+      const h0 = new globalThis.EP.Player({ id: 0, name: "Alice", type: "coop", spend, isBot: false });
+      const h1 = new globalThis.EP.Player({ id: 1, name: "Bob", type: "coop", spend, isBot: false });
+      const ts = globalThis.EP.Game.dealTeams([h0, h1], rng);
+      if (ts.find(t => t.has(h0)) === ts.find(t => t.has(h1))) { fSeed = s; break; }
+    }
+
+    const fSrv = new GameServer({ ...fHost.hostOpts, seed: fSeed });
+    await fSrv.handleStart();
+
+    const fA = fHost.makeConn("u-fl-a");
+    const fB = fHost.makeConn("u-fl-b");
+    fHost.connections.add(fA);
+    fHost.connections.add(fB);
+    await fSrv.handleConnect(fA);
+    await fSrv.handleMessage(fA, { t: "hello", name: "Alice" });
+    await fSrv.handleConnect(fB);
+    await fSrv.handleMessage(fB, { t: "hello", name: "Bob" });
+    await fSrv.handleMessage(fA, { t: "character", choices: { type: "coop", spend, look } });
+    await fSrv.handleMessage(fB, { t: "character", choices: { type: "coop", spend, look } });
+
+    fHost.setNow(900000 + LOBBY_DURATION_MS);
+    await fSrv.handleWake(WAKE_LOBBY_KEY);
+
+    await fSrv.handleMessage(fA, { t: "act", m: "markReady", a: [0] });
+    await fSrv.handleMessage(fB, { t: "act", m: "markReady", a: [1] });
+    await fSrv.handleMessage(fA, { t: "act", m: "markReady", a: [0] });
+    await fSrv.handleMessage(fB, { t: "act", m: "markReady", a: [1] });
+    const sameTeamOk = fSrv.game.step === "openFloor" &&
+      fSrv.game.teamOf(fSrv.game.playerById(0)) === fSrv.game.teamOf(fSrv.game.playerById(1));
+
+    const getFloorStates = () => fHost.broadcasts.filter(m => m.t === "state");
+
+    fHost.advanceBy(600);
+    const t0 = fHost.getNow();
+    const countBeforeFirst = getFloorStates().length;
+    const seqBeforeFirst = getFloorStates().pop().seq;
+
+    // First accepted non-activity act sends at once
+    await fSrv.handleMessage(fA, { t: "act", m: "gift", a: [0, 1, 1] });
+    const stateAfterFirst = getFloorStates().pop();
+    const countAfterFirst = getFloorStates().length;
+    const giftIdx = stateAfterFirst && stateAfterFirst.state.round && Array.isArray(stateAfterFirst.state.round.gifts)
+      ? stateAfterFirst.state.round.gifts.findIndex(g => g.giver === 0 && g.receiver === 1 && g.status === "pending")
+      : -1;
+    const firstSentAtOnceOk = IMMEDIATE_MIN_GAP_MS === 100 &&
+      countAfterFirst === countBeforeFirst + 1 &&
+      !!stateAfterFirst && stateAfterFirst.seq === seqBeforeFirst + 1 &&
+      fSrv._dirtyBroadcast === false &&
+      giftIdx >= 0;
+
+    // Second accepted non-activity act 50 ms later (< 100 ms floor) does NOT send at once
+    fHost.advanceBy(50);
+    await fSrv.handleMessage(fB, { t: "act", m: "answerGiftByIndex", a: [1, giftIdx, true] });
+    const countAfterSecond = getFloorStates().length;
+    const seqAfterSecond = getFloorStates().pop().seq;
+    const secondHeldOk = countAfterSecond === countAfterFirst &&
+      seqAfterSecond === seqBeforeFirst + 1 &&
+      fSrv._dirtyBroadcast === true &&
+      fSrv._scheduledWakeReason === "flushBroadcast" &&
+      fHost.scheduled.get(WAKE_GAME_KEY) === t0 + BROADCAST_THROTTLE_MS;
+
+    // Still held at T0 + 250 ms (< 500 ms)
+    fHost.advanceBy(200);
+    await fSrv.handleTick();
+    const stillHeldAt250 = getFloorStates().length === countAfterFirst && fSrv._dirtyBroadcast === true;
+
+    // Flushes at T0 + 500 ms with the latest state and seq + 1
+    fHost.advanceBy(250);
+    await fSrv.handleTick();
+    const flushedState = getFloorStates().pop();
+    const flushedOk = stillHeldAt250 &&
+      getFloorStates().length === countAfterFirst + 1 &&
+      !!flushedState && flushedState.seq === seqBeforeFirst + 2 &&
+      fSrv._dirtyBroadcast === false &&
+      flushedState.state.round.gifts[giftIdx].status === "accepted";
+
+    const fStates = getFloorStates();
+    const fSeqOk = fStates.length > 0 && fStates.every((s, i) => s.seq === i + 1);
+
+    ok(
+      "100ms immediate floor: first non-activity act sends at once, second 50ms later holds until due flush with latest state and +1 seq",
+      sameTeamOk && firstSentAtOnceOk && secondHeldOk && flushedOk && fSeqOk,
+      JSON.stringify({ sameTeamOk, firstSentAtOnceOk, secondHeldOk, flushedOk, fSeqOk, fCount: fStates.length })
     );
   }
 

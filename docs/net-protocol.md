@@ -24,7 +24,7 @@ Both sides build against this file. Neither agent may change it. If something he
 |---|---|
 | `{ t: "welcome", playerId, serverNow, seq, state }` | After `hello`. `state` is `null` before the game starts. |
 | `{ t: "lobby", names, startsAt }` | Before the game starts, whenever someone joins. `startsAt` = lobby timer end (ms). |
-| `{ t: "state", serverNow, seq, state }` | After any change. Sent to everyone: at most once every 500 ms after `activity` messages and ticks, and at once after any other accepted action (latest state wins). |
+| `{ t: "state", serverNow, seq, state }` | After any change. Sent to everyone: at most once every 500 ms after `activity` messages and ticks, and at once after any other accepted action, but at most once every 100 ms (latest state wins). |
 | `{ t: "error", m, msg }` | An action was refused. The client shows `msg` and keeps going. |
 
 - `state` = `Game.toJSON()`. `seq` goes up by 1 with every `state` sent.
