@@ -7099,6 +7099,422 @@ async function onlineFixesNetCases() {
   }
 }
 
+/* Display fixes: attendance idle-only wording (fix 1), online sabotage drain from rules (fix 2),
+   Gift Window expiry notice on Stats Update (fix 3), and Open Floor gift banner on non-Kitchen panels (fix 4). */
+async function displayFixesCases() {
+  // 1. Attendance popup and miss wording on Briefing / Intermission vs Open Floor
+  const attCopy = w.eval(`(() => {
+    try {
+      let simNow = 30000000;
+      const p0 = new EP.Player({ id: 0, name: "AttCopy", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const p1 = new EP.Player({ id: 1, name: "AttCopyB", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const teams = EP.Team.deal([p0, p1], EP.Rng.seeded(311));
+      const g = new EP.Game({ teams, rng: EP.Rng.seeded(311), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = g;
+      ME = p0;
+      S = {
+        ...fresh(),
+        email: "attcopy@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 4,
+        maxStep: 4,
+      };
+      G.start();
+      render();
+
+      const readAtt = () => {
+        const title = (document.querySelector("#attT") || {}).textContent || "";
+        const box = document.querySelector("#attT") ? document.querySelector("#attT").parentElement.textContent : "";
+        const sec = (document.querySelector("#attSec") || {}).textContent || "";
+        return { title, box, sec };
+      };
+
+      // Intermission (L0) popup and 1st miss (counted: false); keep p1 active so step stays intermission
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+      const interPop = readAtt();
+      simNow += 15000;
+      ATT.sync(G.pollAttendance());
+      const interMiss = readAtt();
+
+      // Clear idle, move to Briefing -> popup and 1st miss (counted: false)
+      G.activity(ME);
+      G.activity(p1);
+      G.markReady(ME);
+      G.markReady(p1);
+      S.step = 5;
+      S.maxStep = 5;
+      render();
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+      const briefPop = readAtt();
+      simNow += 15000;
+      ATT.sync(G.pollAttendance());
+      const briefMiss = readAtt();
+
+      // Post-round Intermission online edge case: locked: true from prior round must still show idle-only copy
+      ATT.sync([{ player: ME, state: "missed", counted: false, pending: false, locked: true, stuck: false }]);
+      const briefLockedEdge = readAtt();
+
+      // Open Floor: glitch popup, 1st miss (pending), real 2nd miss (counted: false, pending: false, locked: false)
+      G.activity(ME);
+      G.activity(p1);
+      G.markReady(ME);
+      G.markReady(p1);
+      S.step = 6;
+      S.maxStep = 6;
+      render();
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+      const floorPop = readAtt();
+      simNow += 15000;
+      ATT.sync(G.pollAttendance());
+      const floorMiss1 = readAtt();
+      G.activity(ME);
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+      simNow += 15000;
+      ATT.sync(G.pollAttendance());
+      const floorMiss2 = readAtt();
+
+      // Solo / last-human miss on Briefing auto-advances to openFloor inside pollAttendance: still shows idle-only copy
+      const soloP = new EP.Player({ id: 0, name: "SoloAtt", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const soloG = new EP.Game({ teams: EP.Team.deal([soloP], EP.Rng.seeded(312)), rng: EP.Rng.seeded(312), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = soloG; ME = soloP;
+      G.start();
+      G.markReady(ME); // -> Briefing
+      S.step = 5; S.maxStep = 5; render();
+      simNow += 60000;
+      ATT.sync(G.pollAttendance()); // opens idle popup in Briefing
+      simNow += 15000;
+      ATT.sync(G.pollAttendance()); // misses -> auto-advances to openFloor
+      const soloBriefMiss = readAtt();
+
+      return { interPop, interMiss, briefPop, briefMiss, briefLockedEdge, floorPop, floorMiss1, floorMiss2, soloBriefMiss };
+    } finally {
+      ATT.close();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  const checkIdlePop = p => p && p.title === "Still there?" &&
+    p.box.includes("Press any key or click, or you'll be marked idle.") &&
+    p.sec === "15" &&
+    !/glitch|absent/i.test(p.box);
+  const checkIdleMiss = m => m &&
+    m.box.includes("You missed the check-in. You're marked idle until you act. No glitch.") &&
+    !/already missed one|absent/i.test(m.box);
+
+  check(
+    "Briefing and Intermission attendance popup and miss use idle-only wording (no glitch/absent)",
+    !!attCopy && checkIdlePop(attCopy.interPop) && checkIdleMiss(attCopy.interMiss) &&
+      checkIdlePop(attCopy.briefPop) && checkIdleMiss(attCopy.briefMiss) &&
+      checkIdleMiss(attCopy.briefLockedEdge) && checkIdleMiss(attCopy.soloBriefMiss),
+    JSON.stringify(attCopy)
+  );
+  check(
+    "Open Floor keeps glitch popup, pending miss, and real 2nd miss wording",
+    !!attCopy &&
+      attCopy.floorPop.box.includes("or you take a glitch") &&
+      attCopy.floorMiss1.box.includes("You are Glitching") &&
+      attCopy.floorMiss2.box.includes("You already missed one this round, so nothing more happens."),
+    JSON.stringify(attCopy ? { floorPop: attCopy.floorPop, floorMiss1: attCopy.floorMiss1, floorMiss2: attCopy.floorMiss2 } : null)
+  );
+
+  // 2. Fix 2 (local + online): Breakout Room sabotage drain reads saved rules record (1 when Composure blocks, else 2)
+  const sabLocal = w.eval(`(() => {
+    try {
+      const actor = new EP.Player({ id: 0, name: "SabAct", type: "contra", spend: EP.Bots.typicalSpend("contra") });
+      const shieldTarget = new EP.Player({ id: 1, name: "Shielded", type: "coop", spend: { focus: 0, initiative: 0, collab: 7, composure: 7, grit: 1 } });
+      const normalTarget = new EP.Player({ id: 2, name: "NormalT", type: "indep", spend: EP.Bots.typicalSpend("indep") });
+      const filler = EP.Bots.makePlayer(3, "FillA", "coop");
+      const team0 = new EP.Team({ id: 0, name: "Kestrel", members: [actor, shieldTarget, normalTarget, filler] });
+      const team1 = new EP.Team({ id: 1, name: "Wren", members: [4, 5, 6, 7].map(i => EP.Bots.makePlayer(i, "W" + i, "coop")) });
+
+      // Find a seed where Composure shield blocks on Shielded (drain 1) and does not block on NormalT (drain 2)
+      let seed1 = 1;
+      while (seed1 < 500) {
+        const gTest = new EP.Game({
+          teams: [new EP.Team({ id: 0, name: "K", members: [
+            new EP.Player({ id: 0, name: "A", type: "contra", spend: EP.Bots.typicalSpend("contra") }),
+            new EP.Player({ id: 1, name: "B", type: "coop", spend: { focus: 0, initiative: 0, collab: 7, composure: 7, grit: 1 } }),
+            new EP.Player({ id: 2, name: "C", type: "indep", spend: EP.Bots.typicalSpend("indep") }),
+          ] })],
+          rng: EP.Rng.seeded(seed1),
+          clock: () => 1000,
+        });
+        gTest.start();
+        gTest.startNextRound();
+        gTest.advance();
+        const r1 = gTest.sabotage(gTest.players[0], gTest.players[1]);
+        const r2 = gTest.sabotage(gTest.players[0], gTest.players[2]);
+        if (r1.ok && r1.drain === 1 && r2.ok && r2.drain === 2) break;
+        seed1++;
+      }
+
+      const g = new EP.Game({ teams: [team0, team1], rng: EP.Rng.seeded(seed1), clock: () => 1000, hooks: EP.Bots.hooks });
+      G = g;
+      ME = actor;
+      g.start();
+      g.startNextRound();
+      g.advance(); // openFloor
+      S = { ...fresh(), email: "sab@icstars.org", code: "CYCLE60", name: ME.name, type: ME.type.key, arrived: true, doorsDone: true, arr: "done", step: 6, maxStep: 6, room: "breakout", panel: "room" };
+      clearSabotageMsg();
+      render();
+      document.querySelector('[data-sab-id="' + shieldTarget.id + '"]').click();
+      const txt1 = (document.querySelector(".wpanel") || {}).textContent || "";
+
+      document.querySelector('[data-sab-id="' + normalTarget.id + '"]').click();
+      const txt2 = (document.querySelector(".wpanel") || {}).textContent || "";
+      const records = G.round.sabotages.map(s => ({ to: s.target.name, drain: s.drain }));
+      return {
+        seed1,
+        records,
+        hasShieldMsg: records[0] && records[0].drain === 1 && txt1.includes("You drained Shielded by 1. They won't know it was you."),
+        hasSecondMsg: records[1] && records[1].drain === 2 && txt2.includes("You drained NormalT by 2. They won't know it was you."),
+      };
+    } finally {
+      clearSabotageMsg();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "Breakout Room sabotage message reads saved drain (including Composure shield drain 1)",
+    !!sabLocal && sabLocal.hasShieldMsg && sabLocal.hasSecondMsg,
+    JSON.stringify(sabLocal)
+  );
+
+  // 3. Fix 4: Gift banner stays visible when non-Kitchen panels are open, and hides only for Kitchen room panel
+  const bannerPanels = w.eval(`(() => {
+    try {
+      endSession();
+      S = fresh();
+      S.email = "ban@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "BanMap";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+      G.start();
+      G.startNextRound();
+      G.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+
+      const mate = myTeam().mates(ME).find(m => m.isBot && !m.isStuck());
+      const rGift = G.gift(mate, ME, 1);
+
+      S.room = "breakout"; S.panel = "room"; render();
+      const onBreakout = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "allskate"; S.panel = "room"; render();
+      const onAllSkate = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "kitchen"; S.panel = "npc"; render();
+      const onRookInKitchen = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "kitchen"; S.panel = "ghost"; S.nearGhost = 0; render();
+      const onGhostInKitchen = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "kitchen"; S.panel = "other"; render();
+      const onOtherInKitchen = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "kitchen"; S.panel = "room"; render();
+      const hiddenInKitchen = !document.querySelector("#world #wgift") &&
+        ((document.querySelector(".wpanel") || {}).textContent || "").includes("Gift from " + mate.name);
+
+      return { ok: rGift.ok, onBreakout, onAllSkate, onRookInKitchen, onGhostInKitchen, onOtherInKitchen, hiddenInKitchen };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "Open Floor gift banner shows with non-Kitchen panels open and hides only for Kitchen room panel",
+    !!bannerPanels && bannerPanels.ok && bannerPanels.onBreakout && bannerPanels.onAllSkate &&
+      bannerPanels.onRookInKitchen && bannerPanels.onGhostInKitchen && bannerPanels.onOtherInKitchen &&
+      bannerPanels.hiddenInKitchen,
+    JSON.stringify(bannerPanels)
+  );
+
+  // 4. Fix 2 & Fix 3 in Online mode: sabotage drain=1 from server snapshot + Gift Window expired notice on Stats Update
+  const rawHtml = fs.readFileSync(path.join(repo, "index.html"), "utf8");
+  const onlineHtml = rawHtml.replace(
+    /window\.BASE44_SDK_READY\s*=\s*import\([\s\S]*?\}\);/,
+    "/* test stubbed */"
+  );
+  const onlineErrors = [];
+  const ovc = new VirtualConsole();
+  ovc.on("jsdomError", e => {
+    const msg = String(e.message || e).split("\n")[0];
+    if (!isFontError(msg)) onlineErrors.push(msg);
+  });
+  ovc.on("error", e => onlineErrors.push("console.error " + e));
+
+  const sent = [];
+  let onMsg = null;
+  const onlineDom = new JSDOM(onlineHtml, {
+    url: "file:///" + repo.replace(/\\/g, "/") + "/index.html?room=DISPFIX",
+    runScripts: "dangerously",
+    resources: "usable",
+    pretendToBeVisual: true,
+    virtualConsole: ovc,
+    beforeParse(ow) {
+      ow.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => ({}) });
+      ow.confirm = () => true;
+      ow.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+      ow.HTMLElement.prototype.scrollTo = () => {};
+      if (!ow.HTMLFormElement.prototype.requestSubmit) {
+        ow.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new ow.Event("submit", { cancelable: true })); };
+      }
+      ow.BASE44_SDK = {
+        createClient: () => ({
+          auth: { isAuthenticated: async () => true },
+          actors: {
+            game: () => ({
+              connect: () => ({
+                subscribe: fn => { onMsg = fn; return { unsubscribe: () => {} }; },
+                send: msg => { sent.push(msg); },
+                close: () => {},
+              }),
+            }),
+          },
+        }),
+      };
+    },
+  });
+
+  try {
+    const ow = onlineDom.window, od = ow.document;
+    await new Promise(r => ow.addEventListener("load", r));
+    for (let i = 0; i < 20 && ow.NetClient.authStatus() !== "ready"; i++) await sleep(10);
+
+    ow.NetClient.connect("DispOnline");
+
+    const srvOpen = w.eval(`(() => {
+      const actor = new EP.Player({ id: 0, name: "DispOnline", type: "contra", spend: EP.Bots.typicalSpend("contra") });
+      const shield = new EP.Player({ id: 1, name: "ShieldMate", type: "coop", spend: { focus: 0, initiative: 0, collab: 7, composure: 7, grit: 1 } });
+      const mate2 = new EP.Player({ id: 2, name: "MateTwo", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const mate3 = new EP.Player({ id: 3, name: "MateThree", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const t0 = new EP.Team({ id: 0, name: "Kestrel", members: [actor, shield, mate2, mate3] });
+      const t1 = new EP.Team({ id: 1, name: "Wren", members: [4, 5, 6, 7].map(i => EP.Bots.makePlayer(i, "OW" + i, "coop")) });
+      let seed = 1;
+      while (seed < 500) {
+        const tg = new EP.Game({ teams: [new EP.Team({ id: 0, name: "K", members: [new EP.Player({ id: 0, name: "A", type: "contra", spend: EP.Bots.typicalSpend("contra") }), new EP.Player({ id: 1, name: "B", type: "coop", spend: { focus: 0, initiative: 0, collab: 7, composure: 7, grit: 1 } }), EP.Bots.makePlayer(2, "C", "coop")] })], rng: EP.Rng.seeded(seed), clock: () => 1000 });
+        tg.start(); tg.startNextRound(); tg.advance();
+        const tr = tg.sabotage(tg.players[0], tg.players[1]);
+        if (tr.ok && tr.drain === 1) break;
+        seed++;
+      }
+      const g = new EP.Game({ teams: [t0, t1], rng: EP.Rng.seeded(seed), clock: () => 1000 });
+      window._dispFixSrv = g;
+      g.start();
+      g.startNextRound();
+      g.advance(); // openFloor
+      return g.toJSON();
+    })()`);
+
+    onMsg({ t: "welcome", playerId: 0, serverNow: Date.now(), seq: 1, state: srvOpen });
+    await sleep(10);
+    ow.eval('S.room = "breakout"; S.panel = "room"; render();');
+    await sleep(10);
+    const sigBefore = ow.eval("onlineStateSig()");
+
+    sent.length = 0;
+    od.querySelector('[data-sab-id="1"]').click();
+    await sleep(10);
+    const sabActSent = sent.some(m => m.t === "act" && m.m === "sabotage");
+    const noPrematureBy2 = !od.body.textContent.includes("by 2");
+
+    const srvAfterSab = w.eval(`(() => {
+      const g = window._dispFixSrv;
+      const r = g.sabotage(g.players[0], g.players[1]);
+      if (!r.ok || r.drain !== 1) throw new Error("Expected drain 1 on server, got " + JSON.stringify(r));
+      return g.toJSON();
+    })()`);
+    onMsg({ t: "state", serverNow: Date.now(), seq: 2, state: srvAfterSab });
+    await sleep(10);
+    const sigAfter = ow.eval("onlineStateSig()");
+    const panelAfterSab = (od.querySelector(".wpanel") || {}).textContent || "";
+    check(
+      "Online sabotage avoids fake 'by 2' stub, updates sig, and shows real drain 1 from server state",
+      sabActSent && noPrematureBy2 && sigBefore !== sigAfter &&
+        panelAfterSab.includes("You drained ShieldMate by 1. They won't know it was you."),
+      JSON.stringify({ sabActSent, noPrematureBy2, sigChanged: sigBefore !== sigAfter, panelAfterSab })
+    );
+
+    // Fix 3: Gift sent during Gift Window goes unanswered -> Gift Window closes -> Stats Update shows expiry notice
+    const srvStatsExpired = w.eval(`(() => {
+      const g = window._dispFixSrv;
+      g.advance(); // trial
+      g.closeShelter();
+      g.endTrial(); // glitchReport
+      g.endGlitchReport();
+      g.advance(); // giftWindow
+      const gr = g.gift(g.players[0], g.players[2], 1);
+      if (!gr.ok) throw new Error("Expected gift in giftWindow to succeed: " + JSON.stringify(gr));
+      g.closeGiftWindow(); // expires unanswered gift, locks in, moves to statsUpdate, computes earnings
+      return g.toJSON();
+    })()`);
+    onMsg({ t: "state", serverNow: Date.now(), seq: 3, state: srvStatsExpired });
+    await sleep(10);
+    const expEl = od.querySelector("#expiredGifts");
+    const expTxt = expEl ? expEl.textContent : "";
+    check(
+      "Online Stats Update displays Gift Window expired gift notice from Game state",
+      !!expEl && expTxt.includes("MateTwo didn't answer in time. Your hearts came back."),
+      expTxt
+    );
+
+    // Negative check: when no gift expired, #expiredGifts does not render
+    w.eval("delete window._dispFixSrv;");
+    const noExpiredShown = w.eval(`(() => {
+      const sess = EP.Bots.soloGame({ me: { name: "NoExp", type: "coop", spend: EP.Bots.typicalSpend("coop") }, rng: EP.Rng.seeded(401) });
+      const g2 = sess.game;
+      g2.start(); g2.startNextRound(); g2.advance(); g2.advance(); g2.closeShelter(); g2.endTrial(); g2.endGlitchReport(); g2.advance(); g2.closeGiftWindow();
+      G = g2; ME = sess.me;
+      S = { ...fresh(), name: ME.name, type: ME.type.key, step: 9, maxStep: 9, arrived: true };
+      render();
+      const missing = !document.querySelector("#expiredGifts");
+      endSession(); S = fresh(); render();
+      return missing;
+    })()`);
+    check("Stats Update hides #expiredGifts when no sent gift expired", noExpiredShown);
+    check("Display fixes online test window had no console errors", onlineErrors.length === 0, onlineErrors.join(" | ") || "none");
+  } finally {
+    onlineDom.window.eval("if (typeof elevTimers !== 'undefined') { elevTimers.forEach(clearTimeout); elevTimers = []; }");
+    onlineDom.window.close();
+  }
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -7193,6 +7609,8 @@ w.addEventListener("load", async () => {
     await openFloorGiftBannerCases();
     log("run 35: Online audit fixes (attendance L0, team switch sig, #restart online, S.type sync, activity throttle)");
     await onlineFixesNetCases();
+    log("run 36: Display fixes (attendance wording, sabotage drain, gift expiry, gift banner)");
+    await displayFixesCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

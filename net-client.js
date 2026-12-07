@@ -262,10 +262,6 @@
 
   function actionStub(method, rawArgs) {
     if (method === "mirrorNextCable") return { ok: false, pending: true };
-    if (method === "sabotage") {
-      const target = rawArgs[1] && typeof rawArgs[1] === "object" ? rawArgs[1] : { name: "teammate" };
-      return { ok: true, pending: true, target, drain: 2 };
-    }
     if (method === "mirrorMiss") return { ok: true, pending: true, glitchReason: "" };
     if (method === "mirrorCableHit") return { ok: true, pending: true, remaining: "" };
     if (method === "mirrorMicTap") return { ok: true, pending: true, hit: true, remaining: "", round: 0 };
