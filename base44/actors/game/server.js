@@ -814,7 +814,17 @@ export class GameServer {
     }
 
     const now = this._now();
-    const pre = this._advanceGame(now);
+    const isActivity = m === "activity";
+    let pre;
+    if (isActivity) {
+      const beforeStr = this._lastSavedJsonStr;
+      this.game.tick(now);
+      const tickJson = this.game.toJSON();
+      const tickStr = JSON.stringify(tickJson);
+      pre = { changed: tickStr !== beforeStr, stateJson: tickJson, stateStr: tickStr };
+    } else {
+      pre = this._advanceGame(now);
+    }
     if (pre.changed) {
       await this._saveGameState(pre.stateJson);
       this._dirtyBroadcast = true;
@@ -825,6 +835,18 @@ export class GameServer {
     try {
       res = this.game[m](...args);
     } catch (err) {
+      if (isActivity) {
+        const att = this.game.checkAttendance(now);
+        if (att.some(e => e.state === "missed")) {
+          this.game.tick(now);
+        }
+        const errJson = this.game.toJSON();
+        if (JSON.stringify(errJson) !== this._lastSavedJsonStr) {
+          await this._saveGameState(errJson);
+          this._dirtyBroadcast = true;
+          pre = { changed: true, stateJson: errJson };
+        }
+      }
       if (this._dirtyBroadcast) {
         await this._flushBroadcastIfDue(now, pre.stateJson);
         await this._scheduleNextGameWake(now);
@@ -832,6 +854,13 @@ export class GameServer {
       }
       this._send(conn, { t: "error", m, msg: err && err.message ? err.message : String(err) });
       return;
+    }
+
+    if (isActivity) {
+      const att = this.game.checkAttendance(now);
+      if (att.some(e => e.state === "missed")) {
+        this.game.tick(now);
+      }
     }
 
     if (res && typeof res === "object" && res.ok === false) {

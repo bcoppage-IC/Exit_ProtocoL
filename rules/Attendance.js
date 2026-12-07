@@ -58,7 +58,7 @@ class Attendance {
     if (p.isStuck()) return null;
     const { idleMs, popupMs } = this.settings;
     if (p.attendancePaused) return { at: now + idleMs, reason: "attendanceCheck" };
-    const popupOpen = p.attendancePopupAt != null && !(p.lastActivity != null && p.lastActivity > p.attendancePopupAt);
+    const popupOpen = p.attendancePopupAt != null && !(p.lastActivity != null && p.lastActivity >= p.attendancePopupAt);
     if (popupOpen) return { at: p.attendancePopupAt + popupMs, reason: "attendancePopup" };
     const base = (p.lastActivity == null && p.attendanceResumeAt == null)
       ? Math.max(now, p.attendanceMissAt == null ? -Infinity : p.attendanceMissAt)
@@ -82,7 +82,7 @@ class Attendance {
     if (p.lastActivity == null && p.attendanceResumeAt == null) p.markActive(now);   // first check starts the clock
     const { idleMs, popupMs, maxPerRound } = this.settings;
     // Input after the popup opened answers it.
-    if (p.attendancePopupAt != null && p.lastActivity > p.attendancePopupAt) p.attendancePopupAt = null;
+    if (p.attendancePopupAt != null && p.lastActivity >= p.attendancePopupAt) p.attendancePopupAt = null;
     if (p.attendancePopupAt == null) {
       const quiet = now - this.since(p);
       if (quiet < idleMs) return { state: "ok", msLeft: idleMs - quiet };

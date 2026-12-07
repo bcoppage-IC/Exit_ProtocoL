@@ -7624,6 +7624,342 @@ async function attendanceStackingCases() {
   );
 }
 
+/* Attendance check-in bug fixes (items 1, 4, 5, 6, 7): solo and online paths. */
+async function attendanceCheckinBugFixesCases() {
+  // 1. Solo path: item 1 (missed shown while paused, popup still hidden while paused)
+  //    and item 7 (Briefing miss jumping straight to Open Floor without open popup shows idle-only text)
+  const soloRes = w.eval(`(() => {
+    try {
+      let simNow = 40000000;
+      const p0 = new EP.Player({ id: 0, name: "SoloBug", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const g = new EP.Game({ teams: EP.Team.deal([p0], EP.Rng.seeded(411)), rng: EP.Rng.seeded(411), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = g; ME = p0;
+      S = { ...fresh(), email: "solobug@icstars.org", code: "CYCLE60", name: ME.name, type: ME.type.key, spend: EP.Bots.typicalSpend(ME.type.key), arrived: true, doorsDone: true, arr: "done", step: 5, maxStep: 5 };
+      G.start();
+      G.markReady(ME); // -> Briefing (L1)
+      render();
+
+      const readAtt = () => ({
+        open: ATT.isOpen(),
+        kind: ATT.kind(),
+        box: document.querySelector("#attT") ? document.querySelector("#attT").parentElement.textContent : "",
+      });
+
+      // Item 7 (solo, no popup open when miss arrives): Briefing miss jumps straight to openFloor
+      ATT.close();
+      simNow += 60000;
+      G.checkAttendance(simNow); // opens popup on rules without rendering it in ATT
+      simNow += 15000;
+      const briefMissEvents = G.pollAttendance(); // misses -> auto-advances to openFloor
+      const jumpedToFloor = G.step === "openFloor" && ME.attendanceMissesThisRound === 0;
+      ATT.sync(briefMissEvents);
+      const soloBriefJump = readAtt();
+      ATT.close();
+      G.activity(ME);
+
+      // Item 1 (solo): move to paused step (glitchReport); popup stays hidden, missed still shows and stays open
+      G.advance(); // -> trial
+      G.runTrial();
+      G.endTrial(); // -> glitchReport (paused)
+      S.step = 8; S.maxStep = 8; render();
+      const isPaused = G.step === "glitchReport" && G.attendancePausedFor(ME) === true;
+      ATT.sync([{ player: ME, state: "popup", msLeft: 10000 }]);
+      const popupHiddenWhilePaused = !ATT.isOpen();
+      ATT.sync([{ player: ME, state: "missed", counted: true, pending: true, locked: false, stuck: false }]);
+      const missShownWhilePaused = readAtt();
+      ATT.sync([]);
+      const missStaysOpenWhilePaused = ATT.isOpen() && ATT.kind() === "missed";
+
+      return { jumpedToFloor, soloBriefJump, isPaused, popupHiddenWhilePaused, missShownWhilePaused, missStaysOpenWhilePaused };
+    } finally {
+      ATT.close();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Solo: paused step hides attendance popup but still shows missed check-in dialog (item 1)",
+    !!soloRes && soloRes.isPaused && soloRes.popupHiddenWhilePaused &&
+      soloRes.missShownWhilePaused.open && soloRes.missShownWhilePaused.kind === "missed" &&
+      soloRes.missShownWhilePaused.box.includes("You are Glitching") && soloRes.missStaysOpenWhilePaused,
+    JSON.stringify(soloRes ? { isPaused: soloRes.isPaused, popupHiddenWhilePaused: soloRes.popupHiddenWhilePaused, missShownWhilePaused: soloRes.missShownWhilePaused, missStaysOpenWhilePaused: soloRes.missStaysOpenWhilePaused } : null)
+  );
+  check(
+    "Solo: Briefing miss jumping straight to Open Floor without open popup shows idle-only text (item 7)",
+    !!soloRes && soloRes.jumpedToFloor && soloRes.soloBriefJump.open &&
+      soloRes.soloBriefJump.box.includes("You're marked idle until you act. No glitch.") &&
+      !soloRes.soloBriefJump.box.includes("already missed one"),
+    JSON.stringify(soloRes ? { jumpedToFloor: soloRes.jumpedToFloor, soloBriefJump: soloRes.soloBriefJump } : null)
+  );
+
+  // 2. Online path: items 1, 4, 5, 6, 7 using real Game snapshots sent through NetClient
+  const rawHtml = fs.readFileSync(path.join(repo, "index.html"), "utf8");
+  const onlineHtml = rawHtml.replace(
+    /window\.BASE44_SDK_READY\s*=\s*import\([\s\S]*?\}\);/,
+    "/* test stubbed */"
+  );
+
+  const openOnlineWindow = async (roomName) => {
+    const winErrors = [];
+    const vc = new VirtualConsole();
+    vc.on("jsdomError", e => {
+      const msg = String(e.message || e).split("\n")[0];
+      if (!isFontError(msg)) winErrors.push(msg);
+    });
+    vc.on("error", e => winErrors.push("console.error " + e));
+    const sent = [];
+    let onMsg = null;
+    const dom = new JSDOM(onlineHtml, {
+      url: "file:///" + repo.replace(/\\/g, "/") + "/index.html?room=" + roomName,
+      runScripts: "dangerously",
+      resources: "usable",
+      pretendToBeVisual: true,
+      virtualConsole: vc,
+      beforeParse(ow) {
+        ow.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => ({}) });
+        ow.confirm = () => true;
+        ow.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+        ow.HTMLElement.prototype.scrollTo = () => {};
+        if (!ow.HTMLFormElement.prototype.requestSubmit) {
+          ow.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new ow.Event("submit", { cancelable: true })); };
+        }
+        ow.BASE44_SDK = {
+          createClient: () => ({
+            auth: { isAuthenticated: async () => true },
+            actors: {
+              game: () => ({
+                connect: () => ({
+                  subscribe: fn => { onMsg = fn; return { unsubscribe: () => {} }; },
+                  send: msg => { sent.push(msg); },
+                  close: () => {},
+                }),
+              }),
+            },
+          }),
+        };
+      },
+    });
+    const ow = dom.window;
+    await new Promise(r => ow.addEventListener("load", r));
+    for (let i = 0; i < 20 && ow.NetClient.authStatus() !== "ready"; i++) await sleep(10);
+    ow.NetClient.connect("OnlineAtt");
+    const close = () => {
+      ow.eval("if (typeof elevTimers !== 'undefined') { elevTimers.forEach(clearTimeout); elevTimers = []; }");
+      ow.close();
+    };
+    return { dom, ow, od: ow.document, sent, send: msg => onMsg(msg), errors: winErrors, close };
+  };
+
+  // Prepare authoritative server snapshots inside main window's EP
+  const snaps = w.eval(`(() => {
+    let simNow = 50000000;
+    const p0 = new EP.Player({ id: 0, name: "OnlineAtt", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+    const g = new EP.Game({ teams: EP.Team.deal([p0], EP.Rng.seeded(512)), rng: EP.Rng.seeded(512), clock: () => simNow, hooks: EP.Bots.hooks });
+    g.start();
+    g.markReady(p0); // -> Briefing (L1)
+    const briefStart = { now: simNow, state: g.toJSON() };
+
+    // Item 7 snapshot: Briefing miss auto-advances straight to openFloor
+    simNow += 60000;
+    g.checkAttendance(simNow); // popup in Briefing
+    simNow += 15000;
+    g.checkAttendance(simNow); // miss in Briefing -> jumps to openFloor
+    const briefJumpMiss = { now: simNow, state: g.toJSON() };
+
+    // Recover and open a real Open Floor popup (item 4)
+    g.activity(p0, simNow);
+    simNow += 60000;
+    g.checkAttendance(simNow); // popup open in Open Floor at T_pop1
+    const floorPopup1 = { now: simNow, state: g.toJSON() };
+
+    // Server clears popup on activity, then opens a second popup at T_pop2
+    g.activity(p0, simNow + 2000);
+    g.checkAttendance(simNow + 2000);
+    const floorCleared = { now: simNow + 2000, state: g.toJSON() };
+    simNow += 62000;
+    g.checkAttendance(simNow); // popup open at T_pop2
+    const floorPopup2 = { now: simNow, state: g.toJSON() };
+
+    // Item 6: 1st miss in Open Floor (pending)
+    simNow += 15000;
+    g.checkAttendance(simNow);
+    const floorMiss1 = { now: simNow, state: g.toJSON() };
+
+    // Item 6: 2nd miss in Open Floor while 1st miss is STILL pending
+    g.activity(p0, simNow + 1000);
+    simNow += 61000;
+    g.checkAttendance(simNow); // popup open
+    simNow += 15000;
+    g.checkAttendance(simNow); // 2nd miss -> counted: false, while attendancePending is still true
+    const floorMiss2 = { now: simNow, state: g.toJSON() };
+
+    // Fallback test snapshot: attendanceMissAt advances without a new log entry (still 1 miss this round, pending true)
+    const fallbackState = JSON.parse(JSON.stringify(floorMiss2.state));
+    fallbackState.players.find(p => p.id === 0).attendanceMissAt = simNow + 76000;
+    const floorMiss2Fallback = { now: simNow + 76000, state: fallbackState };
+
+    // Item 1 snapshot: fresh game where 1st miss happens in Open Floor and step immediately enters paused Glitch Report
+    let simNow2 = 60000000;
+    const q0 = new EP.Player({ id: 0, name: "OnlineAtt", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+    const g2 = new EP.Game({ teams: EP.Team.deal([q0], EP.Rng.seeded(513)), rng: EP.Rng.seeded(513), clock: () => simNow2, hooks: EP.Bots.hooks });
+    g2.start();
+    g2.markReady(q0);
+    g2.markReady(q0); // -> openFloor
+    const pausedStart = { now: simNow2, state: g2.toJSON() };
+    simNow2 += 60000;
+    g2.checkAttendance(simNow2); // popup
+    simNow2 += 15000;
+    g2.checkAttendance(simNow2); // 1st miss (pending: true)
+    g2.advance(); // -> trial
+    g2.runTrial();
+    if (g2.step === "trial") g2.endTrial(); // -> glitchReport (paused)
+    const pausedWithMiss = { now: simNow2, state: g2.toJSON() };
+    const pausedWithStalePopup = JSON.parse(JSON.stringify(pausedWithMiss.state));
+    pausedWithStalePopup.players.find(p => p.id === 0).attendancePopupAt = simNow2;
+
+    return {
+      briefStart, briefJumpMiss, floorPopup1, floorCleared, floorPopup2,
+      floorMiss1, floorMiss2, floorMiss2Fallback,
+      pausedStart, pausedWithMiss, pausedWithStalePopup: { now: simNow2, state: pausedWithStalePopup },
+    };
+  })()`);
+
+  const readOnlineAtt = (ow, od) => ({
+    open: ow.eval("ATT.isOpen()"),
+    kind: ow.eval("ATT.kind()"),
+    box: od.querySelector("#attT") ? od.querySelector("#attT").parentElement.textContent : "",
+  });
+
+  // Online window A: items 7, 4, 6 (with log and fallback)
+  const winA = await openOnlineWindow("ATTFIXA");
+  try {
+    winA.send({ t: "welcome", playerId: 0, serverNow: snaps.briefStart.now, seq: 1, state: snaps.briefStart.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+
+    // Item 7 online: Briefing miss jumps straight to Open Floor with no popup currently open
+    winA.ow.eval("ATT.close();");
+    winA.send({ t: "state", serverNow: snaps.briefJumpMiss.now, seq: 2, state: snaps.briefJumpMiss.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const briefJumpOnline = readOnlineAtt(winA.ow, winA.od);
+    check(
+      "Online: Briefing miss jumping straight to Open Floor shows idle-only text (item 7)",
+      winA.ow.eval('G.step === "openFloor"') &&
+        briefJumpOnline.open && briefJumpOnline.kind === "missed" &&
+        briefJumpOnline.box.includes("You're marked idle until you act. No glitch.") &&
+        !briefJumpOnline.box.includes("already missed one"),
+      JSON.stringify(briefJumpOnline)
+    );
+    winA.ow.eval("ATT.close();");
+
+    // Item 4 online: dismiss popup -> polling before server updates does NOT flash popup back open -> new popup DOES open
+    winA.send({ t: "state", serverNow: snaps.floorPopup1.now, seq: 3, state: snaps.floorPopup1.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const pop1Open = winA.ow.eval('ATT.isOpen() && ATT.kind() === "popup"');
+    winA.od.querySelector("#attOk").click();
+    const closedRightAfterClick = !winA.ow.eval("ATT.isOpen()");
+    // Simulate 250 ms timer polls while waiting for server's next state
+    winA.ow.eval("drawTimer(); drawTimer();");
+    const stayedClosedBeforeServer = !winA.ow.eval("ATT.isOpen()");
+    winA.send({ t: "state", serverNow: snaps.floorCleared.now, seq: 4, state: snaps.floorCleared.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    winA.send({ t: "state", serverNow: snaps.floorPopup2.now, seq: 5, state: snaps.floorPopup2.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const pop2Opens = winA.ow.eval('ATT.isOpen() && ATT.kind() === "popup"');
+    check(
+      "Online: dismissing attendance popup does not flash it back open before server reply, and a later popup still opens (item 4)",
+      pop1Open && closedRightAfterClick && stayedClosedBeforeServer && pop2Opens,
+      JSON.stringify({ pop1Open, closedRightAfterClick, stayedClosedBeforeServer, pop2Opens })
+    );
+
+    // Item 6 online: 1st miss -> "You are Glitching"; 2nd miss while 1st still pending -> "You already missed one..."
+    winA.send({ t: "state", serverNow: snaps.floorMiss1.now, seq: 6, state: snaps.floorMiss1.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const miss1Online = readOnlineAtt(winA.ow, winA.od);
+    winA.ow.eval("ATT.close();");
+    winA.send({ t: "state", serverNow: snaps.floorMiss2.now, seq: 7, state: snaps.floorMiss2.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const miss2Online = readOnlineAtt(winA.ow, winA.od);
+    winA.ow.eval("ATT.close();");
+    // Also verify fallback path (when attendanceMissAt changes without a new log entry)
+    winA.send({ t: "state", serverNow: snaps.floorMiss2Fallback.now, seq: 8, state: snaps.floorMiss2Fallback.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const miss2FallbackOnline = readOnlineAtt(winA.ow, winA.od);
+    check(
+      "Online: 2nd miss in one round while 1st is still pending shows already-missed text (item 6)",
+      miss1Online.box.includes("You are Glitching") &&
+        miss2Online.box.includes("You already missed one this round, so nothing more happens.") &&
+        !miss2Online.box.includes("You are Glitching") &&
+        miss2FallbackOnline.box.includes("You already missed one this round, so nothing more happens."),
+      JSON.stringify({ miss1: miss1Online.box, miss2: miss2Online.box, fallback: miss2FallbackOnline.box })
+    );
+    check("Online attendance test window A had no console errors", winA.errors.length === 0, winA.errors.join(" | ") || "none");
+  } finally {
+    winA.close();
+  }
+
+  // Online window B: item 5 (reload replays old miss) + item 6 after reload
+  const winB = await openOnlineWindow("ATTFIXB");
+  try {
+    winB.send({ t: "welcome", playerId: 0, serverNow: snaps.floorMiss1.now, seq: 1, state: snaps.floorMiss1.state });
+    await sleep(10);
+    winB.ow.eval("drawTimer();");
+    const reloadSuppressedOldMiss = !winB.ow.eval("ATT.isOpen()") && winB.ow.eval("G.pollAttendance().length === 0");
+    // A brand-new 2nd miss after reload still reports and still uses 2nd-miss text
+    winB.send({ t: "state", serverNow: snaps.floorMiss2.now, seq: 2, state: snaps.floorMiss2.state });
+    await sleep(10);
+    winB.ow.eval("drawTimer();");
+    const afterReloadMiss2 = readOnlineAtt(winB.ow, winB.od);
+    check(
+      "Online: reload welcome initializes lastReportedMissAt so old miss never replays, and a later 2nd miss still shows already-missed text (items 5 & 6)",
+      reloadSuppressedOldMiss && afterReloadMiss2.open &&
+        afterReloadMiss2.box.includes("You already missed one this round, so nothing more happens."),
+      JSON.stringify({ reloadSuppressedOldMiss, afterReloadMiss2 })
+    );
+    check("Online attendance test window B had no console errors", winB.errors.length === 0, winB.errors.join(" | ") || "none");
+  } finally {
+    winB.close();
+  }
+
+  // Online window C: item 1 (missed delivered and shown immediately while paused in Glitch Report; popup still hidden)
+  const winC = await openOnlineWindow("ATTFIXC");
+  try {
+    winC.send({ t: "welcome", playerId: 0, serverNow: snaps.pausedStart.now, seq: 1, state: snaps.pausedStart.state });
+    await sleep(10);
+    winC.ow.eval("drawTimer();");
+    winC.send({ t: "state", serverNow: snaps.pausedWithMiss.now, seq: 2, state: snaps.pausedWithMiss.state });
+    await sleep(10);
+    winC.ow.eval("drawTimer();");
+    const pausedMissOnline = readOnlineAtt(winC.ow, winC.od);
+    const inGlitchReportPaused = winC.ow.eval('G.step === "glitchReport" && ME.attendancePaused === true');
+    winC.ow.eval("ATT.close();");
+    winC.send({ t: "state", serverNow: snaps.pausedWithStalePopup.now, seq: 3, state: snaps.pausedWithStalePopup.state });
+    await sleep(10);
+    winC.ow.eval("drawTimer();");
+    const pausedPopupStillHidden = !winC.ow.eval("ATT.isOpen()");
+    check(
+      "Online: missed check-in is delivered and shown while paused in Glitch Report, while popup stays hidden (item 1)",
+      inGlitchReportPaused && pausedMissOnline.open && pausedMissOnline.kind === "missed" &&
+        pausedMissOnline.box.includes("You are Glitching") && pausedPopupStillHidden,
+      JSON.stringify({ inGlitchReportPaused, pausedMissOnline, pausedPopupStillHidden })
+    );
+    check("Online attendance test window C had no console errors", winC.errors.length === 0, winC.errors.join(" | ") || "none");
+  } finally {
+    winC.close();
+  }
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -7722,6 +8058,8 @@ w.addEventListener("load", async () => {
     await displayFixesCases();
     log("run 37: Attendance popup stacking order above Ready Check and step dialogs");
     await attendanceStackingCases();
+    log("run 38: Attendance check-in bug fixes (items 1, 4, 5, 6, 7 - solo and online)");
+    await attendanceCheckinBugFixesCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

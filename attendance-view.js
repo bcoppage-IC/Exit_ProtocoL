@@ -30,12 +30,13 @@
       /* Show or hide the popup from the results returned by Game.pollAttendance(). */
       sync(events) {
         const l = live();
-        const paused = l ? (l.G.attendancePausedFor ? l.G.attendancePausedFor(l.ME) : !!l.ME.attendancePaused) : false;
-        if (!l || l.G.over || paused) { if (api.kind() === "popup") api.close(); return; }
+        if (!l || l.G.over) { if (api.kind() === "popup") api.close(); return; }
+        const paused = l.G.attendancePausedFor ? l.G.attendancePausedFor(l.ME) : !!l.ME.attendancePaused;
         const r = Array.isArray(events) ? events.find(x => x.player === l.ME) : null;
         if (!r) { if (api.kind() === "popup") api.close(); return; }
         const idleOnly = l.G.step === "briefing" || l.G.step === "intermission";
         if (r.state === "popup") {
+          if (paused) { if (api.kind() === "popup") api.close(); return; }
           const secs = Math.ceil(r.msLeft / 1000);
           const mode = idleOnly ? "idle" : "glitch";
           const secEl = api.kind() === "popup" && el.dataset.mode === mode ? el.querySelector("#attSec") : null;
@@ -49,8 +50,12 @@
           }
           return;
         }
+        if (r.state !== "missed") return;
         const wasIdlePopup = api.kind() === "popup" && el.dataset.mode === "idle";
-        api.show("missed", `<h2 id="attT">Check-in missed</h2><p>${missedText(r, l.ME, idleOnly || (wasIdlePopup && !r.pending && !r.locked))}</p>`);
+        el.dataset.mode = "";
+        const maxPerRound = l.G.attendance && l.G.attendance.settings ? l.G.attendance.settings.maxPerRound : 1;
+        const missIdleOnly = idleOnly || (!r.counted && !r.pending && !r.locked && (wasIdlePopup || (maxPerRound > 0 && l.ME.attendanceMissesThisRound < maxPerRound)));
+        api.show("missed", `<h2 id="attT">Check-in missed</h2><p>${missedText(r, l.ME, missIdleOnly)}</p>`);
         if (opts.onChange) opts.onChange();
       },
     };

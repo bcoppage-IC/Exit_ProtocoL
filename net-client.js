@@ -168,6 +168,10 @@
   let authErr = "";
   let lastActivityAt = -Infinity;
   let lastReportedMissAt = null;
+  let lastMissLogCount = 0;
+  let lastMissRound = null;
+  let lastMissCountInRound = 0;
+  let dismissedPopupAt = null;
   let listenersAttached = false;
   let initStarted = false;
   let cbs = {};
@@ -220,8 +224,33 @@
     return true;
   }
 
+  function myMissLogs(game, playerId) {
+    if (!game || !Array.isArray(game.log) || playerId === null || playerId === undefined) return [];
+    return game.log.filter(e => e && e.event === "attendanceMiss" && e.player === playerId);
+  }
+
+  function resetAttendanceTracking(fromMirror = false) {
+    if (fromMirror && mirror) {
+      const me = getMe();
+      lastReportedMissAt = me && me.attendanceMissAt != null ? me.attendanceMissAt : null;
+      lastMissLogCount = myMissLogs(mirror, myPlayerId).length;
+      lastMissRound = mirror.level;
+      lastMissCountInRound = me ? (me.attendanceMissesThisRound || 0) : 0;
+    } else {
+      lastReportedMissAt = null;
+      lastMissLogCount = 0;
+      lastMissRound = null;
+      lastMissCountInRound = 0;
+    }
+    dismissedPopupAt = null;
+  }
+
   function sendActivity() {
     if (!conn || !mirror || myPlayerId === null || myPlayerId === undefined || mirror.over) return;
+    const me = getMe();
+    if (me && me.attendancePopupAt != null) {
+      dismissedPopupAt = me.attendancePopupAt;
+    }
     const now = Date.now();
     if (now - lastActivityAt < ACTIVITY_THROTTLE_MS) return;
     lastActivityAt = now;
@@ -239,23 +268,53 @@
 
   function pollAttendanceReadOnly() {
     const me = getMe();
-    if (!mirror || mirror.over || !me || me.isStuck() || me.attendancePaused) return [];
-    const att = mirror.attendance;
-    if (me.attendancePopupAt != null && !(me.lastActivity != null && me.lastActivity > me.attendancePopupAt)) {
-      const popupMs = att && att.settings ? att.settings.popupMs : 15000;
-      const msLeft = Math.max(0, me.attendancePopupAt + popupMs - mirror.now());
-      return [{ player: me, state: "popup", msLeft }];
+    if (!mirror || mirror.over || !me) return [];
+    if (dismissedPopupAt != null && me.attendancePopupAt !== dismissedPopupAt) {
+      dismissedPopupAt = null;
     }
     if (me.attendanceMissAt != null && me.attendanceMissAt !== lastReportedMissAt) {
       lastReportedMissAt = me.attendanceMissAt;
+      const entries = myMissLogs(mirror, me.id);
+      const curCount = me.attendanceMissesThisRound || 0;
+      if (entries.length > lastMissLogCount) {
+        lastMissLogCount = entries.length;
+        lastMissRound = mirror.level;
+        lastMissCountInRound = curCount;
+        const latest = entries[entries.length - 1];
+        return [{
+          player: me,
+          state: "missed",
+          counted: !!latest.counted,
+          pending: !!latest.pending,
+          locked: !!latest.locked,
+          stuck: !!latest.stuck,
+        }];
+      }
+      if (entries.length < lastMissLogCount) lastMissLogCount = entries.length;
+      const prevCount = mirror.level !== lastMissRound ? 0 : lastMissCountInRound;
+      const isCounted = curCount > prevCount;
+      lastMissRound = mirror.level;
+      lastMissCountInRound = curCount;
       return [{
         player: me,
         state: "missed",
-        counted: !!(me.attendancePending || me.attendanceGlitchThisRound),
-        pending: !!me.attendancePending,
-        locked: !!me.attendanceGlitchThisRound,
+        counted: isCounted,
+        pending: isCounted && !!me.attendancePending,
+        locked: isCounted && !me.attendancePending && !!me.attendanceGlitchThisRound,
         stuck: me.isStuck(),
       }];
+    }
+    const paused = mirror.attendancePausedFor ? mirror.attendancePausedFor(me) : !!me.attendancePaused;
+    if (me.isStuck() || paused) return [];
+    const att = mirror.attendance;
+    if (
+      me.attendancePopupAt != null &&
+      me.attendancePopupAt !== dismissedPopupAt &&
+      !(me.lastActivity != null && me.lastActivity >= me.attendancePopupAt)
+    ) {
+      const popupMs = att && att.settings ? att.settings.popupMs : 15000;
+      const msLeft = Math.max(0, me.attendancePopupAt + popupMs - mirror.now());
+      return [{ player: me, state: "popup", msLeft }];
     }
     return [];
   }
@@ -347,10 +406,12 @@
       if (typeof msg.seq === "number" && msg.seq > lastSeq) lastSeq = msg.seq;
       if (msg.state) {
         rebuildMirror(msg.state);
+        resetAttendanceTracking(true);
         if (cbs.onWelcome) cbs.onWelcome(msg);
         if (cbs.onState) cbs.onState(gameProxy, getMe());
-      } else if (cbs.onWelcome) {
-        cbs.onWelcome(msg);
+      } else {
+        resetAttendanceTracking(false);
+        if (cbs.onWelcome) cbs.onWelcome(msg);
       }
       return;
     }
@@ -461,7 +522,7 @@
     myPlayerId = null;
     welcomed = false;
     lastSeq = 0;
-    lastReportedMissAt = null;
+    resetAttendanceTracking(false);
     lobby = { names: [], startsAt: null };
     setStored(KEY_NAME, "");
     setStored(KEY_CHAR, "");

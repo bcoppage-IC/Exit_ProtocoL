@@ -764,8 +764,155 @@ async function main() {
     );
   }
 
+  await checkAttendanceLateAndSameMs(GameServer, LOBBY_DURATION_MS, BROADCAST_THROTTLE_MS, WAKE_LOBBY_KEY, WAKE_GAME_KEY);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
+}
+
+/* Attendance check-in fixes (items 2 and 3):
+   - activity arriving just past the 15 s popup deadline runs tick -> activity -> checkAttendance
+     so the answering player is not marked missed while other players still get checked, saved, broadcast, and scheduled.
+   - non-activity actions keep their current order (checkAttendance before action).
+   - Attendance.check() and Attendance.nextDeadline() treat lastActivity === attendancePopupAt as answered (>=). */
+async function checkAttendanceLateAndSameMs(GameServer, LOBBY_DURATION_MS, BROADCAST_THROTTLE_MS, WAKE_LOBBY_KEY, WAKE_GAME_KEY) {
+  const { Attendance, Player, Bots } = globalThis.EP;
+
+  // 1. Item 3: same-millisecond check in Attendance.check() and Attendance.nextDeadline()
+  {
+    const att = new Attendance({ idleMs: 60000, popupMs: 15000, maxPerRound: 1 });
+    const p = new Player({ id: 0, name: "SameMs", type: "coop", spend: Bots.typicalSpend("coop"), isBot: false });
+    att.check(p, 10000); // starts clock at 10000
+    const pop = att.check(p, 70000); // opens popup at 70000
+    att.activity(p, 70000); // same millisecond as attendancePopupAt
+    const dl = att.nextDeadline(p, 70000);
+    const afterSameMs = att.check(p, 70000);
+    const atOldDeadline = att.check(p, 85000);
+    const sameMsOk =
+      pop.state === "popup" &&
+      dl && dl.reason === "attendanceCheck" && dl.at === 130000 &&
+      afterSameMs.state === "ok" && p.attendancePopupAt === null &&
+      atOldDeadline.state === "ok" && p.attendanceMissAt === null;
+    ok(
+      "Attendance same-ms activity (lastActivity === attendancePopupAt) clears popup in check() and nextDeadline()",
+      sameMsOk,
+      JSON.stringify({ pop, dl, afterSameMs, atOldDeadline, popupAt: p.attendancePopupAt, missAt: p.attendanceMissAt })
+    );
+  }
+
+  // 2. Item 2: late activity arriving past 15 s deadline saves answering player, still catches other player's miss,
+  //    saves to storage, broadcasts when due, and schedules next wake; step timers still run before activity.
+  {
+    const host = createFakeHost(1100000);
+    const srv = new GameServer({ ...host.hostOpts, seed: 441 });
+    await srv.handleStart();
+
+    const a = host.makeConn("u-att-a");
+    const b = host.makeConn("u-att-b");
+    host.connections.add(a);
+    host.connections.add(b);
+    await srv.handleConnect(a);
+    await srv.handleMessage(a, { t: "hello", name: "Alice" });
+    await srv.handleConnect(b);
+    await srv.handleMessage(b, { t: "hello", name: "Bob" });
+
+    host.setNow(1100000 + LOBBY_DURATION_MS);
+    await srv.handleWake(WAKE_LOBBY_KEY);
+
+    // Move through Intermission -> Briefing -> Open Floor
+    await srv.handleMessage(a, { t: "act", m: "markReady", a: [0] });
+    await srv.handleMessage(b, { t: "act", m: "markReady", a: [1] });
+    await srv.handleMessage(a, { t: "act", m: "markReady", a: [0] });
+    await srv.handleMessage(b, { t: "act", m: "markReady", a: [1] });
+    const inOpenFloor = srv.game.step === "openFloor";
+
+    // Both Alice and Bob go quiet for 60 s -> popups open at T_pop
+    host.advanceBy(60000);
+    await srv.handleTick();
+    const tPop = host.getNow();
+    const pA = srv.game.playerById(0);
+    const pB = srv.game.playerById(1);
+    const bothPopupsOpen = pA.attendancePopupAt === tPop && pB.attendancePopupAt === tPop;
+
+    // Advance 15050 ms (50 ms PAST the 15 s popup deadline) with no intermediate tick
+    host.advanceBy(15050);
+    const tLate = host.getNow();
+    const statesBefore = host.broadcasts.filter(m => m.t === "state").length;
+    await srv.handleMessage(a, { t: "act", m: "activity", a: [0] });
+
+    const savedGame = await host.storage.get("game");
+    const savedA = savedGame && savedGame.players.find(p => p.id === 0);
+    const savedB = savedGame && savedGame.players.find(p => p.id === 1);
+    const statesAfter = host.broadcasts.filter(m => m.t === "state").length;
+
+    const aliceSaved =
+      !pA.idle && !pA.attendancePending &&
+      pA.attendanceMissAt === null && pA.attendancePopupAt === null &&
+      pA.attendanceMissesThisRound === 0 && pA.lastActivity === tLate;
+    const bobMissed =
+      pB.idle === true && pB.attendancePending === true &&
+      pB.attendanceMissAt === tLate && pB.attendanceMissesThisRound === 1;
+    const storageSaved = !!savedA && savedA.lastActivity === tLate && !savedA.idle && !!savedB && savedB.idle === true;
+    const broadcastSent = statesAfter === statesBefore + 1;
+    const wakeScheduled = host.scheduled.has(WAKE_GAME_KEY);
+
+    ok(
+      "Actor activity past 15s deadline applies activity before checkAttendance (saves Alice, still catches Bob, saves/broadcasts/schedules)",
+      inOpenFloor && bothPopupsOpen && aliceSaved && bobMissed && storageSaved && broadcastSent && wakeScheduled,
+      JSON.stringify({ inOpenFloor, bothPopupsOpen, aliceSaved, bobMissed, storageSaved, broadcastSent, wakeScheduled })
+    );
+
+    // Step timer still runs before activity: advance past Open Floor deadline + 50 ms and send activity
+    const deadline = srv.game.timer.deadline;
+    host.setNow(deadline + 50);
+    await srv.handleMessage(a, { t: "act", m: "activity", a: [0] });
+    const timerRanFirst = srv.game.step === "trial" && srv.game.playerById(0).lastActivity === deadline + 50;
+    ok(
+      "Actor activity runs step timers (game.tick) before applying activity",
+      timerRanFirst,
+      JSON.stringify({ step: srv.game.step, lastActivity: srv.game.playerById(0).lastActivity, expected: deadline + 50 })
+    );
+  }
+
+  // 3. Item 2: non-activity actions keep current order (checkAttendance before action)
+  {
+    const host = createFakeHost(1200000);
+    const srv = new GameServer({ ...host.hostOpts, seed: 442 });
+    await srv.handleStart();
+
+    const a = host.makeConn("u-att-na");
+    const b = host.makeConn("u-att-nb");
+    host.connections.add(a);
+    host.connections.add(b);
+    await srv.handleConnect(a);
+    await srv.handleMessage(a, { t: "hello", name: "Carol" });
+    await srv.handleConnect(b);
+    await srv.handleMessage(b, { t: "hello", name: "Dave" });
+
+    host.setNow(1200000 + LOBBY_DURATION_MS);
+    await srv.handleWake(WAKE_LOBBY_KEY);
+
+    // Move to Briefing; keep Dave active so Briefing waits on Carol
+    await srv.handleMessage(a, { t: "act", m: "markReady", a: [0] });
+    await srv.handleMessage(b, { t: "act", m: "markReady", a: [1] });
+    host.advanceBy(35000);
+    await srv.handleMessage(b, { t: "act", m: "activity", a: [1] });
+    host.advanceBy(25000);
+    await srv.handleTick(); // Carol's popup opens in Briefing
+    const carolPopOpen = srv.game.playerById(0).attendancePopupAt != null;
+
+    // 50 ms past deadline, Carol sends markReady (non-activity): checkAttendance runs first, marks Carol idle, markReady is refused
+    host.advanceBy(15050);
+    a.sent.length = 0;
+    await srv.handleMessage(a, { t: "act", m: "markReady", a: [0] });
+    const errMsg = a.sent.find(m => m.t === "error" && m.m === "markReady");
+    const nonActOrderKept = carolPopOpen && srv.game.playerById(0).idle === true && !!errMsg;
+    ok(
+      "Actor non-activity action keeps current order (checkAttendance runs before markReady)",
+      nonActOrderKept,
+      JSON.stringify({ carolPopOpen, idle: srv.game.playerById(0).idle, err: errMsg ? errMsg.msg : null })
+    );
+  }
 }
 
 main().catch(err => {
