@@ -6765,6 +6765,12 @@ class BlindBuildTrial extends Trial {
     const st = this.#state.get(team);
     return st ? !!st.twistFired : false;
   }
+  /* When the client changed their mind (the twist deadline, game-clock ms) once it has fired for
+     this team, else null. Never which section or setting. */
+  twistAtFor(team) {
+    const st = this.#state.get(team);
+    return st && st.twistFired ? this.#twistDeadline : null;
+  }
   /* Seconds until the client may hint again (0 when a hint is allowed). */
   cooldownLeft(team, now) {
     const st = this.#state.get(team);
@@ -6774,18 +6780,39 @@ class BlindBuildTrial extends Trial {
 
   /* ----- bots (called from Bots.hooks only) ----- */
 
-  /* The team's slider furthest from its target: { sectionId, setting, distance }. */
-  furthestSlider(team) {
+  /* The slider the bot client hints next: { sectionId, setting }. The client takes turns: it
+     hints the slider not yet correct (within 5) whose last hint in the feed is oldest (never
+     hinted counts as oldest), so no slider gets a second hint until every other eligible slider
+     has had one, and never the same slider twice in a row unless it is the only one left.
+     Correct sliders are skipped unless every slider is correct. Ties (never hinted) follow a
+     seeded order from a pure hash of the saved seed and team id. Everything comes from the
+     feed and the seed: zero Rng draws, no extra saved state, so a reload keeps the turn order. */
+  nextBotHint(team) {
     const st = this.#state.get(team);
     if (!st) return null;
-    let best = null;
+    const lastIdx = new Map();
+    st.feed.forEach((f, i) => lastIdx.set(f.sectionId + "|" + f.setting, i));
+    const all = [];
     for (const section of st.sections.values()) {
       for (const setting of BLIND_BUILD.SETTINGS) {
+        const key = section.id + "|" + setting;
         const d = Math.abs(section.values[setting] - section.targets[setting]);
-        if (!best || d > best.distance) best = { sectionId: section.id, setting, distance: d };
+        all.push({
+          sectionId: section.id, setting, key,
+          correct: BlindBuildTrial.wordFor(d) === "correct",
+          last: lastIdx.has(key) ? lastIdx.get(key) : -1,
+          order: bbHash(this.#seed + "|turn|" + team.id + "|" + key),
+        });
       }
     }
-    return best;
+    const open = all.filter(x => !x.correct);
+    const pool = open.length ? open : all;
+    let best = null;
+    for (const x of pool) {
+      if (!best || x.last < best.last ||
+        (x.last === best.last && (x.order < best.order || (x.order === best.order && x.key < best.key)))) best = x;
+    }
+    return best ? { sectionId: best.sectionId, setting: best.setting } : null;
   }
 
   /* When this bot's next action happens (ms on the game clock), or Infinity for humans and for
@@ -6802,13 +6829,13 @@ class BlindBuildTrial extends Trial {
     return mv ? mv.at : Infinity;
   }
 
-  /* One bot action at time `at`. The client hints the team's furthest slider. A builder closes a
-     seeded 40% to 80% of the gap on the hinted setting, with a seeded 20% chance of going the
-     wrong way, then waits for the next hint. */
+  /* One bot action at time `at`. The client hints the next slider in turn (nextBotHint). A builder
+     closes a seeded 40% to 80% of the gap on the hinted setting, with a seeded 20% chance of going
+     the wrong way, then waits for the next hint. */
   botAct(player, at = 0) {
     const { team, st } = this.#mustTeam(player);
     if (st.clientId === player.id) {
-      const f = this.furthestSlider(team);
+      const f = this.nextBotHint(team);
       return f ? this.sendHint(player, f.sectionId, f.setting, at) : { ok: false, reason: "Nothing to hint." };
     }
     const mv = this.#moves.get(player);
@@ -10068,6 +10095,9 @@ class Game {
       values: t.valuesFor(team),
       feed: t.feedFor(team),
       twist: t.twistFlag(team),
+      /* When the client changed their mind (game-clock ms), or null before: lets the screen gray
+         out hints sent before it. Never which section or setting moved. */
+      twistAt: t.twistAtFor(team),
       /* After close the design is revealed to everyone (a copy, like the client's). */
       ...(done ? { targets: t.targetsFor(team) } : {}),
     };
@@ -11847,8 +11877,8 @@ const Bots = {
     }
   },
 
-  /* Level 5 Blind Build bots: the bot client hints the team's furthest-from-target slider each
-     time the 2 s cooldown ends; a bot builder answers a hint on their own section after a seeded
+  /* Level 5 Blind Build bots: the bot client hints the next slider in turn (every slider not yet
+     correct gets one hint before any gets a second) each time the 2 s cooldown ends; a bot builder answers a hint on their own section after a seeded
      2 to 5 s, closing a seeded 40% to 80% of the gap (20% wrong way). All pacing comes from
      BlindBuildTrial hashes, zero Rng draws. Applies every action due by `limit`, oldest first
      across all players (client hints schedule builder moves, so the interleaving matters).

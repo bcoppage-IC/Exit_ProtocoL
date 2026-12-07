@@ -43,7 +43,7 @@ classDiagram
     +mirror(), closeMirrorLobby(), startMirrorShowtime(), closeMirror(), mirrorConnect(), mirrorMiss()
     +mirrorNextCable(), mirrorReturnCable(), mirrorCableHit()..mirrorWrapUp(), mirrorNextSoundSpike(), mirrorNextSoundJitter(), mirrorSoundAdjust(), mirrorDancePress(), mirrorDanceHit()..mirrorDanceStray()
     +mirrorPhase(), mirrorAttention(), mirrorScore(), mirrorLobbyTeam(), mirrorLobbyCursorStart(), mirrorCrew(), mirrorSetupSlots(), mirrorRole(), mirrorFailReason(), mirrorSetupTeam(), mirrorSetupView(), mirrorDanceTeam(), mirrorDanceView()
-    +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
+    +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+twistAt for builders, +targets after close), closeBlindBuild()  Level 5
     +bugBashClick(), bugBashPickFix(), bugBashSkip(), bugBashView(), closeBugBash()  Level 6
     +shelterPlace(), shelterPickUp(), shelterView(), closeShelter()  Level 1 Fallout Shelter
     +gauntlet(), gauntletOpenRoom(), gauntletAnswer(), gauntletSettle(), gauntletSkip(), gauntletPressBuzzer(), gauntletClosePopup(), gauntletApplyCoin(), gauntletGhostRoom(), gauntletView(), closeGauntlet()  Level 7 (starts on Graduation once everyone has locked in)
@@ -345,7 +345,8 @@ classDiagram
     +endsAt  trial deadline, start + 150 s (Game caps its clock here)
     +teamScore(team)  average slider score
     +roleOf(player), sectionOf(player), valuesFor(team), targetsFor(team)
-    +feedFor(team), twistFlag(team), cooldownLeft(team, now)
+    +feedFor(team), twistFlag(team), twistAtFor(team), cooldownLeft(team, now)
+    +nextBotHint(team)  bot client takes turns: oldest-hinted slider not yet correct, seeded tie order, from feed and seed
     +botDueAt(player), botAct(player, at)
     +rank(round, teams) slider score plus influence
     +toJSON(), fromJSON(data, opts)$  maps old "font" saves to "align"

@@ -1094,6 +1094,9 @@ class Game {
       values: t.valuesFor(team),
       feed: t.feedFor(team),
       twist: t.twistFlag(team),
+      /* When the client changed their mind (game-clock ms), or null before: lets the screen gray
+         out hints sent before it. Never which section or setting moved. */
+      twistAt: t.twistAtFor(team),
       /* After close the design is revealed to everyone (a copy, like the client's). */
       ...(done ? { targets: t.targetsFor(team) } : {}),
     };
