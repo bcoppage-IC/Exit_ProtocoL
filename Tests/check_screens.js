@@ -8363,6 +8363,44 @@ async function giftInfoLineCases() {
   );
 }
 
+async function netErrorPositionCases() {
+  const res = w.eval(`(() => {
+    let el = null;
+    try {
+      showNetError("That spot is blocked.");
+      el = document.querySelector("#netErr");
+      const hud = document.querySelector("#hud");
+      const att = document.querySelector(".board-ov.att-ov");
+      const cs = el ? getComputedStyle(el) : null;
+      const hudCs = hud ? getComputedStyle(hud) : null;
+      const attCs = att ? getComputedStyle(att) : null;
+      return {
+        shown: !!el && !el.hidden && el.textContent.includes("That spot is blocked."),
+        pos: cs && cs.position,
+        top: cs && cs.top,
+        bottom: cs && cs.bottom,
+        z: cs ? Number(cs.zIndex) : NaN,
+        hudZ: hudCs ? Number(hudCs.zIndex) : NaN,
+        attZ: attCs ? Number(attCs.zIndex) : NaN,
+      };
+    } finally {
+      if (el) {
+        clearTimeout(el._t);
+        el.hidden = true;
+        el.remove();
+      }
+    }
+  })()`);
+
+  check(
+    "online error notice (#netErr) is fixed at top above HUD and below attendance",
+    !!res && res.shown && res.pos === "fixed" && res.top === "16px" && res.bottom === "auto" &&
+      Number.isFinite(res.z) && Number.isFinite(res.hudZ) && res.z > res.hudZ &&
+      Number.isFinite(res.attZ) && res.z < res.attZ,
+    JSON.stringify(res)
+  );
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -8469,6 +8507,8 @@ w.addEventListener("load", async () => {
     await hudStripTeamCases();
     log("run 40: Gift info line on Kitchen panel and open Gift Window");
     await giftInfoLineCases();
+    log("run 41: online error notice (#netErr) position above HUD");
+    await netErrorPositionCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

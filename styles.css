@@ -280,6 +280,8 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 /* ghost whisper */
 .whisper{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:6;max-width:min(560px,calc(100% - 32px));background:rgba(11,14,19,.94);border:3px solid #e9ecff;border-radius:14px;padding:10px 16px;font-family:var(--px);color:#e9ecff;box-shadow:0 0 24px rgba(233,236,255,.25)}
 .whisper b{color:#fff}
+/* online error notice: pinned near the top above HUD and modals, never under the bottom HUD bar */
+#netErr{top:16px;bottom:auto;z-index:96;width:max-content;overflow-wrap:break-word;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.6)}
 .gwalk{transition:opacity .9s ease}
 /* ===== arrival cinematic ===== */
 .cine{position:relative;border:5px solid var(--edge);border-radius:22px;overflow:hidden;background:#000;box-shadow:inset 0 0 0 4px #5b6577}
