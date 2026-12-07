@@ -8048,6 +8048,85 @@ async function hudStripTeamCases() {
   );
 }
 
+async function giftInfoLineCases() {
+  const res = w.eval(`(() => {
+    try {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      S.email = "tester@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "GiftLineTester";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+      G.start();
+
+      const expectedLine = "Your gift goes to the stat they're glitching in, or else their lowest stat with room. If they can't use all of it, decline, or don't answer in time, your hearts come back.";
+      const expectedTie = "Tie order for lowest stat: " + EP.Game.statTieOrderLabel() + ".";
+
+      // Case 1: Kitchen panel locked (Intermission)
+      S.step = 4;
+      S.maxStep = 4;
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+      S.room = "kitchen";
+      S.panel = "room";
+      render();
+      const lockedPanelTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+
+      // Case 2: Kitchen panel open (Open Floor)
+      G.startNextRound();
+      G.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+      S.room = "kitchen";
+      S.panel = "room";
+      render();
+      const openPanelTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+
+      // Case 3: Open Gift Window (V[8])
+      G.advance(); // trial
+      G.closeShelter();
+      G.endTrial();
+      G.skipAccusation(ME);
+      G.endGlitchReport();
+      G.advance(); // giftWindow
+      S.step = 8;
+      S.maxStep = 8;
+      S.panel = false;
+      render();
+      const gwStageTxt = (document.querySelector("#stage") || {}).textContent || "";
+
+      return {
+        lockedOk: lockedPanelTxt.includes(expectedLine) && lockedPanelTxt.includes(expectedTie) && !/Independent/i.test(lockedPanelTxt),
+        openOk: openPanelTxt.includes(expectedLine) && openPanelTxt.includes(expectedTie) && !/Independent/i.test(openPanelTxt),
+        gwStep: G.step,
+        gwOk: G.step === "giftWindow" && gwStageTxt.includes(expectedLine) && gwStageTxt.includes(expectedTie) && !/Independent/i.test(gwStageTxt),
+      };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Kitchen panel (open and locked) shows exact GIFT_INFO_LINE and tie order without mentioning Independent refusal",
+    !!res && res.lockedOk && res.openOk,
+    JSON.stringify(res)
+  );
+  check(
+    "Open Gift Window shows exact GIFT_INFO_LINE and tie order without mentioning Independent refusal",
+    !!res && res.gwOk,
+    JSON.stringify(res)
+  );
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -8150,6 +8229,8 @@ w.addEventListener("load", async () => {
     await attendanceCheckinBugFixesCases();
     log("run 39: HUD strip team name and solo team switch");
     await hudStripTeamCases();
+    log("run 40: Gift info line on Kitchen panel and open Gift Window");
+    await giftInfoLineCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

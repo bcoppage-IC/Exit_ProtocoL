@@ -211,3 +211,4 @@ const HOST_LINES=[
   "Welcome, intern! Rules in a riddle: run alone, room by room, in order. Solve one, pay a point from a stat you pick, place your reward where you like.",
   "Too many mistakes? You may skip, but the reward slips away. The clock reads 8:30, so don't delay.",
   "Every build begins the same: align your team before you aim. Roll to the room that skates with no wheels."];
+const GIFT_INFO_LINE="Your gift goes to the stat they're glitching in, or else their lowest stat with room. If they can't use all of it, decline, or don't answer in time, your hearts come back.";
