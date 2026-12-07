@@ -7960,6 +7960,94 @@ async function attendanceCheckinBugFixesCases() {
   }
 }
 
+async function hudStripTeamCases() {
+  const res = w.eval(`(() => {
+    try {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      S.email = "tester@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "HudStripper";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+      G.start();
+      G.startNextRound();
+      G.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+      render();
+
+      const itemsBefore = [...document.querySelectorAll("#hud .hud-strip .hud-items .hud-item")];
+      const firstBefore = itemsBefore[0] ? itemsBefore[0].querySelector("#hudStripTeam") : null;
+      const secondBefore = itemsBefore[1] ? itemsBefore[1].textContent.trim() : "";
+      const beforeTeamName = myTeam() ? myTeam().name : "";
+      const beforeStripTxt = firstBefore ? firstBefore.textContent.trim() : "";
+      const beforeDrawerTxt = (document.querySelector("#hudTeam") || {}).textContent || "";
+      const sigBefore = onlineStateSig();
+
+      const expandBtn = document.querySelector("#hudExpand");
+      if (expandBtn) expandBtn.click();
+      const openedOk = document.querySelector("#hud").classList.contains("open");
+      const collapseBtn = document.querySelector("#hudCollapse");
+      if (collapseBtn) collapseBtn.click();
+      const collapsedOk = !document.querySelector("#hud").classList.contains("open");
+
+      const switchBtn = document.querySelector("#switchBtn");
+      if (switchBtn) switchBtn.click();
+      const joinBtn = document.querySelector("#switchTable [data-join-team]");
+      if (joinBtn) joinBtn.click();
+      const closeBtn = document.querySelector("#switchClose");
+      if (closeBtn) closeBtn.click();
+
+      const itemsAfter = [...document.querySelectorAll("#hud .hud-strip .hud-items .hud-item")];
+      const firstAfter = itemsAfter[0] ? itemsAfter[0].querySelector("#hudStripTeam") : null;
+      const afterTeamName = myTeam() ? myTeam().name : "";
+      const afterStripTxt = firstAfter ? firstAfter.textContent.trim() : "";
+      const afterDrawerTxt = (document.querySelector("#hudTeam") || {}).textContent || "";
+      const sigAfter = onlineStateSig();
+
+      return {
+        beforeTeamName,
+        beforeStripTxt,
+        beforeDrawerTxt: beforeDrawerTxt.trim(),
+        secondBefore,
+        afterTeamName,
+        afterStripTxt,
+        afterDrawerTxt: afterDrawerTxt.trim(),
+        openedOk,
+        collapsedOk,
+        sigChanged: sigBefore !== sigAfter,
+        firstIsTeamBefore: !!firstBefore && beforeStripTxt === beforeTeamName && /^Team [A-Z]/.test(beforeStripTxt) && !beforeStripTxt.startsWith("Team Team") && beforeStripTxt === beforeDrawerTxt.trim(),
+        secondIsHearts: secondBefore.startsWith("Hearts"),
+        changedAfterSwitch: !!firstAfter && afterTeamName !== beforeTeamName && afterStripTxt === afterTeamName && /^Team [A-Z]/.test(afterStripTxt) && !afterStripTxt.startsWith("Team Team") && afterStripTxt === afterDrawerTxt.trim(),
+      };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "HUD strip shows player's exact team name first before Hearts",
+    !!res && res.firstIsTeamBefore && res.secondIsHearts && res.openedOk && res.collapsedOk,
+    JSON.stringify(res)
+  );
+  check(
+    "HUD strip team name and onlineStateSig update after a solo team switch",
+    !!res && res.changedAfterSwitch && res.sigChanged,
+    JSON.stringify(res)
+  );
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -8060,6 +8148,8 @@ w.addEventListener("load", async () => {
     await attendanceStackingCases();
     log("run 38: Attendance check-in bug fixes (items 1, 4, 5, 6, 7 - solo and online)");
     await attendanceCheckinBugFixesCases();
+    log("run 39: HUD strip team name and solo team switch");
+    await hudStripTeamCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");
