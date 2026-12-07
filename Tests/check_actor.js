@@ -184,20 +184,24 @@ async function main() {
     `seq=${state2Msg && state2Msg.seq}`
   );
 
-  // 5. 500ms broadcast throttle + handleTick flush
+  // 5. Non-activity player action (markReady) within 500ms broadcasts at once (no throttle wait or extra tick state)
   host.advanceBy(100);
   await server.handleMessage(bob, { t: "act", m: "markReady", a: [1] });
-  const countBeforeThrottle = host.broadcasts.filter(m => m.t === "state").length;
+  const stateCountAfterBobReady = host.broadcasts.filter(m => m.t === "state").length;
+  const state3Msg = host.broadcasts.filter(m => m.t === "state").pop();
   host.advanceBy(450);
   await server.handleTick();
-  const state3Msg = host.broadcasts.filter(m => m.t === "state").pop();
+  const stateCountAfterTick = host.broadcasts.filter(m => m.t === "state").length;
+  const stateAfterTick = host.broadcasts.filter(m => m.t === "state").pop();
 
   ok(
-    "state broadcasts throttle to 500ms and flush in handleTick with seq=3",
-    countBeforeThrottle === 2 &&
+    "non-activity player action broadcasts at once within 500ms with seq=3 and no duplicate tick broadcast",
+    stateCountAfterBobReady === 3 &&
       !!state3Msg && state3Msg.seq === 3 &&
+      stateCountAfterTick === 3 &&
+      !!stateAfterTick && stateAfterTick.seq === 3 &&
       server.game.level === 1 && server.game.step === "briefing",
-    `before=${countBeforeThrottle}, seq=${state3Msg && state3Msg.seq}, step=${server.game.step}`
+    `afterReady=${stateCountAfterBobReady}, afterTick=${stateCountAfterTick}, seq=${state3Msg && state3Msg.seq}, step=${server.game.step}`
   );
 
   // 6. Activity message updates lastActivity
@@ -467,6 +471,200 @@ async function main() {
       inShelter && actsOk && afterRestartOk && bPlaceAfterRestart &&
         scoredOk && readyOpenBoth && stillWaiting && advancedOk,
       JSON.stringify({ inShelter, actsOk, afterRestartOk, bPlaceAfterRestart, scoredOk, readyOpenBoth, stillWaiting, advancedOk })
+    );
+  }
+
+  // 14. Held-state broadcast delay fix:
+  //     (a) accepted player action right after activity broadcasts at once (canceling any held broadcast)
+  //     (b) activity-only changes and ticks still broadcast, throttled to 500 ms
+  //     (c) seq goes up by 1 per state sent, with no skipped or repeated seq
+  //     (d) refused act sends an error and no extra state
+  {
+    const tHost = createFakeHost(800000);
+    const spend = { focus: 3, initiative: 2, collab: 4, composure: 4, grit: 2 };
+    const look = { body: 1, skin: 2, hair: 3, hairC: 4, top: 2, topS: 1, bot: 1, botS: 1, hat: 0, extra: 0, acc: 1, tool: 2 };
+    let tSeed = 1;
+    for (let s = 1; s < 100; s++) {
+      const rng = globalThis.EP.Rng.seeded(s);
+      const h0 = new globalThis.EP.Player({ id: 0, name: "Alice", type: "coop", spend, isBot: false });
+      const h1 = new globalThis.EP.Player({ id: 1, name: "Bob", type: "coop", spend, isBot: false });
+      const ts = globalThis.EP.Game.dealTeams([h0, h1], rng);
+      if (ts.find(t => t.has(h0)) === ts.find(t => t.has(h1))) { tSeed = s; break; }
+    }
+
+    const tSrv = new GameServer({ ...tHost.hostOpts, seed: tSeed });
+    await tSrv.handleStart();
+
+    const tA = tHost.makeConn("u-th-a");
+    const tB = tHost.makeConn("u-th-b");
+    tHost.connections.add(tA);
+    tHost.connections.add(tB);
+    await tSrv.handleConnect(tA);
+    await tSrv.handleMessage(tA, { t: "hello", name: "Alice" });
+    await tSrv.handleConnect(tB);
+    await tSrv.handleMessage(tB, { t: "hello", name: "Bob" });
+    await tSrv.handleMessage(tA, { t: "character", choices: { type: "coop", spend, look } });
+    await tSrv.handleMessage(tB, { t: "character", choices: { type: "coop", spend, look } });
+
+    tHost.setNow(800000 + LOBBY_DURATION_MS);
+    await tSrv.handleWake(WAKE_LOBBY_KEY);
+
+    // Advance intermission -> briefing -> openFloor via markReady
+    await tSrv.handleMessage(tA, { t: "act", m: "markReady", a: [0] });
+    await tSrv.handleMessage(tB, { t: "act", m: "markReady", a: [1] });
+    await tSrv.handleMessage(tA, { t: "act", m: "markReady", a: [0] });
+    await tSrv.handleMessage(tB, { t: "act", m: "markReady", a: [1] });
+    const openFloorStart = tHost.getNow();
+    const sameTeamOk = tSrv.game.step === "openFloor" &&
+      tSrv.game.teamOf(tSrv.game.playerById(0)) === tSrv.game.teamOf(tSrv.game.playerById(1));
+
+    const getStates = () => tHost.broadcasts.filter(m => m.t === "state");
+
+    // (b) Activity-only changes still broadcast, throttled to 500 ms
+    tHost.advanceBy(600);
+    await tSrv.handleMessage(tA, { t: "act", m: "activity", a: [0] });
+    const seqA1 = getStates().pop().seq;
+    const countA1 = getStates().length;
+
+    tHost.advanceBy(100);
+    const bobAct1 = tHost.getNow();
+    await tSrv.handleMessage(tB, { t: "act", m: "activity", a: [1] });
+    const heldAfterBobAct = getStates().length === countA1 &&
+      tSrv._dirtyBroadcast === true &&
+      tSrv._scheduledWakeReason === "flushBroadcast";
+
+    tHost.advanceBy(200); // 300 ms total < 500 ms
+    await tSrv.handleTick();
+    const stillHeldAt300 = getStates().length === countA1 && tSrv._dirtyBroadcast === true;
+
+    tHost.advanceBy(250); // 550 ms total >= 500 ms
+    await tSrv.handleTick();
+    const flushedState = getStates().pop();
+    const flushedBob = flushedState && flushedState.state.players.find(p => p.id === 1);
+    const activityThrottledOk = heldAfterBobAct && stillHeldAt300 &&
+      getStates().length === countA1 + 1 &&
+      !!flushedState && flushedState.seq === seqA1 + 1 &&
+      tSrv._dirtyBroadcast === false &&
+      !!flushedBob && flushedBob.lastActivity === bobAct1;
+
+    // (a) Accepted player action right after activity broadcasts at once (canceling held broadcast)
+    tHost.advanceBy(600);
+    await tSrv.handleMessage(tA, { t: "act", m: "activity", a: [0] });
+    const seqImm0 = getStates().pop().seq;
+    const countImm0 = getStates().length;
+
+    tHost.advanceBy(50);
+    const bobAct2 = tHost.getNow();
+    await tSrv.handleMessage(tB, { t: "act", m: "activity", a: [1] });
+    const heldBeforeGift = getStates().length === countImm0 &&
+      tSrv._dirtyBroadcast === true &&
+      tSrv._scheduledWakeReason === "flushBroadcast";
+
+    tHost.advanceBy(50); // 100 ms total since seqImm0
+    await tSrv.handleMessage(tA, { t: "act", m: "gift", a: [0, 1, 1] });
+    const stateAfterGift = getStates().pop();
+    const giftCountAfter = getStates().length;
+    const giftBob = stateAfterGift && stateAfterGift.state.players.find(p => p.id === 1);
+    const giftIdx = stateAfterGift && stateAfterGift.state.round && Array.isArray(stateAfterGift.state.round.gifts)
+      ? stateAfterGift.state.round.gifts.findIndex(g => g.giver === 0 && g.receiver === 1 && g.status === "pending")
+      : -1;
+    const giftImmediateOk = heldBeforeGift &&
+      giftCountAfter === countImm0 + 1 &&
+      !!stateAfterGift && stateAfterGift.seq === seqImm0 + 1 &&
+      tSrv._dirtyBroadcast === false &&
+      tSrv._scheduledWakeReason !== "flushBroadcast" &&
+      !!giftBob && giftBob.lastActivity === bobAct2 &&
+      giftIdx >= 0;
+
+    tHost.advanceBy(50);
+    await tSrv.handleMessage(tB, { t: "act", m: "answerGiftByIndex", a: [1, giftIdx, true] });
+    const stateAfterAnswer = getStates().pop();
+    const answerCountAfter = getStates().length;
+    const answerImmediateOk = answerCountAfter === giftCountAfter + 1 &&
+      !!stateAfterAnswer && stateAfterAnswer.seq === seqImm0 + 2 &&
+      stateAfterAnswer.state.round.gifts[giftIdx].status === "accepted";
+
+    tHost.advanceBy(500);
+    await tSrv.handleTick();
+    const noDupAfterTickOk = getStates().length === answerCountAfter;
+
+    // (d) Refused act sends an error and no extra state
+    tHost.advanceBy(600);
+    await tSrv.handleMessage(tA, { t: "act", m: "activity", a: [0] });
+    const seqRef0 = getStates().pop().seq;
+    const countRef0 = getStates().length;
+
+    tHost.advanceBy(50);
+    await tSrv.handleMessage(tB, { t: "act", m: "activity", a: [1] });
+    tHost.advanceBy(50);
+    const errBeforeRefHeld = tA.sent.filter(m => m.t === "error").length;
+    await tSrv.handleMessage(tA, { t: "act", m: "answerGiftByIndex", a: [0, 99, true] });
+    const errAfterRefHeld = tA.sent.filter(m => m.t === "error");
+    const refusedWhileHeldOk = errAfterRefHeld.length === errBeforeRefHeld + 1 &&
+      errAfterRefHeld[errAfterRefHeld.length - 1].m === "answerGiftByIndex" &&
+      getStates().length === countRef0 &&
+      getStates().pop().seq === seqRef0 &&
+      tSrv._dirtyBroadcast === true;
+
+    tHost.advanceBy(500);
+    await tSrv.handleTick(); // flush Bob's held activity cleanly
+    const countCleanBefore = getStates().length;
+    const errCleanBefore = tA.sent.filter(m => m.t === "error").length;
+    await tSrv.handleMessage(tA, { t: "act", m: "gift", a: [0, 0, 1] });
+    await tSrv.handleMessage(tA, { t: "act", m: "tick", a: [] });
+    const errCleanAfter = tA.sent.filter(m => m.t === "error").length;
+    const refusedWhileCleanOk = errCleanAfter === errCleanBefore + 2 &&
+      getStates().length === countCleanBefore;
+
+    // Tick-caused state change still throttles to 500 ms
+    tHost.setNow(openFloorStart + 45000);
+    await tSrv.handleMessage(tA, { t: "act", m: "activity", a: [0] });
+    await tSrv.handleMessage(tB, { t: "act", m: "activity", a: [1] });
+    const deadline = tSrv.game.timer.deadline;
+    tHost.setNow(deadline - 100);
+    await tSrv.handleMessage(tA, { t: "act", m: "activity", a: [0] });
+    const seqBeforeDeadline = getStates().pop().seq;
+    const countBeforeDeadline = getStates().length;
+
+    tHost.setNow(deadline);
+    await tSrv.handleTick();
+    const tickHeldOk = tSrv.game.step === "trial" &&
+      getStates().length === countBeforeDeadline &&
+      tSrv._dirtyBroadcast === true;
+
+    tHost.advanceBy(450); // +550 ms total
+    await tSrv.handleTick();
+    const stateAfterDeadline = getStates().pop();
+    const tickThrottledOk = tickHeldOk &&
+      getStates().length === countBeforeDeadline + 1 &&
+      !!stateAfterDeadline && stateAfterDeadline.seq === seqBeforeDeadline + 1 &&
+      stateAfterDeadline.state.round &&
+      tSrv.game.step === "trial";
+
+    // (c) seq goes up by 1 per state sent, with no skipped or repeated seq
+    const mainStates = host.broadcasts.filter(m => m.t === "state");
+    const thStates = getStates();
+    const mainSeqOk = mainStates.length > 0 && mainStates.every((s, i) => s.seq === i + 1);
+    const thSeqOk = thStates.length > 0 && thStates.every((s, i) => s.seq === i + 1);
+
+    ok(
+      "held-state fix: immediate non-activity acts, 500ms activity/tick throttle, strict +1 seq, refused acts send only error",
+      sameTeamOk && activityThrottledOk && giftImmediateOk && answerImmediateOk && noDupAfterTickOk &&
+        refusedWhileHeldOk && refusedWhileCleanOk && tickThrottledOk && mainSeqOk && thSeqOk,
+      JSON.stringify({
+        sameTeamOk,
+        activityThrottledOk,
+        giftImmediateOk,
+        answerImmediateOk,
+        noDupAfterTickOk,
+        refusedWhileHeldOk,
+        refusedWhileCleanOk,
+        tickThrottledOk,
+        mainSeqOk,
+        thSeqOk,
+        mainCount: mainStates.length,
+        thCount: thStates.length,
+      })
     );
   }
 

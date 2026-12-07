@@ -421,9 +421,9 @@ export class GameServer {
     if (metaErr) throw metaErr;
   }
 
-  async _flushBroadcastIfDue(now, stateJson = null) {
+  async _flushBroadcastIfDue(now, stateJson = null, force = false) {
     if (!this.game || !this._dirtyBroadcast) return false;
-    if (now - this._lastBroadcastAt < BROADCAST_THROTTLE_MS) return false;
+    if (!force && now - this._lastBroadcastAt < BROADCAST_THROTTLE_MS) return false;
     await this._sendStateNow(now, stateJson);
     return true;
   }
@@ -854,14 +854,16 @@ export class GameServer {
         ioErr = err;
       }
     }
+    const immediate = m !== "activity";
+    const wasDirty = this._dirtyBroadcast;
     if (this._dirtyBroadcast) {
       try {
-        await this._flushBroadcastIfDue(now, afterJson);
+        await this._flushBroadcastIfDue(now, afterJson, immediate);
       } catch (err) {
         if (!ioErr) ioErr = err;
       }
     }
-    if (changed || pre.changed || this._dirtyBroadcast) {
+    if (changed || pre.changed || wasDirty || this._dirtyBroadcast) {
       try {
         await this._scheduleNextGameWake(now);
         if (this._dirtyBroadcast) await this._saveMeta();
