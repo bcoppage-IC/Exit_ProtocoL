@@ -356,7 +356,7 @@ classDiagram
     +BLIND_BUILD  all constants: seconds, twist, sliders, hint words,
     cooldown, scoring, sections, settings, bot pacing
     +SETTINGS  color, align, size
-    +HINT_WORDS  correct within 3; scoring full within 3, zero at 50
+    +HINT_WORDS  correct within 5; scoring full within 3, zero at 50
   }
   class FalloutShelterTrial {
     Level 1 (Level1Parts.js)
@@ -631,5 +631,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `level1-fallout-shelter` (updated from commit `2c718f6`).
+Made from the rules code on branch `base44-setup` (updated from commit `d7a72ff`).
 Update this diagram whenever a class in `rules/` changes.
