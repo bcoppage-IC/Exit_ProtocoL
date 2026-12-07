@@ -281,8 +281,8 @@ console.log("-- 5. Attention drains only in showtime (75s), formula, and 0..100 
 
   // Add setup penalty (+3), dancer boosts (d0: +3, d1: +2 -> avg +2.5), dancer penalties (d0 miss +2, d1 stray +1 -> avg 1.5)
   // At 37.5s left: base 50 + 2.5 - 3 - 1.5 = 48
-  const setup0 = tr.setupSlots(tPass)[0].playerId;
-  tr.cableMiss(setup0, "HDMI"); // +3 setup penalty
+  // Every Setup player misses once (+3 each), so the team setup penalty (their average) is 3
+  for (const s of tr.setupSlots(tPass)) tr.cableMiss(s.playerId, "HDMI");
   const [da, db] = tr.dancerIdsFor(tPass);
   tr.danceHit(da, "perfect");   // +3
   tr.danceHit(db, "good");      // +2 -> avgBoost 2.5
@@ -633,6 +633,79 @@ console.log("-- 10. Seeded note chart, tempo ramp, hit judging, miss deadlines, 
       !rejPress.ok && !rejHit.ok && !rejMiss.ok && !rejStray.ok &&
       dcOld.started && dcOld.dancerState(actId).misses === 1 && !!dcOld.danceViewFor(actId, miss1At)
   );
+}
+
+console.log("-- 11. Colored notes: right key hits, wrong key is a miss, colors survive save and load, zero extra Rng draws");
+{
+  const D = MirrorData.dance;
+  const tickMs = MirrorData.timers.tickMs;
+  const makeRun = seed => {
+    const team = makeTeam(0, 3, { humans: 3, prefix: "Color_" });
+    const sc = new SetupCrew(Rng.seeded(seed), [team]);
+    const gameRng = Rng.seeded(seed + 100);
+    const dc = new DanceCrew(gameRng, sc, { teams: [team], seedRng: Rng.seeded(seed + 200) });
+    const dId = dc.dancerIdsFor(team)[0];
+    const startAt = 200000;
+    dc.beginShowtime(startAt);
+    return { dc, dId, startAt, gameRng };
+  };
+  const findWindowNote = (dc, dId, startAt) => {
+    for (let t = 1; t <= 40; t++) {
+      const now = startAt + t * tickMs;
+      const v = dc.danceViewFor(dId, now);
+      const n = v.notes.find(x => x.zone === "perfect");
+      if (n) return { now, note: n, view: v };
+    }
+    return null;
+  };
+
+  // Every note's color matches its arrow, and the color map covers all 4 arrows with 4 different colors
+  const cm = D.noteColors;
+  const mapOk = D.arrows.every(a => typeof cm[a] === "string") && new Set(D.arrows.map(a => cm[a])).size === 4;
+
+  // Right key in the window is a hit
+  const r1 = makeRun(3030);
+  const rngBefore1 = r1.gameRng.getState();
+  const w1 = findWindowNote(r1.dc, r1.dId, r1.startAt);
+  const colorFromArrow = !!w1 && w1.view.notes.every(n => n.color === cm[n.dir]);
+  const hit = w1 ? r1.dc.press(r1.dId, w1.note.dir, { now: w1.now }) : null;
+  const hitOk = !!hit && hit.ok && hit.hit === true && hit.quality === "perfect" && hit.noteId === w1.note.id &&
+    r1.dc.dancerState(r1.dId).boost === D.perfectBoost && r1.dc.dancerState(r1.dId).misses === 0;
+
+  // Wrong key in the window is a miss (-2), uses the note up, and never fires a second miss later
+  const r2 = makeRun(3030);
+  const w2 = findWindowNote(r2.dc, r2.dId, r2.startAt);
+  const wrongDir = w2 ? D.arrows.find(a => a !== w2.note.dir && !w2.view.notes.some(n => !n.judged && n.dir === a && n.zone !== "incoming")) : null;
+  const wrong = w2 && wrongDir ? r2.dc.press(r2.dId, wrongDir, { now: w2.now }) : null;
+  const s2 = r2.dc.dancerState(r2.dId);
+  const wrongOk = !!wrong && wrong.ok && wrong.miss === true && wrong.hit === false && wrong.stray === false &&
+    wrong.noteId === w2.note.id && wrong.penaltyAdded === D.missPenalty &&
+    s2.misses === 1 && s2.strays === 0 && s2.penalties === D.missPenalty && s2.boost === 0 && s2.combo === 0;
+  const team2 = { id: 0 };
+  r2.dc.tickDeadlines(team2, w2.now + (D.goodWindowTicks + 2) * tickMs, { activeHumanIds: new Set([r2.dId]) });
+  const noDoubleMiss = r2.dc.dancerState(r2.dId).misses === 1;
+
+  // Off-beat press with no note near the circle stays a stray (-1)
+  const r3 = makeRun(3030);
+  const stray = r3.dc.press(r3.dId, "left", { now: r3.startAt + tickMs });
+  const strayOk = stray.ok && stray.stray === true && !stray.miss && r3.dc.dancerState(r3.dId).penalties === D.strayPenalty;
+
+  // Colors stay the same across save and load; nothing new is saved
+  const at = r1.startAt + 30 * tickMs;
+  const before = r1.dc.danceViewFor(r1.dId, at).notes.map(n => n.id + ":" + n.color);
+  const json = JSON.parse(JSON.stringify(r1.dc.toJSON()));
+  const loaded = DanceCrew.fromJSON(json, { rng: Rng.seeded(3130) });
+  const after = loaded.danceViewFor(r1.dId, at).notes.map(n => n.id + ":" + n.color);
+  const saveOk = before.length > 0 && JSON.stringify(before) === JSON.stringify(after) && !JSON.stringify(json).includes("color");
+
+  const rngOk = r1.gameRng.getState() === rngBefore1;
+
+  expect("Note colors come from the seeded arrow (4 colors, one per arrow)", mapOk && colorFromArrow);
+  expect("Right key in the hit window is a hit (+3 perfect)", hitOk);
+  expect("Wrong key in the hit window is a miss (-2), uses the note up, no second miss later", wrongOk && noDoubleMiss);
+  expect("Press with no note near the circle stays off-beat (-1)", strayOk);
+  expect("Colors stay the same across save and load, and nothing new is saved", saveOk);
+  expect("Colored notes take zero extra Rng draws", rngOk);
 }
 
 console.log("\n" + pass + " passed, " + fail + " failed.");

@@ -506,8 +506,8 @@ classDiagram
     +int MAX_SCORE = 7$, LOBBY_SECONDS = 30$, REVEAL_SECONDS = 1$, SHOWTIME_SECONDS = 75$
     +score(attention)$, setupCrewSize(n)$
     +startLobby(teams), connect(id), miss(id), lobbyCursorStart(id), closeDoors(), startShowtime(opts)
-    +nextCable(), returnCable(), cableHit(), cableMiss(), nextSoundSpike(), nextSoundJitter(), soundAdjust(), soundHeld(), soundFeedback(), micTap(), pickFile(), reshuffleDeck(), answerQa(), timeoutQa(), wrapUp()
-    +nextSetupDeadline(), peekSetupDeadline(), tickSetup(), nextShowtimeEventAt(), setupViewFor()
+    +nextCable(team, player), returnCable(team, port, player), cableHit(), cableMiss(), nextSoundSpike(team, player), nextSoundJitter(team, player), soundAdjust(), soundHeld(), soundFeedback(), micTap(), pickFile(), reshuffleDeck(team, opts, player), answerQa(), timeoutQa(), wrapUp()
+    +nextSetupDeadline(), peekSetupDeadline(), tickSetup(), nextShowtimeEventAt(), setupViewFor(team, now, player), setupStep(team, player), isSetupAllDone(team), botSetupDueAt()
     +dancePress(), nextDanceDeadline(), tickDance(), danceViewFor(), danceHit(), danceMiss(), danceStray(), advanceBotSetup(), advanceBotDance()
     +attentionFor(), scoreFor(), checkAttention(), finishTeam(), closeMirror(round, teams)
     +crewFor(), roleOf(), lobbyTeamState(), setupTeamState(), danceTeamState(), failReasonOf()
@@ -524,27 +524,28 @@ classDiagram
   class SetupCrew {
     <<MirrorParts.js>>
     -rng, -seedRng, bool #started, #showtimeStartAt, #teams, #playerIndex
-    +crewSize(n)$, splitSteps(slots)$, botStepDuration(step)$
+    #teams per team: slots, danceIds, wrappedUp, allDoneAt, runs = one own copy of the 5 steps per Setup player
+    +crewSize(n)$, botStepDuration(step)$
     +beginShowtime(now), start(entries), nextCable(), returnCable(), cableHit(), cableMiss(), nextSoundSpike(), nextSoundJitter(), soundAdjust(), soundHeld(), soundFeedback()
     +micTap(), pickFile(), reshuffleDeck(), answerQa(), timeoutQa(), wrapUp()
-    +nextDeadline(), peekDeadline(), tickDeadlines(), setupViewFor()
-    +completeBotStep(), advanceBotSetup(), botStepDueAt()
-    +currentStep(), currentPlayerId(), penaltiesFor(), teamState()
+    +nextDeadline(), peekDeadline(), tickDeadlines(), setupViewFor(team, now, player) own run plus crew progress
+    +completeBotStep(), advanceBotSetup(), botStepDueAt() each Setup run in parallel, bot wrap up 6 s after all are done
+    +currentStep(team, player), currentPlayerId(), isAllDone(team), penaltiesFor() average of runs, teamState()
     +toJSON(), fromJSON(data, opts)$
   }
   class DanceCrew {
     <<MirrorParts.js>>
     -rng, -seedRng, bool #started, #showtimeStartAt, #teams, #playerIndex
-    +beginShowtime(now), start(setupCrew, opts), press(id, dir, opts), noteHit(), noteMiss(), strayPress()
-    +nextDeadline(), tickDeadlines(), danceViewFor()
+    +beginShowtime(now), start(setupCrew, opts), press(id, dir, opts) right color hit, wrong color in window miss, else stray, noteHit(), noteMiss(), strayPress()
+    +nextDeadline(), tickDeadlines(), danceViewFor() notes carry color from their arrow
     +applyBotBoost(), advanceBotDance(), avgBoostFor(), avgPenaltiesFor()
     +dancersFor(), dancerState(), teamState()
     +toJSON(), fromJSON(data, opts)$
   }
   class MirrorData {
     <<data, mirrorData.js>>
-    +ports, files, qaItems, setupSteps, setupSplits
-    +timers, scoring, lobby, cables, sound, mic, deck, qa, dance, bots, flavor
+    +ports, files, qaItems, setupSteps
+    +timers, scoring, lobby, cables, sound, mic, deck, qa, dance (noteColors, keyLabels), bots, flavor
   }
   class JudgedTrial {
     no level now (kept for later and old saves)

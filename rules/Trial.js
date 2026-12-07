@@ -710,13 +710,13 @@ class MirrorTrial extends Trial {
     return { ok: true, phase: this.#phase, setup: this.#setup.state(), dance: this.#dance.state() };
   }
 
-  nextCable(teamOrId) {
+  nextCable(teamOrId, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.nextCable(teamOrId);
+    return why ? { ok: false, reason: why } : this.#setup.nextCable(teamOrId, playerOrId);
   }
-  returnCable(teamOrId, port) {
+  returnCable(teamOrId, port, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.returnCable(teamOrId, port);
+    return why ? { ok: false, reason: why } : this.#setup.returnCable(teamOrId, port, playerOrId);
   }
   cableHit(playerId, port, opts) {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
@@ -726,13 +726,13 @@ class MirrorTrial extends Trial {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
     return why ? { ok: false, reason: why } : this.#setup.cableMiss(playerId, port, opts);
   }
-  nextSoundSpike(teamOrId) {
+  nextSoundSpike(teamOrId, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.nextSoundSpike(teamOrId);
+    return why ? { ok: false, reason: why } : this.#setup.nextSoundSpike(teamOrId, playerOrId);
   }
-  nextSoundJitter(teamOrId) {
+  nextSoundJitter(teamOrId, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.nextSoundJitter(teamOrId);
+    return why ? { ok: false, reason: why } : this.#setup.nextSoundJitter(teamOrId, playerOrId);
   }
   soundAdjust(playerId, delta, opts) {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
@@ -754,9 +754,9 @@ class MirrorTrial extends Trial {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
     return why ? { ok: false, reason: why } : this.#setup.pickFile(playerId, fileIndexOrName, opts);
   }
-  reshuffleDeck(teamOrId, opts) {
+  reshuffleDeck(teamOrId, opts, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.reshuffleDeck(teamOrId, opts);
+    return why ? { ok: false, reason: why } : this.#setup.reshuffleDeck(teamOrId, opts, playerOrId);
   }
   nextSetupDeadline(teamOrId, opts = {}) {
     const tid = mirrorIdOf(teamOrId);
@@ -785,8 +785,7 @@ class MirrorTrial extends Trial {
       const autoSet = autoPilotIds instanceof Set
         ? autoPilotIds
         : new Set(Array.isArray(autoPilotIds) ? autoPilotIds : []);
-      const curPid = this.#setup.currentPlayerId(tid);
-      const botSetupSec = this.#setup.botStepDueAt(tid, { autoPilot: curPid !== null && autoSet.has(curPid) });
+      const botSetupSec = this.#setup.botStepDueAt(tid, { autoPilotIds: autoSet });
       if (botSetupSec !== null) {
         const at = showStart + Math.round(botSetupSec * 1000);
         if (at < earliest) earliest = at;
@@ -800,8 +799,8 @@ class MirrorTrial extends Trial {
     }
     return Number.isFinite(earliest) ? earliest : null;
   }
-  setupViewFor(teamOrId, now = null) {
-    return this.#setup.setupViewFor(teamOrId, now);
+  setupViewFor(teamOrId, now = null, playerOrId = null) {
+    return this.#setup.setupViewFor(teamOrId, now, playerOrId);
   }
   answerQa(playerId, answerIndex, opts) {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
@@ -912,15 +911,16 @@ class MirrorTrial extends Trial {
 
   setupSlots(teamOrId) { return this.#setup.slotsFor(teamOrId); }
   setupSlotOf(playerOrId) { return this.#setup.slotOf(playerOrId); }
-  setupStep(teamOrId) { return this.#setup.currentStep(teamOrId); }
+  setupStep(teamOrId, playerOrId = null) { return this.#setup.currentStep(teamOrId, playerOrId); }
   setupCurrentPlayerId(teamOrId) { return this.#setup.currentPlayerId(teamOrId); }
   isSetupTurn(playerOrId) { return this.#setup.isPlayersTurn(playerOrId); }
   isSetupWrappedUp(teamOrId) { return this.#setup.isWrappedUp(teamOrId); }
+  isSetupAllDone(teamOrId) { return this.#setup.isAllDone(teamOrId); }
   setupPenalties(teamOrId) { return this.#setup.penaltiesFor(teamOrId); }
-  micSequenceFor(teamOrId) { return this.#setup.micSequenceFor(teamOrId); }
-  deckOrderFor(teamOrId) { return this.#setup.deckOrderFor(teamOrId); }
-  qaOrderFor(teamOrId) { return this.#setup.qaOrderFor(teamOrId); }
-  currentQaFor(teamOrId) { return this.#setup.currentQaFor(teamOrId); }
+  micSequenceFor(teamOrId, playerOrId = null) { return this.#setup.micSequenceFor(teamOrId, playerOrId); }
+  deckOrderFor(teamOrId, playerOrId = null) { return this.#setup.deckOrderFor(teamOrId, playerOrId); }
+  qaOrderFor(teamOrId, playerOrId = null) { return this.#setup.qaOrderFor(teamOrId, playerOrId); }
+  currentQaFor(teamOrId, playerOrId = null) { return this.#setup.currentQaFor(teamOrId, playerOrId); }
   botSetupDueAt(teamOrId, opts) { return this.#setup.botStepDueAt(teamOrId, opts); }
   setupTeamState(teamOrId) { return this.#setup.teamState(teamOrId); }
   setupState() { return this.#setup.state(); }

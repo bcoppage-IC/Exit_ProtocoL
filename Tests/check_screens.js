@@ -436,7 +436,7 @@ async function fullSevenLevelGame() {
       const stepLabels = { cables: "Cables", sound: "Sound", mic: "Mic", deck: "Deck", qa: "Q&A" };
       const slotsMatch = revealState.slots.length === 2 &&
         revealSetupRows.length === 2 &&
-        revealState.slots.every((sl, i) => revealSetupRows[i].textContent.includes(sl.name) && sl.steps.every(st => revealSetupRows[i].textContent.includes(stepLabels[st])));
+        revealState.slots.every((sl, i) => revealSetupRows[i].textContent.includes(sl.name) && revealSetupRows[i].textContent.includes("All 5 steps"));
       const dancersMatch = revealState.crew && revealState.crew.danceIds.length === 2 && revealDanceRows.length === 2;
       check(
         "Signal-grab hit connects player and opens Crew Reveal with setup step owners and dance crew",
@@ -474,8 +474,8 @@ async function fullSevenLevelGame() {
         await sleep(10);
       } else {
         for (let g = 0; g < 500 && !w.eval('G.didRun("runTrial")'); g++) {
-          const cur = w.eval('({ step: (G.mirrorSetupTeam(myTeam()) || {}).currentStep, owner: (G.mirrorSetupTeam(myTeam()) || {}).currentPlayerId, meId: ME.id })');
-          if (cur.owner === cur.meId) {
+          const cur = w.eval('(() => { const v = G.mirrorSetupView(ME); return { step: v && v.isOwnRun ? v.currentStep : null }; })()');
+          if (cur.step && cur.step !== "waiting") {
             if (cur.step === "cables") {
               w.eval(`(() => {
                 for (let k = 0; k < 25; k++) {
@@ -511,8 +511,8 @@ async function fullSevenLevelGame() {
                   const cl = G.tick();
                   if (cl.length) afterClose(cl); else drawTimer();
                 }
-                const st = G.mirrorSetupTeam(myTeam());
-                if (st && st.currentStep === "mic" && st.mic.sequence) {
+                const st = G.mirrorSetupTeam(myTeam()).runs.find(r => r.playerId === ME.id);
+                if (st && G.mirrorSetupView(ME).currentStep === "mic" && st.mic.sequence) {
                   const micNum = st.mic.sequence[st.mic.index];
                   const b = document.querySelector('[data-mic="' + micNum + '"]');
                   if (b && !b.disabled) b.click();
@@ -526,7 +526,7 @@ async function fullSevenLevelGame() {
               })()`);
             } else if (cur.step === "qa") {
               w.eval(`(() => {
-                const st = G.mirrorSetupTeam(myTeam());
+                const st = G.mirrorSetupView(ME);
                 if (st && st.currentStep === "qa" && st.qa.order) {
                   const item = EP.MirrorData.qaItems[st.qa.order[st.qa.index]];
                   const b = document.querySelector('[data-qa="' + item.correctIndex + '"]');
@@ -569,10 +569,11 @@ async function fullSevenLevelGame() {
         const sumLobby = (document.querySelector("#mirrorSumLobby") || {}).textContent || "";
         const sumSetup = (document.querySelector("#mirrorSumSetup") || {}).textContent || "";
         const sumDance = (document.querySelector("#mirrorSumDance") || {}).textContent || "";
-        const hiccups = st ? st.botHiccups + st.cables.sparks + st.sound.feedbacks + st.mic.wrongs + st.deck.filesTried.length + st.qa.wrong + st.qa.timeouts : 0;
+        const hiccups = st ? st.runs.reduce((n, r) => n + r.botHiccups + r.cables.sparks + r.sound.feedbacks + r.mic.wrongs + r.deck.filesTried.length + r.qa.wrong + r.qa.timeouts, 0) : 0;
+        const crewTxt = st ? st.crew.map(c => c.name + " " + c.done + " of 5").join(", ") : "";
         const summaryOk = !!sumEl &&
           sumLobby.includes(lt.players.filter(p => p.connected).length + " of " + lt.players.length) &&
-          (!st || (sumSetup.includes(st.completedSteps.length + " of 5 steps done") && sumSetup.includes(hiccups + " hiccup"))) &&
+          (!st || (sumSetup.includes(crewTxt) && sumSetup.includes(hiccups + " hiccup"))) &&
           (!dc || !dc.dancers.length || sumDance.includes(dc.dancers.length + " dancer"));
         const mine = rank.find(r => r.team === myTeam());
         const resTxt = (document.querySelector("#mirrorResult") || {}).textContent || "";
@@ -694,7 +695,14 @@ async function fullSevenLevelGame() {
     finishTimedStep("giftWindow");
     await sleep(20); // Gift Window closed, auto-advanced to Stats Update
     check("Level " + lv + " Gift Window auto-advances All-Hands to Stats Update", w.eval('S.step === 9 && G.step === "statsUpdate"'));
-    for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(2); }
+    // Place points like a planning player: the next level's tested attribute first, then the first stat with room
+    const nextTested = { 2: "focus", 3: "initiative", 4: "composure", 5: "focus" }[lv];
+    for (let i = 0; i < 20; i++) {
+      const open = $$("[data-pinc]").filter(b => !b.disabled);
+      const b = open.find(x => x.dataset.pinc === nextTested) || open[0];
+      if (!b) break;
+      b.click(); await sleep(2);
+    }
     next(); await sleep(30); // Lock in points -> roundDone
     finishTimedStep("statsUpdate"); await sleep(30);
     if (lv === 2) {
@@ -785,7 +793,7 @@ async function fullSevenLevelGame() {
       $("#nextLevel").click(); ready(); await sleep(30); // -> Level 4 Briefing (ready check)
     } else {
       if (!noOkFlags()) anyOkFlag = true;
-      check("Level " + lv + " unlocks Level " + (lv + 1), new RegExp("Start Level " + (lv + 1)).test($("#navNext").textContent) && !$("#navNext").disabled);
+      check("Level " + lv + " unlocks Level " + (lv + 1), new RegExp("Start Level " + (lv + 1)).test($("#navNext").textContent) && !$("#navNext").disabled, $("#navNext").textContent + " | " + w.eval("G.step + \" L\" + G.level + \" \" + ME.boardStatus()"));
       next(); ready(); await sleep(30); // -> Level lv+1 Briefing (ready check)
     }
   }
@@ -982,8 +990,7 @@ async function mirrorStep6bCases() {
       const setupNamesAndStepsOk = dom.setupRows.length === slots.length &&
         slots.every((sl, i) => {
           const rowText = dom.setupRows[i].textContent;
-          const expectedSteps = sl.steps.map(k => STEP_LABELS[k]).join(", ");
-          return rowText.includes(sl.name) && rowText.includes(expectedSteps);
+          return rowText.includes(sl.name) && rowText.includes("All 5 steps");
         });
       const danceNamesOk = dom.danceRows.length === crew.danceIds.length &&
         crew.danceIds.every((pid, i) => {
@@ -1103,21 +1110,21 @@ async function mirrorStep6bCases() {
   check("Lobby-failed team is shown plainly on Crew Reveal without leaks", res.failRevealOk);
   check("Solo team lobby fail at 30s deadline scores 0 and shows LOBBY FAILED plainly", res.soloFailOk);
   check(
-    "Crew Reveal size 3 splits 2 Setup (Cables, Sound, Mic; Deck, Q&A) and 1 Dance",
+    "Crew Reveal size 3 deals 2 Setup (each runs all 5 steps) and 1 Dance",
     res.splitResults[3].phase === "reveal" && res.splitResults[3].setupCount === 2 && res.splitResults[3].danceCount === 1 &&
-      JSON.stringify(res.splitResults[3].slotSteps) === '["cables+sound+mic","deck+qa"]' &&
+      JSON.stringify(res.splitResults[3].slotSteps) === '["cables+sound+mic+deck+qa","cables+sound+mic+deck+qa"]' &&
       res.splitResults[3].setupNamesAndStepsOk && res.splitResults[3].danceNamesOk && res.splitResults[3].clean
   );
   check(
-    "Crew Reveal size 4 splits 2 Setup (Cables, Sound, Mic; Deck, Q&A) and 2 Dance",
+    "Crew Reveal size 4 deals 2 Setup (each runs all 5 steps) and 2 Dance",
     res.splitResults[4].phase === "reveal" && res.splitResults[4].setupCount === 2 && res.splitResults[4].danceCount === 2 &&
-      JSON.stringify(res.splitResults[4].slotSteps) === '["cables+sound+mic","deck+qa"]' &&
+      JSON.stringify(res.splitResults[4].slotSteps) === '["cables+sound+mic+deck+qa","cables+sound+mic+deck+qa"]' &&
       res.splitResults[4].setupNamesAndStepsOk && res.splitResults[4].danceNamesOk && res.splitResults[4].clean
   );
   check(
-    "Crew Reveal size 5 splits 3 Setup (Cables, Sound; Mic, Deck; Q&A) and 2 Dance",
+    "Crew Reveal size 5 deals 3 Setup (each runs all 5 steps) and 2 Dance",
     res.splitResults[5].phase === "reveal" && res.splitResults[5].setupCount === 3 && res.splitResults[5].danceCount === 2 &&
-      JSON.stringify(res.splitResults[5].slotSteps) === '["cables+sound","mic+deck","qa"]' &&
+      JSON.stringify(res.splitResults[5].slotSteps) === '["cables+sound+mic+deck+qa","cables+sound+mic+deck+qa","cables+sound+mic+deck+qa"]' &&
       res.splitResults[5].setupNamesAndStepsOk && res.splitResults[5].danceNamesOk && res.splitResults[5].clean
   );
   check("Stuck and Idle teammates are excluded from Mirror lobby and boardStatus() shows", res.lobbyExcludesInactive);
@@ -1209,156 +1216,173 @@ async function mirrorStep6c1Cases() {
       };
     };
 
-    // 1. Setup Crew frame shows the right 5 steps & owners for 1, 2, and 3 Setup players + live team names
-    const checkSplitFrame = (size, expectedCount, onOpenFloor = null) => {
+    // 1. Every Setup player sees their own first step at once; the checklist shows each player's progress
+    const checkParallelStart = (size, expectedCount, onOpenFloor = null) => {
       const ctx = enterShowtime(size, { allHumans: true, onOpenFloor });
       const slots = ctx.game.mirrorSetupSlots(ctx.team);
-      const ownerPlayer = ctx.team.members.find(p => p.id === slots[0].playerId);
-      const v = mountView(ctx.game, ownerPlayer, ctx.team);
-      const rows = v.qa("[data-setup-step]");
-      const stepOrder = rows.map(r => r.dataset.setupStep);
-      const ownersMatch = rows.every(r => {
-        const step = r.dataset.setupStep;
-        const slot = slots.find(s => s.steps.includes(step));
-        return slot && r.dataset.stepOwner === String(slot.playerId) && r.textContent.includes(slot.name);
+      const views = slots.map(sl => mountView(ctx.game, ctx.team.members.find(p => p.id === sl.playerId), ctx.team));
+      const allOwnFirstStep = views.every(v => !!v.q("#mirrorCablesStep") && !v.q("#mirrorWaitingView") && !v.q("#mirrorSoundStep"));
+      const crewRowsOk = views.every(v => {
+        const rows = v.qa("[data-crew-player]");
+        return rows.length === slots.length && slots.every((sl, i) => rows[i].dataset.crewPlayer === String(sl.playerId) &&
+          rows[i].textContent.includes(sl.name + " 0 of 5") && rows[i].dataset.crewState === "live");
       });
-      const statesOk = rows[0].dataset.stepState === "live" && rows.slice(1).every(r => r.dataset.stepState === "waiting");
-      const text = v.text();
+      const stepRowsOk = views.every(v => {
+        const rows = v.qa("[data-setup-step]");
+        return JSON.stringify(rows.map(r => r.dataset.setupStep)) === '["cables","sound","mic","deck","qa"]' &&
+          rows[0].dataset.stepState === "live" && rows.slice(1).every(r => r.dataset.stepState === "waiting");
+      });
+      const text = views.map(v => v.text()).join(" ");
       return {
         ctx,
-        v,
+        views,
         slots,
         ok: slots.length === expectedCount &&
-          JSON.stringify(stepOrder) === '["cables","sound","mic","deck","qa"]' &&
-          ownersMatch &&
-          statesOk &&
+          allOwnFirstStep &&
+          crewRowsOk &&
+          stepRowsOk &&
           !HARDCODED_TEAMS_RE.test(text) &&
           !LEAK_RE.test(text) &&
           !/(^|[^a-z])bots?([^a-z]|$)/i.test(text) &&
-          v.flags().every(f => f !== "OK"),
+          views.every(v => v.flags().every(f => f !== "OK")),
       };
     };
 
-    const split1 = checkSplitFrame(3, 1, g => {
+    const split1 = checkParallelStart(3, 1, g => {
       const m = g.teams[0].members;
       m[1].glitches = 2;
       m[2].glitches = 2;
     });
-    const split1ZeroDancersOk = split1.v.text().includes("Dance Crew (0)");
+    const split1ZeroDancersOk = split1.views[0].text().includes("Dance Crew (0)");
 
-    const split2 = checkSplitFrame(4, 2);
-    const split2DanceOk = split2.v.text().includes("Dance Crew (2)");
+    const split2 = checkParallelStart(4, 2);
+    const split2DanceOk = split2.views[0].text().includes("Dance Crew (2)");
 
-    const split3 = checkSplitFrame(5, 3);
+    const split3 = checkParallelStart(5, 3);
     const { game: g3, team: team3 } = split3.ctx;
     const slots3 = split3.slots;
     const s0 = team3.members.find(p => p.id === slots3[0].playerId);
     const s1 = team3.members.find(p => p.id === slots3[1].playerId);
     const s2 = team3.members.find(p => p.id === slots3[2].playerId);
     const d0 = team3.members.find(p => g3.mirrorRole(p) === "dance");
+    const [v0, v1, v2] = split3.views;
+    const runOf = p => g3.mirrorSetupTeam(team3).runs.find(r => r.playerId === p.id);
+    const stepOf = p => g3.mirrorSetupView(p).currentStep;
+    const crewRow = (v, p) => v.q('[data-crew-player="' + p.id + '"]');
 
-    // 2. Cables owner-only view + waiting view for non-owner
-    const v0 = split3.v;
-    const v1 = mountView(g3, s1, team3);
-    const cablesOwnerGateOk = !!v0.q("#mirrorCablesStep") && !v0.q("#mirrorWaitingView") && !v0.q("#mirrorSoundStep") &&
+    // 2. Cables: each Setup player gets their own rack at once (no waiting view)
+    const cablesOwnGateOk = [v0, v1, v2].every(v => !!v.q("#mirrorCablesStep") && !v.q("#mirrorWaitingView")) &&
       v0.qa("[data-cable-port]").every(btn => !HARDCODED_TEAMS_RE.test(btn.textContent));
-    const cablesWaitGateOk = !v1.q("#mirrorCablesStep") && !v1.q("#mirrorSoundStep") && !!v1.q("#mirrorWaitingView") &&
-      v1.q("#mirrorWaitingView").textContent.includes(s0.name) &&
-      v1.q("#mirrorWaitingView").textContent.includes("Cables") &&
-      v1.q("#mirrorWaitProgress").textContent.includes("0 of 4");
 
-    // 3. Cables miss (spark) and hits report to rules, update waiting view & frame
+    // 3. Cables miss (spark) costs that player 3; the team penalty is the average across Setup players
     const attBeforeSpark = g3.mirrorAttention(team3);
     v0.q('[data-cable-port="HDMI"]').click();
-    const stAfterSpark = g3.mirrorSetupTeam(team3);
     const attAfterSpark = g3.mirrorAttention(team3);
-    const cablesMissOk = stAfterSpark.cables.sparks === 1 &&
-      stAfterSpark.penalties === 3 &&
-      attAfterSpark === attBeforeSpark - 3 &&
+    const cablesMissOk = runOf(s0).cables.sparks === 1 &&
+      runOf(s0).penalties === 3 &&
+      runOf(s1).penalties === 0 &&
+      g3.mirrorSetupTeam(team3).penalties === 1 &&
+      attAfterSpark < attBeforeSpark &&
       v0.q("#mirrorMsg").textContent.includes("Spark") &&
       v0.q("#mirrorMsg").textContent.includes("3");
 
-    let waitUpdatedOnFirstCable = false;
-    for (let k = 0; k < 200; k++) {
-      const st = g3.mirrorSetupTeam(team3);
-      if (!st || st.currentStep !== "cables") break;
-      const inFrame = v0.q('[data-cable-item][data-in-frame="1"]');
-      if (inFrame) {
-        const port = inFrame.dataset.cableItem;
-        const btn = v0.q('[data-cable-port="' + port + '"]');
-        if (btn && !btn.disabled) {
-          btn.click();
-          if (g3.mirrorSetupTeam(team3).cables.connected.length === 1) {
-            v1.render();
-            waitUpdatedOnFirstCable = v1.q("#mirrorWaitProgress").textContent.includes("1 of 4");
-          }
-          continue;
+    // One action on a Setup player's own current step, through their own screen
+    const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
+    const actOnce = (p, v) => {
+      const step = stepOf(p);
+      if (step === "cables") {
+        const inFrame = v.q('[data-cable-item][data-in-frame="1"]');
+        const btn = inFrame ? v.q('[data-cable-port="' + inFrame.dataset.cableItem + '"]') : null;
+        if (btn && !btn.disabled) btn.click();
+        else v.tick();
+      } else if (step === "sound") {
+        const lvl = Number((v.q("#soundVal") || {}).textContent || 45);
+        if (lvl < 74) v.q('[data-sound-gain="' + (lvl <= 68 ? "10" : "5") + '"]').click();
+        else if (lvl > 85) v.q('[data-sound-gain="-10"]').click();
+        split3.ctx.advanceMs(250);
+        v.tick();
+      } else if (step === "mic") {
+        if (g3.mirrorSetupView(p).mic.flashing) {
+          split3.ctx.advanceMs(250);
+          v.tick();
+        } else {
+          v.render();
+          const r = runOf(p);
+          v.q('[data-mic="' + r.mic.sequence[r.mic.index] + '"]').click();
         }
+      } else if (step === "deck") {
+        v.render();
+        v.q('[data-file="' + signedIdx + '"]').click();
+      } else if (step === "qa") {
+        v.render();
+        const r = runOf(p);
+        const item = EP.MirrorData.qaItems[r.qa.order[r.qa.index]];
+        v.q('[data-qa="' + item.correctIndex + '"]').click();
       }
-      v0.tick();
-    }
-    const stAfterCables = g3.mirrorSetupTeam(team3);
-    const cablesDoneFrameOk = stAfterCables.completedSteps.includes("cables") &&
-      stAfterCables.currentStep === "sound" &&
-      stAfterCables.currentPlayerId === s0.id &&
+      return step;
+    };
+    const playUntilDone = (p, v, limit = 600) => {
+      for (let k = 0; k < limit; k++) {
+        const step = stepOf(p);
+        if (!EP.MirrorData.setupSteps.includes(step)) break;
+        actOnce(p, v);
+      }
+    };
+    const playStep = (p, v, step) => {
+      for (let k = 0; k < 600 && stepOf(p) === step; k++) actOnce(p, v);
+    };
+
+    // Cables hits: s0 moves on to Sound while s1 is still on their own Cables; s1's checklist shows "1 of 5" for s0
+    playStep(s0, v0, "cables");
+    v1.tick();
+    const cablesDoneFrameOk = runOf(s0).completedSteps.includes("cables") &&
+      stepOf(s0) === "sound" &&
       v0.q('[data-setup-step="cables"]').dataset.stepState === "done" &&
       v0.q('[data-setup-step="sound"]').dataset.stepState === "live" &&
       !v0.q("#mirrorCablesStep") &&
-      !!v0.q("#mirrorSoundStep");
+      !!v0.q("#mirrorSoundStep") &&
+      stepOf(s1) === "cables" &&
+      !!v1.q("#mirrorCablesStep") &&
+      !v1.q("#mirrorWaitingView") &&
+      v1.q('[data-setup-step="cables"]').dataset.stepState === "live" &&
+      !!crewRow(v1, s0) && crewRow(v1, s0).textContent.includes(s0.name + " 1 of 5") &&
+      crewRow(v1, s1).textContent.includes(s1.name + " 0 of 5");
 
-    // Sound owner-only & waiting view
-    v1.render();
-    const soundGateOk = !v1.q("#mirrorSoundStep") && !!v1.q("#mirrorWaitingView") &&
-      v1.q("#mirrorWaitingView").textContent.includes(s0.name) &&
-      v1.q("#mirrorWaitingView").textContent.includes("Sound");
-
-    // 4. Sound feedback miss + 3s hold hit + handoff to Slot 1
+    // 4. Sound feedback miss + 3s hold hit on s0's own copy
     for (let k = 0; k < 10; k++) {
-      if (g3.mirrorSetupTeam(team3).sound.feedbacks >= 1) break;
+      if (runOf(s0).sound.feedbacks >= 1) break;
       v0.q('[data-sound-gain="10"]').click();
     }
-    const stAfterFeedback = g3.mirrorSetupTeam(team3);
-    const soundMissOk = stAfterFeedback.sound.feedbacks === 1 &&
-      stAfterFeedback.penalties === 7 &&
+    const soundMissOk = runOf(s0).sound.feedbacks === 1 &&
+      runOf(s0).penalties === 7 &&
+      Math.abs(g3.mirrorSetupTeam(team3).penalties - 7 / 3) < 1e-9 &&
       v0.q("#soundVal").textContent === "45" &&
       v0.q("#holdN").textContent.includes("0.0s") &&
       v0.q("#mirrorMsg").textContent.includes("FEEDBACK") &&
       v0.q("#mirrorMsg").textContent.includes("4");
 
-    for (let k = 0; k < 400; k++) {
-      const st = g3.mirrorSetupTeam(team3);
-      if (!st || st.currentStep !== "sound") break;
-      const lvl = Number((v0.q("#soundVal") || {}).textContent || 45);
-      if (lvl < 74) {
-        v0.q('[data-sound-gain="' + (lvl <= 68 ? "10" : "5") + '"]').click();
-      } else if (lvl > 85) {
-        v0.q('[data-sound-gain="-10"]').click();
-      }
-      split3.ctx.advanceMs(250);
-      v0.tick();
-    }
-    const stAfterSound = g3.mirrorSetupTeam(team3);
+    playStep(s0, v0, "sound");
     v0.render();
     v1.render();
-    const soundDoneAndHandoffOk = stAfterSound.sound.locked === true &&
-      stAfterSound.completedSteps.includes("sound") &&
-      stAfterSound.currentStep === "mic" &&
-      stAfterSound.currentPlayerId === s1.id &&
+    const soundDoneOk = runOf(s0).sound.locked === true &&
+      runOf(s0).completedSteps.includes("sound") &&
+      stepOf(s0) === "mic" &&
       !v0.q("#mirrorSoundStep") &&
-      !!v0.q("#mirrorWaitingView") &&
-      v0.q("#mirrorWaitingView").textContent.includes(s1.name) &&
-      v0.q("#mirrorWaitingView").textContent.includes("Mic") &&
+      !!v0.q("#mirrorMicStep") &&
+      !v0.q("#mirrorWaitingView") &&
       v0.q('[data-setup-step="sound"]').dataset.stepState === "done" &&
       v0.q('[data-setup-step="mic"]').dataset.stepState === "live" &&
-      !!v1.q('#mirrorMicStep');
+      crewRow(v1, s0).textContent.includes(s0.name + " 2 of 5") &&
+      !!v1.q("#mirrorCablesStep");
 
-    // Dance Crew sees Step 6d rhythm lane during showtime
+    // Dance Crew sees Step 6d rhythm lane during showtime, plus the crew checklist
     const vDance = mountView(g3, d0, team3);
     const danceLaneMountedOk = !!vDance.q("#mirrorDancePanel") &&
       !!vDance.q("#lane") &&
       !vDance.q("#mirrorDancePlaceholder") &&
       !!vDance.q("#attnBar") &&
       !!vDance.q("#mirrorSetupFrame") &&
+      vDance.qa("[data-crew-player]").length === 3 &&
       !vDance.q("#mirrorCablesStep") &&
       !vDance.q("#mirrorSoundStep") &&
       !vDance.q("#mirrorMicStep") &&
@@ -1370,81 +1394,85 @@ async function mirrorStep6c1Cases() {
       vDance.flags().every(f => f !== "OK");
     vDance.cleanup();
 
-    // 5. Real mic, deck, Q&A, and wrapUp steps complete Level 3 across slots
-    for (let k = 0; k < 100; k++) {
-      const st = g3.mirrorSetupTeam(team3);
-      if (!st || st.currentStep !== "mic") break;
-      for (let f = 0; f < 25; f++) {
-        const disp = v1.q("#micSeqDisp");
-        if (disp && disp.dataset.flashing === "0") break;
-        split3.ctx.advanceMs(250);
-        v1.tick();
-      }
-      const curSt = g3.mirrorSetupTeam(team3);
-      v1.q('[data-mic="' + curSt.mic.sequence[curSt.mic.index] + '"]').click();
+    // 5. s0 finishes all 5 steps first and waits (no Wrap up yet); then s1 and s2 finish; Wrap up shows for all three
+    playStep(s0, v0, "mic");
+    const deckStepOk = stepOf(s0) === "deck" && (v0.render(), !!v0.q("#mirrorDeckStep"));
+    playUntilDone(s0, v0);
+    v0.render();
+    const waitText = (v0.q("#mirrorWaitingView") || {}).textContent || "";
+    const firstDoneWaitsOk = stepOf(s0) === "waiting" &&
+      !!v0.q("#mirrorWaitingView") &&
+      !v0.q("#wrapUp") &&
+      waitText.includes(s1.name) &&
+      waitText.includes(s2.name) &&
+      crewRow(v0, s0).dataset.crewState === "done" &&
+      crewRow(v0, s0).textContent.includes(s0.name + " 5 of 5") &&
+      g3.mirrorSetupTeam(team3).allDone === false &&
+      !v0.q('[data-setup-step="wrapUp"]');
+    const refusedEarly = g3.mirrorWrapUp(s0);
+    const earlyWrapRefusedOk = !refusedEarly.ok && !g3.didRun("runTrial");
+    for (let k = 0; k < 1200; k++) {
+      const a = EP.MirrorData.setupSteps.includes(stepOf(s1));
+      const b = EP.MirrorData.setupSteps.includes(stepOf(s2));
+      if (!a && !b) break;
+      if (a) actOnce(s1, v1);
+      if (b) actOnce(s2, v2);
     }
-    const afterMicStep = g3.mirrorSetupTeam(team3).currentStep;
-    const deckStepOk = afterMicStep === "deck" && !!v1.q("#mirrorDeckStep");
-    const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
-    v1.q('[data-file="' + signedIdx + '"]').click(); // deck -> qa (hands off to s2)
-    const afterDeckSt = g3.mirrorSetupTeam(team3);
-    const v2 = mountView(g3, s2, team3);
-    const qaHandoffOk = afterDeckSt.currentStep === "qa" && afterDeckSt.currentPlayerId === s2.id &&
-      !!v1.q("#mirrorWaitingView") && v1.q("#mirrorWaitingView").textContent.includes(s2.name) &&
-      !!v2.q("#mirrorQaStep");
-    for (let k = 0; k < 5; k++) {
-      const st = g3.mirrorSetupTeam(team3);
-      if (!st || st.currentStep !== "qa") break;
-      const item = EP.MirrorData.qaItems[st.qa.order[st.qa.index]];
-      v2.q('[data-qa="' + item.correctIndex + '"]').click();
-    }
-    const wrapStepOk = g3.mirrorSetupTeam(team3).currentStep === "wrapUp" && !!v2.q("#mirrorWrapUpStep") && !!v2.q("#wrapUp");
-    v2.q("#wrapUp").click(); // wrapUp -> closes trial
-    const placeholderFlowEndOk = g3.didRun("runTrial") &&
-      /Score \\d+ of 7/.test(v2.text()) &&
-      !LEAK_RE.test(v2.text()) &&
-      !/(^|[^a-z])bots?([^a-z]|$)/i.test(v2.text());
+    [v0, v1, v2].forEach(v => v.render());
+    const wrapForAllOk = [s0, s1, s2].every(p => stepOf(p) === "wrapUp") &&
+      [v0, v1, v2].every(v => !!v.q("#mirrorWrapUpStep") && !!v.q("#wrapUp") &&
+        v.q('[data-setup-step="wrapUp"]').dataset.stepState === "live" &&
+        v.qa("[data-crew-player]").every(row => row.dataset.crewState === "done"));
+    v1.q("#wrapUp").click(); // first press ends the trial
+    const firstPressEndsOk = g3.didRun("runTrial") &&
+      /Score [0-9]+ of 7/.test(v1.text()) &&
+      !LEAK_RE.test(v1.text()) &&
+      !/(^|[^a-z])bots?([^a-z]|$)/i.test(v1.text());
 
-    // 6. Bot-owned step runs & bot hiccup shows its attention cost
+    // 6. A bot on the Setup Crew runs its own steps in parallel; the human is never blocked; a hiccup shows its cost
     let botCase = null;
     for (let seed = 1; seed <= 80; seed++) {
       const ctx = enterShowtime(4, { allHumans: false, seed });
       const st0 = ctx.game.mirrorSetupTeam(ctx.team);
       const human = ctx.team.members[0];
-      if (!st0 || st0.slots.length < 2 || !st0.slots[0].isBot || st0.slots[1].playerId !== human.id) continue;
+      const botSlot = st0 ? st0.slots.find(s => s.playerId !== human.id) : null;
+      if (!st0 || st0.slots.length < 2 || !botSlot || !st0.slots.some(s => s.playerId === human.id)) continue;
       const probeGame = EP.Game.fromJSON(ctx.game.toJSON(), { clock: ctx.getNow, hooks: EP.Bots.hooks });
       ctx.advanceMs(4000);
       const stAt4 = ctx.game.mirrorSetupTeam(ctx.team);
-      if (stAt4 && stAt4.completedSteps.includes("cables") && stAt4.botHiccups >= 1) {
-        // Rewind to t=1s using probeGame so we can mount screen before t=4s and observe live tick()
+      const botRunAt4 = stAt4.runs.find(r => r.playerId === botSlot.playerId);
+      if (botRunAt4 && botRunAt4.completedSteps.includes("cables") && botRunAt4.botHiccups >= 1) {
+        // Rewind to t=1s using probeGame so we can mount the screen before t=4s and observe live tick()
         let pNow = ctx.getNow() - 4000;
         const pTeam = probeGame.teams[0];
         const pHuman = pTeam.members[0];
         probeGame._timer.clock = () => pNow;
         pNow += 1000;
         probeGame.tick();
-        const vBotWait = mountView(probeGame, pHuman, pTeam);
-        const beforeBotWaitOk = !!vBotWait.q("#mirrorWaitingView") &&
-          vBotWait.q("#mirrorWaitingView").textContent.includes(st0.slots[0].name) &&
-          vBotWait.q('[data-setup-step="cables"]').dataset.stepState === "live" &&
-          !vBotWait.q("#mirrorSetupHiccups") &&
-          !/(^|[^a-z])bots?([^a-z]|$)/i.test(vBotWait.text());
+        const vBot = mountView(probeGame, pHuman, pTeam);
+        const botRow = () => vBot.q('[data-crew-player="' + botSlot.playerId + '"]');
+        const beforeOk = !!vBot.q("#mirrorCablesStep") &&
+          !vBot.q("#mirrorWaitingView") &&
+          !!botRow() && botRow().textContent.includes(botSlot.name + " 0 of 5") &&
+          !vBot.q("#mirrorSetupHiccups") &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(vBot.text());
         pNow += 3000;
         probeGame.tick();
-        vBotWait.tick();
+        vBot.tick();
         const stAfterBot = probeGame.mirrorSetupTeam(pTeam);
-        const botText = vBotWait.text();
-        const hiccupEl = vBotWait.q("#mirrorSetupHiccups");
-        const msgEl = vBotWait.q("#mirrorMsg");
+        const botRun = stAfterBot.runs.find(r => r.playerId === botSlot.playerId);
+        const botCrew = stAfterBot.crew.find(c => c.playerId === botSlot.playerId);
+        const botText = vBot.text();
+        const hiccupEl = vBot.q("#mirrorSetupHiccups");
         botCase = {
-          beforeBotWaitOk,
-          stepAdvanced: stAfterBot.completedSteps.includes("cables") && stAfterBot.currentStep === "sound",
-          hiccupInRules: stAfterBot.botHiccups === 1 && stAfterBot.penalties === 3,
-          frameUpdated: vBotWait.q('[data-setup-step="cables"]').dataset.stepState === "done" &&
-            vBotWait.q('[data-setup-step="sound"]').dataset.stepState === "live",
-          hiccupCostShown: !!hiccupEl && hiccupEl.textContent.includes("3") &&
-            !!msgEl && msgEl.textContent.includes("after a hiccup") && msgEl.textContent.includes("3"),
-          noBotWordOrLeaks: !/(^|[^a-z])bots?([^a-z]|$)/i.test(botText) && !LEAK_RE.test(botText) && vBotWait.flags().every(f => f !== "OK"),
+          beforeOk,
+          stepAdvanced: botRun.completedSteps.includes("cables") && botCrew.currentStep === "sound",
+          hiccupInRules: stAfterBot.botHiccups === 1 && botRun.penalties === 3 &&
+            Math.abs(stAfterBot.penalties - 3 / stAfterBot.runs.length) < 1e-9,
+          humanNotBlocked: !!vBot.q("#mirrorCablesStep") && !vBot.q("#mirrorWaitingView"),
+          frameUpdated: !!botRow() && botRow().textContent.includes(botSlot.name + " 1 of 5"),
+          hiccupCostShown: !!hiccupEl && hiccupEl.textContent.includes("3"),
+          noBotWordOrLeaks: !/(^|[^a-z])bots?([^a-z]|$)/i.test(botText) && !LEAK_RE.test(botText) && vBot.flags().every(f => f !== "OK"),
         };
         break;
       }
@@ -1454,38 +1482,36 @@ async function mirrorStep6c1Cases() {
       split1Ok: split1.ok && split1ZeroDancersOk,
       split2Ok: split2.ok && split2DanceOk,
       split3Ok: split3.ok,
-      cablesOwnerGateOk,
-      cablesWaitGateOk,
+      cablesOwnGateOk,
       cablesMissOk,
-      waitUpdatedOnFirstCable,
       cablesDoneFrameOk,
-      soundGateOk,
       soundMissOk,
-      soundDoneAndHandoffOk,
+      soundDoneOk,
       danceLaneMountedOk,
       deckStepOk,
-      qaHandoffOk,
-      wrapStepOk,
-      placeholderFlowEndOk,
+      firstDoneWaitsOk,
+      earlyWrapRefusedOk,
+      wrapForAllOk,
+      firstPressEndsOk,
       botCase,
     };
   })()`);
 
-  check("Setup Crew frame shows right 5 step owners for 1 Setup player without leaks or hardcoded teams", res.split1Ok);
-  check("Setup Crew frame shows right 5 step owners for 2 Setup players without leaks or hardcoded teams", res.split2Ok);
-  check("Setup Crew frame shows right 5 step owners for 3 Setup players without leaks or hardcoded teams", res.split3Ok);
-  check("Cables screen shows only for its owner and non-owners see waiting view with progress", res.cablesOwnerGateOk && res.cablesWaitGateOk);
-  check("Cables miss reports spark penalty to rules and updates attention bar", res.cablesMissOk);
-  check("Cables hits report to rules, update waiting progress, and advance frame to Sound", res.waitUpdatedOnFirstCable && res.cablesDoneFrameOk);
-  check("Sound screen shows only for its owner and non-owners see waiting view", res.soundGateOk);
+  check("Every Setup player (1 Setup player) sees their own first step at once and the crew checklist, without leaks or hardcoded teams", res.split1Ok);
+  check("Every Setup player (2 Setup players) sees their own first step at once and the crew checklist, without leaks or hardcoded teams", res.split2Ok);
+  check("Every Setup player (3 Setup players) sees their own first step at once and the crew checklist, without leaks or hardcoded teams", res.split3Ok);
+  check("Cables screen shows for every Setup player at once (no waiting view)", res.cablesOwnGateOk);
+  check("Cables miss costs that player 3 and the team penalty is the average", res.cablesMissOk);
+  check("Cables hits move that player to Sound while teammates stay on their own Cables; checklist shows each player's progress", res.cablesDoneFrameOk);
   check("Sound feedback miss reports penalty to rules and resets hold timer", res.soundMissOk);
-  check("Sound 3s hold reports lock to rules and hands off to next owner", res.soundDoneAndHandoffOk);
-  check("Dance Crew player sees Step 6d rhythm lane during showtime without leaks", res.danceLaneMountedOk);
-  check("Mic, deck, Q&A, and wrapUp steps keep Setup flow going to end of Level 3", res.deckStepOk && res.qaHandoffOk && res.wrapStepOk && res.placeholderFlowEndOk);
+  check("Sound 3s hold locks that player's sound and moves them to Mic; teammates' checklist shows 2 of 5", res.soundDoneOk);
+  check("Dance Crew player sees Step 6d rhythm lane and the crew checklist during showtime without leaks", res.danceLaneMountedOk);
+  check("A Setup player who finishes first waits with no Wrap up; Wrap up shows for every Setup player once all are done", res.deckStepOk && res.firstDoneWaitsOk && res.earlyWrapRefusedOk && res.wrapForAllOk);
+  check("The first Wrap up press ends the presentation", res.firstPressEndsOk);
   check(
-    "Bot-owned setup step runs on schedule and bot hiccup shows its attention cost without bot tag",
-    !!res.botCase && res.botCase.beforeBotWaitOk && res.botCase.stepAdvanced && res.botCase.hiccupInRules &&
-      res.botCase.frameUpdated && res.botCase.hiccupCostShown && res.botCase.noBotWordOrLeaks
+    "Bot on the Setup Crew runs its steps in parallel, never blocks the human, and its hiccup shows its cost without bot tag",
+    !!res.botCase && res.botCase.beforeOk && res.botCase.stepAdvanced && res.botCase.hiccupInRules &&
+      res.botCase.humanNotBlocked && res.botCase.frameUpdated && res.botCase.hiccupCostShown && res.botCase.noBotWordOrLeaks
   );
 }
 
@@ -1585,72 +1611,103 @@ async function mirrorStep6c2Cases() {
       };
     };
 
-    const passCablesAndSoundViaRules = (game, team) => {
-      const st0 = game.mirrorSetupTeam(team);
-      const owner0 = team.members.find(p => p.id === st0.currentPlayerId);
-      for (const port of EP.MirrorData.ports) game.mirrorCableHit(owner0, port);
-      game.mirrorSoundHeld(owner0);
+    // Every Setup player has their own copy of the 5 steps. These helpers read and play one player's own run.
+    const runFor = (game, team, p) => game.mirrorSetupTeam(team).runs.find(r => r.playerId === p.id);
+    const stepFor = (game, p) => game.mirrorSetupView(p).currentStep;
+    const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
+
+    const passCablesAndSoundViaRules = (game, p) => {
+      for (const port of EP.MirrorData.ports) game.mirrorCableHit(p, port);
+      game.mirrorSoundHeld(p);
     };
 
-    const passMicAndDeckViaRules = (game, team, ctx = null) => {
-      for (let guard = 0; guard < 20; guard++) {
-        const st = game.mirrorSetupTeam(team);
-        if (!st || st.currentStep !== "mic") break;
-        if (st.mic.flashing && ctx && st.mic.hideAt !== null) {
-          ctx.advanceMs(Math.max(0, st.mic.hideAt - ctx.getNow()));
-        }
-        const owner = team.members.find(p => p.id === st.currentPlayerId);
-        game.mirrorMicTap(owner, st.mic.sequence[st.mic.index]);
+    const passMicDeckQaViaRules = (game, team, p, advance) => {
+      for (let guard = 0; guard < 200 && stepFor(game, p) === "mic"; guard++) {
+        if (game.mirrorSetupView(p).mic.flashing) { advance(250); continue; }
+        const r = runFor(game, team, p);
+        game.mirrorMicTap(p, r.mic.sequence[r.mic.index]);
       }
-      const stDeck = game.mirrorSetupTeam(team);
-      if (stDeck && stDeck.currentStep === "deck") {
-        const owner = team.members.find(p => p.id === stDeck.currentPlayerId);
-        const signed = EP.MirrorData.files.findIndex(f => f.correct);
-        game.mirrorPickFile(owner, signed);
+      if (stepFor(game, p) === "deck") game.mirrorPickFile(p, signedIdx);
+      for (let guard = 0; guard < 5 && stepFor(game, p) === "qa"; guard++) {
+        const r = runFor(game, team, p);
+        game.mirrorAnswerQa(p, EP.MirrorData.qaItems[r.qa.order[r.qa.index]].correctIndex);
       }
     };
 
-    // 1. Seeded content determinism (same seed -> identical mic sequence, deck order & reshuffle, Q&A question & options)
-    const ctxA = enterShowtime(4, { allHumans: true, seed: 777 });
-    const ctxB = enterShowtime(4, { allHumans: true, seed: 777 });
-    passCablesAndSoundViaRules(ctxA.game, ctxA.team);
-    passCablesAndSoundViaRules(ctxB.game, ctxB.team);
-    const slot0A = ctxA.team.members.find(p => p.id === ctxA.game.mirrorSetupTeam(ctxA.team).currentPlayerId);
-    const slot0B = ctxB.team.members.find(p => p.id === ctxB.game.mirrorSetupTeam(ctxB.team).currentPlayerId);
-    const vMicA = mountView(ctxA.game, slot0A, ctxA.team);
-    const vMicB = mountView(ctxB.game, slot0B, ctxB.team);
-    const stMicA = ctxA.game.mirrorSetupTeam(ctxA.team);
-    const stMicB = ctxB.game.mirrorSetupTeam(ctxB.team);
-    const seededMicMatchOk = vMicA.q("#micSeqDisp").textContent === vMicB.q("#micSeqDisp").textContent &&
-      vMicA.q("#micSeqDisp").textContent === stMicA.mic.sequence.join(" · ") &&
-      JSON.stringify(stMicA.mic.sequence) === JSON.stringify(stMicB.mic.sequence);
-
-    const driveMicClean = (game, team, view, advanceMs) => {
+    const driveMicClean = (game, team, p, view, advanceMs) => {
       for (let guard = 0; guard < 120; guard++) {
-        const st = game.mirrorSetupTeam(team);
-        if (!st || st.currentStep !== "mic") break;
+        if (stepFor(game, p) !== "mic") break;
         for (let t = 0; t < 25; t++) {
           const disp = view.q("#micSeqDisp");
           if (disp && disp.dataset.flashing === "0") break;
           advanceMs(250);
           view.tick();
         }
-        const cur = game.mirrorSetupTeam(team);
+        const cur = runFor(game, team, p);
         view.q('[data-mic="' + cur.mic.sequence[cur.mic.index] + '"]').click();
       }
     };
-    driveMicClean(ctxA.game, ctxA.team, vMicA, ctxA.advanceMs);
-    driveMicClean(ctxB.game, ctxB.team, vMicB, ctxB.advanceMs);
 
-    const slot1A = ctxA.team.members.find(p => p.id === ctxA.game.mirrorSetupTeam(ctxA.team).currentPlayerId);
-    const slot1B = ctxB.team.members.find(p => p.id === ctxB.game.mirrorSetupTeam(ctxB.team).currentPlayerId);
-    const vDeckA = mountView(ctxA.game, slot1A, ctxA.team);
-    const vDeckB = mountView(ctxB.game, slot1B, ctxB.team);
+    // One action on a Setup player's own current step, through their own screen
+    const actOnce = (game, team, advanceMs, p, v, ownClock = true) => {
+      const advance = ms => { if (ownClock) advanceMs(ms); };
+      const step = stepFor(game, p);
+      if (step === "cables") {
+        const inFrame = v.q('[data-cable-item][data-in-frame="1"]');
+        const btn = inFrame ? v.q('[data-cable-port="' + inFrame.dataset.cableItem + '"]') : null;
+        if (btn && !btn.disabled) btn.click();
+        else v.tick();
+      } else if (step === "sound") {
+        const lvl = Number((v.q("#soundVal") || {}).textContent || 45);
+        if (lvl < 74) v.q('[data-sound-gain="' + (lvl <= 68 ? "10" : "5") + '"]').click();
+        else if (lvl > 85) v.q('[data-sound-gain="-10"]').click();
+        advance(250);
+        v.tick();
+      } else if (step === "mic") {
+        if (game.mirrorSetupView(p).mic.flashing) {
+          advance(250);
+          v.tick();
+        } else {
+          v.render();
+          const r = runFor(game, team, p);
+          v.q('[data-mic="' + r.mic.sequence[r.mic.index] + '"]').click();
+        }
+      } else if (step === "deck") {
+        v.render();
+        v.q('[data-file="' + signedIdx + '"]').click();
+      } else if (step === "qa") {
+        v.render();
+        const r = runFor(game, team, p);
+        v.q('[data-qa="' + EP.MirrorData.qaItems[r.qa.order[r.qa.index]].correctIndex + '"]').click();
+      }
+    };
+
+    // 1. Seeded content determinism (same seed -> identical mic sequence, deck order & reshuffle, Q&A question & options)
+    const ctxA = enterShowtime(4, { allHumans: true, seed: 777 });
+    const ctxB = enterShowtime(4, { allHumans: true, seed: 777 });
+    const slot0A = ctxA.team.members.find(p => p.id === ctxA.game.mirrorSetupSlots(ctxA.team)[0].playerId);
+    const slot0B = ctxB.team.members.find(p => p.id === ctxB.game.mirrorSetupSlots(ctxB.team)[0].playerId);
+    passCablesAndSoundViaRules(ctxA.game, slot0A);
+    passCablesAndSoundViaRules(ctxB.game, slot0B);
+    const vMicA = mountView(ctxA.game, slot0A, ctxA.team);
+    const vMicB = mountView(ctxB.game, slot0B, ctxB.team);
+    const stMicA = runFor(ctxA.game, ctxA.team, slot0A);
+    const stMicB = runFor(ctxB.game, ctxB.team, slot0B);
+    const seededMicMatchOk = vMicA.q("#micSeqDisp").textContent === vMicB.q("#micSeqDisp").textContent &&
+      vMicA.q("#micSeqDisp").textContent === stMicA.mic.sequence.join(" · ") &&
+      JSON.stringify(stMicA.mic.sequence) === JSON.stringify(stMicB.mic.sequence);
+
+    driveMicClean(ctxA.game, ctxA.team, slot0A, vMicA, ctxA.advanceMs);
+    driveMicClean(ctxB.game, ctxB.team, slot0B, vMicB, ctxB.advanceMs);
+
+    const vDeckA = mountView(ctxA.game, slot0A, ctxA.team);
+    const vDeckB = mountView(ctxB.game, slot0B, ctxB.team);
     const domOrderA0 = vDeckA.qa("[data-file]").map(b => Number(b.dataset.file));
     const domOrderB0 = vDeckB.qa("[data-file]").map(b => Number(b.dataset.file));
-    const stDeckA0 = ctxA.game.mirrorSetupTeam(ctxA.team);
-    const stDeckB0 = ctxB.game.mirrorSetupTeam(ctxB.team);
-    const deckInitialMatchOk = JSON.stringify(domOrderA0) === JSON.stringify(domOrderB0) &&
+    const stDeckA0 = runFor(ctxA.game, ctxA.team, slot0A);
+    const stDeckB0 = runFor(ctxB.game, ctxB.team, slot0B);
+    const deckInitialMatchOk = domOrderA0.length === EP.MirrorData.files.length &&
+      JSON.stringify(domOrderA0) === JSON.stringify(domOrderB0) &&
       JSON.stringify(domOrderA0) === JSON.stringify(stDeckA0.deck.fileOrder) &&
       JSON.stringify(stDeckA0.deck.fileOrder) === JSON.stringify(stDeckB0.deck.fileOrder) &&
       vDeckA.qa("[data-file]").every((b, idx) => b.textContent === EP.MirrorData.files[domOrderA0[idx]].name);
@@ -1663,16 +1720,15 @@ async function mirrorStep6c2Cases() {
     }
     const domOrderA1 = vDeckA.qa("[data-file]").map(b => Number(b.dataset.file));
     const domOrderB1 = vDeckB.qa("[data-file]").map(b => Number(b.dataset.file));
-    const stDeckA1 = ctxA.game.mirrorSetupTeam(ctxA.team);
+    const stDeckA1 = runFor(ctxA.game, ctxA.team, slot0A);
     const deckReshuffleMatchOk = stDeckA1.deck.reshuffles === 1 &&
       JSON.stringify(domOrderA1) === JSON.stringify(domOrderB1) &&
       JSON.stringify(domOrderA1) === JSON.stringify(stDeckA1.deck.fileOrder);
 
-    const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
     vDeckA.q('[data-file="' + signedIdx + '"]').click();
     vDeckB.q('[data-file="' + signedIdx + '"]').click();
-    const stQaA = ctxA.game.mirrorSetupTeam(ctxA.team);
-    const stQaB = ctxB.game.mirrorSetupTeam(ctxB.team);
+    const stQaA = runFor(ctxA.game, ctxA.team, slot0A);
+    const stQaB = runFor(ctxB.game, ctxB.team, slot0B);
     const qaItem0 = EP.MirrorData.qaItems[stQaA.qa.order[0]];
     const qaMatchOk = JSON.stringify(stQaA.qa.order) === JSON.stringify(stQaB.qa.order) &&
       vDeckA.q("#qaQuestion").textContent === vDeckB.q("#qaQuestion").textContent &&
@@ -1681,7 +1737,7 @@ async function mirrorStep6c2Cases() {
         JSON.stringify(qaItem0.options);
     const seededContentOk = seededMicMatchOk && deckInitialMatchOk && deckReshuffleMatchOk && qaMatchOk;
 
-    // 2. Detailed Mic, Deck, Q&A, Wrap Up behavior on a 3-Setup team (owner gating, penalties, recoveries, timers)
+    // 2. Detailed Mic, Deck, Q&A behavior on one Setup player of a 3-Setup team (own copy, averaged penalties, timers)
     const ctx3 = enterShowtime(5, { allHumans: true, seed: 825 });
     const g3 = ctx3.game, team3 = ctx3.team;
     g3.hooks = {};
@@ -1693,23 +1749,26 @@ async function mirrorStep6c2Cases() {
     const s1 = team3.members.find(p => p.id === slots3[1].playerId);
     const s2 = team3.members.find(p => p.id === slots3[2].playerId);
     const d0 = team3.members.find(p => g3.mirrorRole(p) === "dance");
-    passCablesAndSoundViaRules(g3, team3);
+    const run1 = () => runFor(g3, team3, s1);
+    const crewRow = (v, p) => v.q('[data-crew-player="' + p.id + '"]');
+    const nSetup = slots3.length;
+    passCablesAndSoundViaRules(g3, s1);
 
     const v0 = mountView(g3, s0, team3);
     const v1 = mountView(g3, s1, team3);
     const v2 = mountView(g3, s2, team3);
     const vD = mountView(g3, d0, team3);
 
+    // s1 is on their own Mic while s0 and s2 are still on their own Cables (nobody waits)
     const micOwnerGateOk = !!v1.q("#mirrorMicStep") && !v1.q("#mirrorWaitingView") &&
-      !v0.q("#mirrorMicStep") && !!v0.q("#mirrorWaitingView") &&
-      v0.q("#mirrorWaitingView").textContent.includes(s1.name) &&
-      v0.q("#mirrorWaitingView").textContent.includes("Mic") &&
-      !v2.q("#mirrorMicStep") && !!v2.q("#mirrorWaitingView") &&
+      !v0.q("#mirrorMicStep") && !!v0.q("#mirrorCablesStep") && !v0.q("#mirrorWaitingView") &&
+      !v2.q("#mirrorMicStep") && !!v2.q("#mirrorCablesStep") && !v2.q("#mirrorWaitingView") &&
+      crewRow(v0, s1).textContent.includes(s1.name + " 2 of 5") && crewRow(v0, s1).textContent.includes("Mic") &&
       !!vD.q("#mirrorDancePanel") && !!vD.q("#lane") && !vD.q("#mirrorMicStep");
     vD.cleanup();
 
     // Flash lasts 9 ticks on round 1, then hides behind ? and enables buttons
-    const seqR0 = g3.mirrorSetupTeam(team3).mic.sequence;
+    const seqR0 = run1().mic.sequence;
     const micFlashInitialOk = v1.q("#micSeqDisp").dataset.flashing === "1" &&
       v1.q("#micSeqDisp").textContent === seqR0.join(" · ") &&
       v1.qa("[data-mic]").every(b => b.disabled);
@@ -1721,15 +1780,15 @@ async function mirrorStep6c2Cases() {
       v1.q("#micSeqDisp").textContent.includes("?") &&
       v1.qa("[data-mic]").every(b => !b.disabled);
 
-    // Deliberate wrong mic tap (-4 attention, flashes new sequence for 6 + 3 = 9 ticks)
+    // Deliberate wrong mic tap (-4 on s1's run, team penalty is the average, flashes new sequence for 6 + 3 = 9 ticks)
     const wrongMicNum = (seqR0[0] % EP.MirrorData.mic.count) + 1;
     const attBeforeMicMiss = g3.mirrorAttention(team3);
     v1.q('[data-mic="' + wrongMicNum + '"]').click();
-    const stAfterMicMiss = g3.mirrorSetupTeam(team3);
     const attAfterMicMiss = g3.mirrorAttention(team3);
-    const micWrongOk = stAfterMicMiss.mic.wrongs === 1 &&
-      stAfterMicMiss.penalties === EP.MirrorData.mic.wrongPenalty &&
-      attAfterMicMiss === attBeforeMicMiss - EP.MirrorData.mic.wrongPenalty &&
+    const micWrongOk = run1().mic.wrongs === 1 &&
+      run1().penalties === EP.MirrorData.mic.wrongPenalty &&
+      Math.abs(g3.mirrorSetupTeam(team3).penalties - EP.MirrorData.mic.wrongPenalty / nSetup) < 1e-9 &&
+      Math.abs(attAfterMicMiss - (attBeforeMicMiss - EP.MirrorData.mic.wrongPenalty / nSetup)) < 1e-9 &&
       v1.q("#attnPct").textContent === Math.round(attAfterMicMiss) + "%" &&
       v1.q("#micSeqDisp").dataset.flashing === "1" &&
       v1.qa("[data-mic]").every(b => b.disabled) &&
@@ -1743,146 +1802,160 @@ async function mirrorStep6c2Cases() {
     v1.tick();
     const retryHiddenOk = v1.q("#micSeqDisp").dataset.flashing === "0";
 
-    // Right first tap marks .done and updates waiting view
-    const seqRetry = g3.mirrorSetupTeam(team3).mic.sequence;
+    // Right first tap marks .done and updates s1's progress
+    const seqRetry = run1().mic.sequence;
     v1.q('[data-mic="' + seqRetry[0] + '"]').click();
-    v0.render();
-    const micHitAndWaitOk = g3.mirrorSetupTeam(team3).mic.index === 1 &&
+    const micHitAndWaitOk = run1().mic.index === 1 &&
       v1.q('[data-mic="' + seqRetry[0] + '"]').classList.contains("done") &&
-      v1.q("#micProgress").textContent.includes("1 of 3") &&
-      v0.q("#mirrorWaitProgress").textContent.includes("1 of 3");
+      v1.q("#micProgress").textContent.includes("1 of 3");
 
-    // Complete remaining mic rounds (lengths 3, 4, 5)
-    driveMicClean(g3, team3, v1, ctx3.advanceMs);
-    const stAfterMicDone = g3.mirrorSetupTeam(team3);
+    // Complete remaining mic rounds (lengths 3, 4, 5); s1 moves to Deck, teammates stay on their own Cables
+    driveMicClean(g3, team3, s1, v1, ctx3.advanceMs);
     v0.render();
     v2.render();
-    const micDoneFrameOk = stAfterMicDone.completedSteps.includes("mic") &&
-      stAfterMicDone.currentStep === "deck" &&
-      stAfterMicDone.currentPlayerId === s1.id &&
+    const micDoneFrameOk = run1().completedSteps.includes("mic") &&
+      stepFor(g3, s1) === "deck" &&
       v1.q('[data-setup-step="mic"]').dataset.stepState === "done" &&
       v1.q('[data-setup-step="deck"]').dataset.stepState === "live" &&
       !!v1.q("#mirrorDeckStep") &&
-      !v0.q("#mirrorDeckStep") && !!v0.q("#mirrorWaitingView") && v0.q("#mirrorWaitingView").textContent.includes("Deck") &&
-      !v2.q("#mirrorDeckStep") && !!v2.q("#mirrorWaitingView");
+      !v0.q("#mirrorDeckStep") && !!v0.q("#mirrorCablesStep") &&
+      crewRow(v0, s1).textContent.includes(s1.name + " 3 of 5") &&
+      !v2.q("#mirrorDeckStep") && !!v2.q("#mirrorCablesStep");
 
-    // Deck auto-reshuffle after 8 ticks, wrong file (-6 + 2-tick spite reshuffle), right file -> Q&A handoff to s2
+    // Deck auto-reshuffle after 8 ticks, wrong file (-6 on s1's run + 2-tick spite reshuffle), right file -> s1's Q&A
     for (let t = 0; t < EP.MirrorData.deck.reshuffleTicks - 1; t++) { ctx3.advanceMs(250); v1.tick(); }
-    const noReshuffleAt7 = g3.mirrorSetupTeam(team3).deck.reshuffles === 0;
+    const noReshuffleAt7 = run1().deck.reshuffles === 0;
     ctx3.advanceMs(250);
     v1.tick();
-    const stAfterAutoShuffle = g3.mirrorSetupTeam(team3);
-    const deckAutoShuffleOk = noReshuffleAt7 && stAfterAutoShuffle.deck.reshuffles === 1 &&
-      JSON.stringify(v1.qa("[data-file]").map(b => Number(b.dataset.file))) === JSON.stringify(stAfterAutoShuffle.deck.fileOrder);
+    const deckAutoShuffleOk = noReshuffleAt7 && run1().deck.reshuffles === 1 &&
+      JSON.stringify(v1.qa("[data-file]").map(b => Number(b.dataset.file))) === JSON.stringify(run1().deck.fileOrder);
 
     const wrongFileIdx = EP.MirrorData.files.findIndex(f => !f.correct);
     const attBeforeDeckMiss = g3.mirrorAttention(team3);
     v1.q('[data-file="' + wrongFileIdx + '"]').click();
-    const stAfterDeckMiss = g3.mirrorSetupTeam(team3);
+    const stAfterDeckMiss = run1();
     const attAfterDeckMiss = g3.mirrorAttention(team3);
-    v0.render();
+    const attTxtAfterDeckMiss = v1.q("#attnPct").textContent;
     const wrongBtn = v1.q('[data-file="' + wrongFileIdx + '"]');
     ctx3.advanceMs(250);
     v1.tick();
-    const noSpiteShuffleAt1 = g3.mirrorSetupTeam(team3).deck.reshuffles === 1;
+    const noSpiteShuffleAt1 = run1().deck.reshuffles === 1;
     ctx3.advanceMs(250);
     v1.tick();
-    const stAfterSpite = g3.mirrorSetupTeam(team3);
-    const deckWrongOk = stAfterDeckMiss.deck.filesTried.includes(wrongFileIdx) &&
-      attAfterDeckMiss === attBeforeDeckMiss - EP.MirrorData.deck.wrongPenalty &&
-      v1.q("#attnPct").textContent === Math.round(attAfterDeckMiss) + "%" &&
-      !!wrongBtn && wrongBtn.disabled && wrongBtn.classList.contains("bad") &&
-      v1.q("#mirrorMsg").textContent.includes(EP.MirrorData.files[wrongFileIdx].name) &&
-      v1.q("#mirrorMsg").textContent.includes("6") &&
-      v0.q("#mirrorWaitProgress").textContent.includes("1 wrong file ruled out") &&
-      noSpiteShuffleAt1 && stAfterSpite.deck.reshuffles === 2 &&
-      JSON.stringify(v1.qa("[data-file]").map(b => Number(b.dataset.file))) === JSON.stringify(stAfterSpite.deck.fileOrder);
+    const stAfterSpite = run1();
+    const deckWrongParts = [
+      stAfterDeckMiss.deck.filesTried.includes(wrongFileIdx),
+      Math.abs(attAfterDeckMiss - (attBeforeDeckMiss - EP.MirrorData.deck.wrongPenalty / nSetup)) < 1e-9,
+      attTxtAfterDeckMiss === Math.round(attAfterDeckMiss) + "%",
+      !!wrongBtn && wrongBtn.disabled && wrongBtn.classList.contains("bad"),
+      v1.q("#mirrorMsg").textContent.includes(EP.MirrorData.files[wrongFileIdx].name),
+      v1.q("#mirrorMsg").textContent.includes("6"),
+      noSpiteShuffleAt1,
+      stAfterSpite.deck.reshuffles === 2,
+      JSON.stringify(v1.qa("[data-file]").map(b => Number(b.dataset.file))) === JSON.stringify(stAfterSpite.deck.fileOrder),
+    ];
+    const deckWrongOk = deckWrongParts.every(Boolean);
 
     v1.q('[data-file="' + signedIdx + '"]').click();
-    const stAfterDeckDone = g3.mirrorSetupTeam(team3);
+    const stAfterDeckDone = run1();
     v0.render();
-    v2.render();
     const deckDoneHandoffOk = stAfterDeckDone.deck.grabbed === true &&
       stAfterDeckDone.completedSteps.includes("deck") &&
-      stAfterDeckDone.currentStep === "qa" &&
-      stAfterDeckDone.currentPlayerId === s2.id &&
-      !v1.q("#mirrorDeckStep") && !!v1.q("#mirrorWaitingView") && v1.q("#mirrorWaitingView").textContent.includes(s2.name) &&
-      !v0.q("#mirrorQaStep") && !!v0.q("#mirrorWaitingView") &&
-      !!v2.q("#mirrorQaStep") && !v2.q("#mirrorWaitingView") &&
-      v2.q('[data-setup-step="deck"]').dataset.stepState === "done" &&
-      v2.q('[data-setup-step="qa"]').dataset.stepState === "live";
+      stepFor(g3, s1) === "qa" &&
+      !!v1.q("#mirrorQaStep") && !v1.q("#mirrorWaitingView") &&
+      v1.q('[data-setup-step="deck"]').dataset.stepState === "done" &&
+      v1.q('[data-setup-step="qa"]').dataset.stepState === "live" &&
+      !v0.q("#mirrorQaStep") && !!v0.q("#mirrorCablesStep") &&
+      crewRow(v0, s1).textContent.includes(s1.name + " 4 of 5");
 
-    // Q&A: wrong answer (-5), timeout (-5 with .low warning bar), right answer (+5 recovery) -> Wrap up
+    // Q&A: wrong answer (-5), timeout (-5 with .low warning bar), right answer (+5 recovery), each on s1's run
     const qaOrder = stAfterDeckDone.qa.order;
     const q0 = EP.MirrorData.qaItems[qaOrder[0]];
     const attBeforeQaWrong = g3.mirrorAttention(team3);
-    v2.q('[data-qa="' + ((q0.correctIndex + 1) % q0.options.length) + '"]').click();
-    const stAfterQaWrong = g3.mirrorSetupTeam(team3);
+    v1.q('[data-qa="' + ((q0.correctIndex + 1) % q0.options.length) + '"]').click();
     const attAfterQaWrong = g3.mirrorAttention(team3);
-    const qaWrongOk = stAfterQaWrong.qa.wrong === 1 &&
-      attAfterQaWrong === attBeforeQaWrong - EP.MirrorData.qa.wrongPenalty &&
-      v2.q("#attnPct").textContent === Math.round(attAfterQaWrong) + "%" &&
-      v2.q("#mirrorMsg").textContent.includes("The room cools.") &&
-      v2.q("#mirrorMsg").textContent.includes(q0.why) &&
-      v2.q("#qaCount").textContent === "Question 2 of 3";
+    const qaWrongOk = run1().qa.wrong === 1 &&
+      Math.abs(attAfterQaWrong - (attBeforeQaWrong - EP.MirrorData.qa.wrongPenalty / nSetup)) < 1e-9 &&
+      v1.q("#attnPct").textContent === Math.round(attAfterQaWrong) + "%" &&
+      v1.q("#mirrorMsg").textContent.includes("The room cools.") &&
+      v1.q("#mirrorMsg").textContent.includes(q0.why) &&
+      v1.q("#qaCount").textContent === "Question 2 of 3";
 
-    const barInitOk = v2.q("#qaCd").dataset.ticksLeft === String(EP.MirrorData.qa.countdownTicks) &&
-      !v2.q("#qaCd i").classList.contains("low");
+    const barInitOk = v1.q("#qaCd").dataset.ticksLeft === String(EP.MirrorData.qa.countdownTicks) &&
+      !v1.q("#qaCd i").classList.contains("low");
     const ticksToLow = EP.MirrorData.qa.countdownTicks - EP.MirrorData.qa.lowWarningTicks;
-    for (let t = 0; t < ticksToLow; t++) { ctx3.advanceMs(250); v2.tick(); }
-    const barLowOk = v2.q("#qaCd").dataset.ticksLeft === String(EP.MirrorData.qa.lowWarningTicks) &&
-      v2.q("#qaCd i").classList.contains("low");
-    const penBeforeQaTimeout = g3.mirrorSetupTeam(team3).penalties;
+    for (let t = 0; t < ticksToLow; t++) { ctx3.advanceMs(250); v1.tick(); }
+    const barLowOk = v1.q("#qaCd").dataset.ticksLeft === String(EP.MirrorData.qa.lowWarningTicks) &&
+      v1.q("#qaCd i").classList.contains("low");
+    const penBeforeQaTimeout = run1().penalties;
     const attBeforeQaTimeout = g3.mirrorAttention(team3);
-    for (let t = 0; t < EP.MirrorData.qa.lowWarningTicks; t++) { ctx3.advanceMs(250); v2.tick(); }
-    const stAfterQaTimeout = g3.mirrorSetupTeam(team3);
+    for (let t = 0; t < EP.MirrorData.qa.lowWarningTicks; t++) { ctx3.advanceMs(250); v1.tick(); }
+    const stAfterQaTimeout = run1();
     const attAfterQaTimeout = g3.mirrorAttention(team3);
     const expectedQaDrain = (EP.MirrorData.qa.lowWarningTicks * EP.MirrorData.timers.tickMs / 1000) * (100 / EP.MirrorData.timers.showtimeSeconds);
     const qaTimeoutOk = barInitOk && barLowOk &&
       stAfterQaTimeout.qa.timeouts === 1 &&
       stAfterQaTimeout.penalties === penBeforeQaTimeout + EP.MirrorData.qa.wrongPenalty &&
-      Math.abs((attBeforeQaTimeout - attAfterQaTimeout) - (EP.MirrorData.qa.wrongPenalty + expectedQaDrain)) < 0.01 &&
-      v2.q("#attnPct").textContent === Math.round(attAfterQaTimeout) + "%" &&
-      v2.q("#mirrorMsg").textContent.includes("You hesitate") &&
-      v2.q("#mirrorMsg").textContent.includes("5") &&
-      v2.q("#qaCount").textContent === "Question 3 of 3";
+      Math.abs((attBeforeQaTimeout - attAfterQaTimeout) - (EP.MirrorData.qa.wrongPenalty / nSetup + expectedQaDrain)) < 0.01 &&
+      v1.q("#attnPct").textContent === Math.round(attAfterQaTimeout) + "%" &&
+      v1.q("#mirrorMsg").textContent.includes("You hesitate") &&
+      v1.q("#mirrorMsg").textContent.includes("5") &&
+      v1.q("#qaCount").textContent === "Question 3 of 3";
 
     const q2 = EP.MirrorData.qaItems[qaOrder[2]];
     const penBeforeQaRight = stAfterQaTimeout.penalties;
     const attBeforeQaRight = g3.mirrorAttention(team3);
-    v2.q('[data-qa="' + q2.correctIndex + '"]').click();
-    const stAfterQaRight = g3.mirrorSetupTeam(team3);
+    v1.q('[data-qa="' + q2.correctIndex + '"]').click();
+    const stAfterQaRight = run1();
     const attAfterQaRight = g3.mirrorAttention(team3);
-    v0.render();
-    v1.render();
+    // s1 is done first, so s1 waits: no Wrap up while s0 and s2 still have steps left
     const qaRightAndWrapGateOk = stAfterQaRight.qa.right === 1 &&
       stAfterQaRight.qaRecovered === EP.MirrorData.qa.rightRecover &&
       stAfterQaRight.penalties === penBeforeQaRight - EP.MirrorData.qa.rightRecover &&
-      attAfterQaRight === attBeforeQaRight + EP.MirrorData.qa.rightRecover &&
-      v2.q("#attnPct").textContent === Math.round(attAfterQaRight) + "%" &&
-      v2.q("#mirrorMsg").textContent.includes("Land it.") &&
-      v2.q("#mirrorMsg").textContent.includes(q2.why) &&
+      Math.abs(attAfterQaRight - (attBeforeQaRight + EP.MirrorData.qa.rightRecover / nSetup)) < 1e-9 &&
+      v1.q("#attnPct").textContent === Math.round(attAfterQaRight) + "%" &&
+      v1.q("#mirrorMsg").textContent.includes("Land it.") &&
+      v1.q("#mirrorMsg").textContent.includes(q2.why) &&
       stAfterQaRight.completedSteps.includes("qa") &&
-      stAfterQaRight.currentStep === "wrapUp" &&
-      v2.q('[data-setup-step="qa"]').dataset.stepState === "done" &&
-      v2.q('[data-setup-step="wrapUp"]').dataset.stepState === "live" &&
-      !!v2.q("#mirrorWrapUpStep") && !!v2.q("#wrapUp") &&
-      !v0.q("#wrapUp") && !!v0.q("#mirrorWaitingView") && v0.q("#mirrorWaitingView").textContent.includes("Wrap up") &&
-      !v1.q("#wrapUp") && !!v1.q("#mirrorWaitingView") && v1.q("#mirrorWaitingView").textContent.includes("Wrap up");
+      stepFor(g3, s1) === "waiting" &&
+      v1.q('[data-setup-step="qa"]').dataset.stepState === "done" &&
+      !v1.q('[data-setup-step="wrapUp"]') &&
+      !v1.q("#wrapUp") && !!v1.q("#mirrorWaitingView") &&
+      v1.q("#mirrorWaitingView").textContent.includes(s0.name) &&
+      v1.q("#mirrorWaitingView").textContent.includes(s2.name);
 
-    v2.q("#wrapUp").click();
+    // s0 and s2 finish their own steps; Wrap up then shows for all three, and the first press ends the trial
+    passCablesAndSoundViaRules(g3, s0);
+    passCablesAndSoundViaRules(g3, s2);
+    passMicDeckQaViaRules(g3, team3, s0, ctx3.advanceMs);
+    passMicDeckQaViaRules(g3, team3, s2, ctx3.advanceMs);
+    [v0, v1, v2].forEach(v => v.render());
+    const wrapForAllOk = [s0, s1, s2].every(p => stepFor(g3, p) === "wrapUp") &&
+      [v0, v1, v2].every(v => !!v.q("#mirrorWrapUpStep") && !!v.q("#wrapUp") && !v.q("#mirrorWaitingView") &&
+        v.q('[data-setup-step="wrapUp"]').dataset.stepState === "live");
+    v0.q("#wrapUp").click();
     const stAfterWrap = g3.mirrorSetupTeam(team3);
-    const wrapText = v2.text();
+    const wrapText = v0.text();
     finishLv3Round(g3);
-    const wrapAndEndLv3Ok = stAfterWrap.wrappedUp === true &&
+    const wrapAndEndLv3Ok = wrapForAllOk &&
+      stAfterWrap.wrappedUp === true &&
       g3.didRun("runTrial") &&
-      /Score \\d+ of 7/.test(wrapText) &&
+      /Score [0-9]+ of 7/.test(wrapText) &&
       !LEAK_RE.test(wrapText) &&
       !HARDCODED_TEAMS_RE.test(wrapText) &&
-      v2.flags().every(f => f !== "OK") &&
+      v0.flags().every(f => f !== "OK") &&
       g3.level === 3 && g3.step === "intermission";
 
-    // 3. Full 5-step + wrap up handoff through real UI for 1, 2, and 3 Setup players
+    // 3. Full 5 steps + wrap up through the real UI for 1, 2, and 3 Setup players, all working at the same time
+    const stepIds = {
+      cables: "#mirrorCablesStep",
+      sound: "#mirrorSoundStep",
+      mic: "#mirrorMicStep",
+      deck: "#mirrorDeckStep",
+      qa: "#mirrorQaStep",
+      wrapUp: "#mirrorWrapUpStep",
+      waiting: "#mirrorWaitingView",
+    };
     const playAllSetupSteps = setupCount => {
       const size = setupCount === 1 ? 3 : setupCount === 2 ? 4 : 5;
       const onOpenFloor = setupCount === 1
@@ -1892,165 +1965,123 @@ async function mirrorStep6c2Cases() {
       const g = ctx.game, team = ctx.team;
       const slots = g.mirrorSetupSlots(team);
       if (slots.length !== setupCount) return false;
+      const players = slots.map(sl => team.members.find(p => p.id === sl.playerId));
       const views = {};
-      for (const sl of slots) {
-        const pl = team.members.find(p => p.id === sl.playerId);
-        views[sl.playerId] = mountView(g, pl, team);
+      const seen = {};
+      for (const p of players) {
+        views[p.id] = mountView(g, p, team);
+        seen[p.id] = [];
       }
-      const syncAllViews = () => { for (const sl of slots) views[sl.playerId].render(); };
-      const checkGates = (expectedStep, expectedOwnerId) => {
-        const stepId = {
-          cables: "#mirrorCablesStep",
-          sound: "#mirrorSoundStep",
-          mic: "#mirrorMicStep",
-          deck: "#mirrorDeckStep",
-          qa: "#mirrorQaStep",
-          wrapUp: "#mirrorWrapUpStep",
-        }[expectedStep];
-        for (const sl of slots) {
-          const vw = views[sl.playerId];
-          const text = vw.text();
-          if (LEAK_RE.test(text) || HARDCODED_TEAMS_RE.test(text) || vw.flags().some(f => f === "OK")) return false;
-          if (sl.playerId === expectedOwnerId) {
-            if (!vw.q(stepId) || vw.q("#mirrorWaitingView")) return false;
-          } else {
-            if (vw.q(stepId) || !vw.q("#mirrorWaitingView")) return false;
-          }
-        }
-        return true;
+      let gatesOk = true;
+      const checkGate = p => {
+        const vw = views[p.id];
+        vw.render();
+        const step = stepFor(g, p);
+        const text = vw.text();
+        if (LEAK_RE.test(text) || HARDCODED_TEAMS_RE.test(text) || vw.flags().some(f => f === "OK")) gatesOk = false;
+        if (!stepIds[step] || !vw.q(stepIds[step])) gatesOk = false;
+        if (step !== "waiting" && vw.q("#mirrorWaitingView")) gatesOk = false;
+        if (step === "waiting" && vw.q("#wrapUp")) gatesOk = false;
+        if (seen[p.id][seen[p.id].length - 1] !== step) seen[p.id].push(step);
       };
-
-      const seenSteps = [];
-      for (let stepGuard = 0; stepGuard < 20 && !g.didRun("runTrial"); stepGuard++) {
-        syncAllViews();
-        const st = g.mirrorSetupTeam(team);
-        const curStep = st.currentStep;
-        const ownerId = st.currentPlayerId;
-        const ownerSlot = slots.find(s => (curStep === "wrapUp" ? s.slotIndex === slots.length - 1 : s.steps.includes(curStep)));
-        if (!ownerSlot || ownerSlot.playerId !== ownerId) return false;
-        if (!checkGates(curStep, ownerId)) return false;
-        seenSteps.push(curStep + ":" + ownerSlot.slotIndex);
-        const ov = views[ownerId];
-
-        if (curStep === "cables") {
-          for (let k = 0; k < 200 && g.mirrorSetupTeam(team).currentStep === "cables"; k++) {
-            const hit = ov.q('[data-cable-item][data-in-frame="1"]');
-            if (hit) {
-              const b = ov.q('[data-cable-port="' + hit.dataset.cableItem + '"]');
-              if (b && !b.disabled) { b.click(); continue; }
-            }
-            ov.tick();
+      players.forEach(checkGate);
+      const startedTogether = players.every(p => seen[p.id][0] === "cables");
+      for (let k = 0; k < 3000; k++) {
+        let anyActive = false;
+        for (const p of players) {
+          if (EP.MirrorData.setupSteps.includes(stepFor(g, p))) {
+            anyActive = true;
+            actOnce(g, team, ctx.advanceMs, p, views[p.id], false);
           }
-        } else if (curStep === "sound") {
-          for (let k = 0; k < 400 && g.mirrorSetupTeam(team).currentStep === "sound"; k++) {
-            const lvl = Number((ov.q("#soundVal") || {}).textContent || 45);
-            if (lvl < 74) ov.q('[data-sound-gain="' + (lvl <= 68 ? "10" : "5") + '"]').click();
-            else if (lvl > 85) ov.q('[data-sound-gain="-10"]').click();
-            ctx.advanceMs(250);
-            ov.tick();
-          }
-        } else if (curStep === "mic") {
-          driveMicClean(g, team, ov, ctx.advanceMs);
-        } else if (curStep === "deck") {
-          ov.q('[data-file="' + signedIdx + '"]').click();
-        } else if (curStep === "qa") {
-          for (let k = 0; k < 5 && g.mirrorSetupTeam(team).currentStep === "qa"; k++) {
-            const qst = g.mirrorSetupTeam(team);
-            const qItem = EP.MirrorData.qaItems[qst.qa.order[qst.qa.index]];
-            ov.q('[data-qa="' + qItem.correctIndex + '"]').click();
-          }
-        } else if (curStep === "wrapUp") {
-          ov.q("#wrapUp").click();
+          checkGate(p);
         }
+        if (!anyActive || g.didRun("runTrial")) break;
+        ctx.advanceMs(250); // one shared clock step per round, so working in parallel takes no longer than working alone
       }
-
-      const expectedSplit = setupCount === 1
-        ? ["cables:0", "sound:0", "mic:0", "deck:0", "qa:0", "wrapUp:0"]
-        : setupCount === 2
-        ? ["cables:0", "sound:0", "mic:0", "deck:1", "qa:1", "wrapUp:1"]
-        : ["cables:0", "sound:0", "mic:1", "deck:1", "qa:2", "wrapUp:2"];
-      const lastView = views[slots[slots.length - 1].playerId];
+      const allWrapOk = players.every(p => stepFor(g, p) === "wrapUp" && !!views[p.id].q("#wrapUp"));
+      const lastView = views[players[players.length - 1].id];
+      if (allWrapOk) lastView.q("#wrapUp").click();
       const endResultOk = g.didRun("runTrial") &&
-        /Score \\d+ of 7/.test(lastView.text()) &&
+        /Score [0-9]+ of 7/.test(lastView.text()) &&
         !LEAK_RE.test(lastView.text()) &&
         lastView.flags().every(f => f !== "OK");
       finishLv3Round(g);
-      return JSON.stringify(seenSteps) === JSON.stringify(expectedSplit) &&
+      const expectedSteps = JSON.stringify(["cables", "sound", "mic", "deck", "qa", "wrapUp"]);
+      const ok = startedTogether && gatesOk && allWrapOk &&
+        players.every(p => JSON.stringify(seen[p.id].filter(s => s !== "waiting")) === expectedSteps) &&
         endResultOk && g.level === 3 && g.step === "intermission";
+      return { ok, startedTogether, gatesOk, allWrapOk, endResultOk, seen: players.map(p => seen[p.id].join(">")), end: g.level + ":" + g.step };
     };
 
     const split1FullOk = playAllSetupSteps(1);
     const split2FullOk = playAllSetupSteps(2);
     const split3FullOk = playAllSetupSteps(3);
 
-    // 4. Bot-owned mic, deck, and Q&A steps run on schedule with hiccups shown (plus bot automatic wrapUp)
+    // 4. Bots on the Setup Crew run mic, deck, and Q&A on their own schedule, in parallel, with hiccups shown (plus bot wrap up)
     const testBotHiccupOnStep = targetStep => {
+      const doneAtMs = EP.MirrorData.bots.setupMilestones.find(m => m.step === targetStep).seconds * 1000;
+      const idx = EP.MirrorData.setupSteps.indexOf(targetStep);
       for (let seed = 1; seed <= 120; seed++) {
         const ctx = enterShowtime(5, { allHumans: false, seed });
         const g = ctx.game, team = ctx.team;
         const human = team.members[0];
         const slots = g.mirrorSetupSlots(team);
-        if (!slots || slots.length !== 3) continue;
-        if (targetStep === "mic" || targetStep === "deck") {
-          if (slots[0].playerId !== human.id || !slots[1].isBot) continue;
-          passCablesAndSoundViaRules(g, team);
-          if (targetStep === "deck") ctx.advanceMs(6000);
-        } else {
-          if (!slots[2].isBot) continue;
-          if (!slots.some(s => s.playerId === human.id)) continue;   // the human must be on the Setup crew to see the waiting view
-          if (slots[0].isBot) ctx.advanceMs(10000);
-          else passCablesAndSoundViaRules(g, team);
-          if (slots[1].isBot) ctx.advanceMs(12000);
-          else passMicAndDeckViaRules(g, team, ctx);
-        }
+        if (!slots || slots.length !== 3 || !slots.some(s => s.playerId === human.id)) continue;
+        ctx.advanceMs(doneAtMs - 1000);
         const stBefore = g.mirrorSetupTeam(team);
-        if (!stBefore || stBefore.currentStep !== targetStep || stBefore.currentPlayerId === human.id) continue;
         const snapBefore = g.toJSON();
         const savedNow = ctx.getNow();
-        ctx.advanceMs(6000);
+        ctx.advanceMs(2000);
         const stProbe = g.mirrorSetupTeam(team);
-        if (!stProbe || !stProbe.completedSteps.includes(targetStep) || stProbe.botHiccups !== stBefore.botHiccups + 1) continue;
+        const botBefore = stBefore.runs.find(r => {
+          if (r.playerId === human.id || r.completedSteps.includes(targetStep)) return false;
+          const after = stProbe.runs.find(q => q.playerId === r.playerId);
+          return after.completedSteps.includes(targetStep) && after.botHiccups === r.botHiccups + 1;
+        });
+        if (!botBefore) continue;
+        const botSlot = slots.find(s => s.playerId === botBefore.playerId);
 
         let pNow = savedNow;
         const pGame = EP.Game.fromJSON(snapBefore, { clock: () => pNow, hooks: EP.Bots.hooks });
         const pTeam = pGame.teams[0];
         const pHuman = pTeam.members[0];
-        const botOwner = slots.find(s => s.steps.includes(targetStep));
-        const vWait = mountView(pGame, pHuman, pTeam);
-        const waitLabel = targetStep === "qa" ? "Q&A" : targetStep === "mic" ? "Mic" : "Deck";
-        const beforeOk = !!vWait.q("#mirrorWaitingView") &&
-          vWait.q("#mirrorWaitingView").textContent.includes(botOwner.name) &&
-          vWait.q("#mirrorWaitingView").textContent.includes(waitLabel) &&
-          vWait.q('[data-setup-step="' + targetStep + '"]').dataset.stepState === "live" &&
-          !/(^|[^a-z])bots?([^a-z]|$)/i.test(vWait.text());
+        const vHum = mountView(pGame, pHuman, pTeam);
+        const botRow = () => vHum.q('[data-crew-player="' + botSlot.playerId + '"]');
+        const beforeOk = !!vHum.q("#mirrorCablesStep") && !vHum.q("#mirrorWaitingView") &&
+          !!botRow() && botRow().textContent.includes(botSlot.name + " " + idx + " of 5") &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(vHum.text());
 
-        pNow += 6000;
+        pNow += 2000;
         pGame.tick();
-        vWait.tick();
+        vHum.tick();
         const stAfter = pGame.mirrorSetupTeam(pTeam);
-        const afterText = vWait.text();
-        const hiccupEl = vWait.q("#mirrorSetupHiccups");
-        const msgEl = vWait.q("#mirrorMsg");
-        const nextStep = targetStep === "mic" ? "deck" : targetStep === "deck" ? "qa" : "wrapUp";
-        const expectedTotalHiccupCost = stAfter.botHiccups * EP.MirrorData.bots.setupHiccupPenalty;
-        const afterOk = stAfter.completedSteps.includes(targetStep) &&
-          stAfter.currentStep === nextStep &&
-          stAfter.botHiccups === stBefore.botHiccups + 1 &&
-          stAfter.penalties === stBefore.penalties + EP.MirrorData.bots.setupHiccupPenalty &&
-          vWait.q('[data-setup-step="' + targetStep + '"]').dataset.stepState === "done" &&
-          vWait.q('[data-setup-step="' + nextStep + '"]').dataset.stepState === "live" &&
-          !!hiccupEl && hiccupEl.textContent.includes(String(expectedTotalHiccupCost)) &&
-          !!msgEl && msgEl.textContent.includes("after a hiccup") && msgEl.textContent.includes("3") &&
-          !/(^|[^a-z])bots?([^a-z]|$)/i.test(afterText) && !LEAK_RE.test(afterText) && vWait.flags().every(f => f !== "OK");
+        const botAfter = stAfter.runs.find(r => r.playerId === botSlot.playerId);
+        const afterText = vHum.text();
+        const hiccupEl = vHum.q("#mirrorSetupHiccups");
+        const afterOk = botAfter.completedSteps.includes(targetStep) &&
+          botAfter.botHiccups === botBefore.botHiccups + 1 &&
+          botAfter.penalties === botBefore.penalties + EP.MirrorData.bots.setupHiccupPenalty &&
+          Math.abs(stAfter.penalties - stAfter.runs.reduce((s, r) => s + r.penalties, 0) / stAfter.runs.length) < 1e-9 &&
+          !!botRow() && botRow().textContent.includes(botSlot.name + " " + (idx + 1) + " of 5") &&
+          !!vHum.q("#mirrorCablesStep") && !vHum.q("#mirrorWaitingView") &&
+          !!hiccupEl && hiccupEl.textContent.includes(String(stAfter.botHiccups * EP.MirrorData.bots.setupHiccupPenalty)) &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(afterText) && !LEAK_RE.test(afterText) && vHum.flags().every(f => f !== "OK");
 
         let botWrapEndOk = true;
         if (targetStep === "qa") {
-          pNow += 6000;
+          // The human finishes their own 5 steps; a bot wraps up 6 s after every Setup player is done
+          passCablesAndSoundViaRules(pGame, pHuman);
+          passMicDeckQaViaRules(pGame, pTeam, pHuman, ms => { pNow += ms; pGame.tick(); });
+          const allDoneNow = pGame.mirrorSetupTeam(pTeam).allDone === true;
+          pNow += 5000;
           pGame.tick();
-          vWait.tick();
-          const endText = vWait.text();
-          botWrapEndOk = pGame.didRun("runTrial") &&
-            /Score \\d+ of 7/.test(endText) &&
+          const notWrappedYet = !pGame.didRun("runTrial");
+          pNow += 1500;
+          pGame.tick();
+          vHum.tick();
+          const endText = vHum.text();
+          botWrapEndOk = allDoneNow && notWrappedYet && pGame.didRun("runTrial") &&
+            /Score [0-9]+ of 7/.test(endText) &&
             !/(^|[^a-z])bots?([^a-z]|$)/i.test(endText) && !LEAK_RE.test(endText);
         }
         return { ok: beforeOk && afterOk && botWrapEndOk, seed };
@@ -2090,16 +2121,16 @@ async function mirrorStep6c2Cases() {
   })()`);
 
   check("Seeded mic sequence, deck file order/reshuffle, and Q&A content repeat deterministically for the same seed", res.seededContentOk);
-  check("Mic screen shows only for its owner and non-owners see waiting view or Dance placeholder", res.micOwnerGateOk);
+  check("Mic screen shows for the player on Mic while teammates stay on their own steps; dancers see the lane", res.micOwnerGateOk);
   check("Mic check flashes sequence for round 1 ticks, hides behind ?, and re-enables buttons", res.micFlashInitialOk && res.stillFlashingAt8 && res.micHiddenAt9Ok);
-  check("Mic wrong tap reports -4 penalty, updates attention bar, re-flashes new order, and right taps update frame", res.micWrongOk && res.retryStillFlashing && res.retryHiddenOk && res.micHitAndWaitOk && res.micDoneFrameOk);
-  check("Deck step auto-reshuffles on schedule, reports wrong file -6 with spite reshuffle, and hands off on signed deck", res.deckAutoShuffleOk && res.deckWrongOk && res.deckDoneHandoffOk);
-  check("Q&A reports wrong (-5), countdown warning/timeout (-5), and right answer (+5 recovery) then opens wrap up for last slot", res.qaWrongOk && res.qaTimeoutOk && res.qaRightAndWrapGateOk);
-  check("Wrap up shows only for last Setup owner, calls G.mirrorWrapUp, and finishes Level 3 cleanly without leaks", res.wrapAndEndLv3Ok);
-  check("All 5 Setup steps and wrap up hand off cleanly for 1, 2, and 3 Setup players without leaks", res.split1FullOk && res.split2FullOk && res.split3FullOk);
-  check("Bot-owned mic step runs on schedule with hiccup cost shown and no bot tag", res.botMicCase && res.botMicCase.ok);
-  check("Bot-owned deck step runs on schedule with hiccup cost shown and no bot tag", res.botDeckCase && res.botDeckCase.ok);
-  check("Bot-owned Q&A step runs with hiccup cost shown and bot wrap up finishes Level 3 cleanly", res.botQaCase && res.botQaCase.ok);
+  check("Mic wrong tap costs that player 4 (team averages it), re-flashes a new order, and right taps update the frame", res.micWrongOk && res.retryStillFlashing && res.retryHiddenOk && res.micHitAndWaitOk && res.micDoneFrameOk);
+  check("Deck step auto-reshuffles on schedule, wrong file costs 6 with spite reshuffle, and the signed deck moves that player to Q&A", res.deckAutoShuffleOk && res.deckWrongOk && res.deckDoneHandoffOk);
+  check("Q&A reports wrong (-5), countdown warning/timeout (-5), and right answer (+5 recovery); a player done first waits with no Wrap up", res.qaWrongOk && res.qaTimeoutOk && res.qaRightAndWrapGateOk);
+  check("Wrap up shows for every Setup player once all are done; the first press finishes Level 3 cleanly without leaks", res.wrapAndEndLv3Ok);
+  check("All 5 Setup steps and wrap up run at the same time for 1, 2, and 3 Setup players without leaks", res.split1FullOk.ok && res.split2FullOk.ok && res.split3FullOk.ok, JSON.stringify([res.split1FullOk, res.split2FullOk, res.split3FullOk].map(r => r.ok ? "ok" : r)));
+  check("Bot on the Setup Crew finishes Mic on its own schedule with hiccup cost shown and no bot tag", res.botMicCase && res.botMicCase.ok);
+  check("Bot on the Setup Crew finishes Deck on its own schedule with hiccup cost shown and no bot tag", res.botDeckCase && res.botDeckCase.ok);
+  check("Bot on the Setup Crew finishes Q&A with hiccup cost shown, and a bot wraps up 6 s after everyone is done", res.botQaCase && res.botQaCase.ok);
 }
 
 async function mirrorStep6dCases() {
@@ -2267,6 +2298,18 @@ async function mirrorStep6dCases() {
       for (let i = 1; i <= 10; i++) { ctx1.advanceMs(250); flushRaf(1000 + i * 250); } // tick = 10 -> note 1 in perfect zone
       const n1 = vDance1.q('[data-note-zone="perfect"]');
       const dir1 = n1 ? n1.dataset.noteDir : null;
+
+      // Colored keys: legend top right with keys and colors, colored circle notes, an empty target circle, colored touch buttons
+      const DD = EP.MirrorData.dance;
+      const legendItems = vDance1.qa("#danceLegend [data-legend-dir]");
+      const legendOk = legendItems.length === 4 &&
+        DD.arrows.every(a => { const el = vDance1.q('#danceLegend [data-legend-dir="' + a + '"]'); return !!el && el.dataset.legendColor === DD.noteColors[a] && el.textContent.includes(DD.keyLabels[a]) && !!el.querySelector(".ddot.c-" + DD.noteColors[a]); });
+      const laneNotes = vDance1.qa("#lane [data-note-id]");
+      const notesColoredOk = laneNotes.length > 0 && !!vDance1.q("#lane #danceTarget") && vDance1.q("#lane #danceTarget").children.length === 0 &&
+        laneNotes.every(el => el.dataset.noteColor === DD.noteColors[el.dataset.noteDir] && el.classList.contains("c-" + el.dataset.noteColor) && el.classList.contains("dnote"));
+      const padBtns = vDance1.qa("#dancePad button[data-dance]");
+      const touchButtonsOk = padBtns.length === 4 &&
+        padBtns.every(b => b.dataset.keyColor === DD.noteColors[b.dataset.dance] && b.classList.contains("c-" + b.dataset.keyColor));
       if (dir1) {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: KEY_BY_DIR[dir1], bubbles: true, cancelable: true }));
       }
@@ -2312,6 +2355,25 @@ async function mirrorStep6dCases() {
         vDance1.q("#danceCam").textContent.includes("missed note") &&
         vDance1.q('[data-dancer="' + d0.id + '"]').classList.contains("stumble");
       vDance1.cleanup();
+
+      // Wrong color: tapping a button of another color while a note sits in the circle counts as a miss (-2), not off-beat
+      const ctxWrong = enterShowtime(4, { allHumans: true, seed: 640 });
+      const gW = ctxWrong.game, tW = ctxWrong.team;
+      const dW = tW.members.find(p => gW.mirrorRole(p) === "dance");
+      const dWOther = tW.members.find(p => gW.mirrorRole(p) === "dance" && p.id !== dW.id);
+      if (dWOther) dWOther.idle = true;
+      gW.hooks = {};
+      const vW = mountView(gW, dW, tW);
+      flushRaf(1000);
+      for (let i = 1; i <= 10; i++) { ctxWrong.advanceMs(250); flushRaf(1000 + i * 250); }
+      const nW = vW.q('[data-note-zone="perfect"]');
+      const wrongDirW = nW ? DD.arrows.find(a => a !== nW.dataset.noteDir) : null;
+      if (wrongDirW) vW.q('[data-dance="' + wrongDirW + '"]').click();
+      const sW = gW.mirrorDanceTeam(tW).dancers.find(d => d.playerId === dW.id);
+      const wrongKeyMissOk = !!wrongDirW && sW.misses === 1 && sW.strays === 0 && sW.penalties === 2 && sW.boost === 0 &&
+        vW.q("#danceMisses").textContent === "1" && vW.q("#danceStrays").textContent === "0" &&
+        vW.q("#danceCam").textContent.includes("wrong color");
+      vW.cleanup();
 
       // 3. Tempo ramp (6 -> 5 after 20 notes -> 4 after 40 notes) and max 2 identical arrows in a row
       const ctxTempo = enterShowtime(4, { allHumans: true, seed: 641 });
@@ -2467,21 +2529,28 @@ async function mirrorStep6dCases() {
         headerHTML: "", attentionBarHTML: "", onRender: () => {},
       });
       const zeroDirectSafe = !directFallback.html.includes('id="lane"') && !directFallback.isLoopRunning();
-      for (const port of EP.MirrorData.ports) gZ.mirrorCableHit(pZ, port);
-      gZ.mirrorSoundHeld(pZ);
-      while (gZ.mirrorSetupTeam(tZ).currentStep === "mic") {
-        const st = gZ.mirrorSetupTeam(tZ);
-        if (st.mic.flashing && st.mic.hideAt !== null) {
-          ctxZero.setNow(st.mic.hideAt);
-          gZ.tick();
+      // Every Setup player runs their own 5 steps; this plays one player's own run through the rules.
+      const finishOwnRun = (g, t, p, setNow) => {
+        const own = () => g.mirrorSetupTeam(t).runs.find(r => r.playerId === p.id);
+        const step = () => g.mirrorSetupView(p).currentStep;
+        if (step() === "cables") for (const port of EP.MirrorData.ports) g.mirrorCableHit(p, port);
+        if (step() === "sound") g.mirrorSoundHeld(p);
+        for (let guard = 0; guard < 50 && step() === "mic"; guard++) {
+          const r = own();
+          if (r.mic.flashing && r.mic.hideAt !== null) {
+            setNow(r.mic.hideAt);
+            g.tick();
+          }
+          const r2 = own();
+          g.mirrorMicTap(p, r2.mic.sequence[r2.mic.index]);
         }
-        gZ.mirrorMicTap(pZ, st.mic.sequence[st.mic.index]);
-      }
-      gZ.mirrorPickFile(pZ, EP.MirrorData.files.findIndex(f => f.correct));
-      while (gZ.mirrorSetupTeam(tZ).currentStep === "qa") {
-        const st = gZ.mirrorSetupTeam(tZ);
-        gZ.mirrorAnswerQa(pZ, EP.MirrorData.qaItems[st.qa.order[st.qa.index]].correctIndex);
-      }
+        if (step() === "deck") g.mirrorPickFile(p, EP.MirrorData.files.findIndex(f => f.correct));
+        for (let guard = 0; guard < 5 && step() === "qa"; guard++) {
+          const r = own();
+          g.mirrorAnswerQa(p, EP.MirrorData.qaItems[r.qa.order[r.qa.index]].correctIndex);
+        }
+      };
+      finishOwnRun(gZ, tZ, pZ, ctxZero.setNow);
       gZ.mirrorWrapUp(pZ);
       const zeroTrialDone = gZ.didRun("runTrial");
       finishLv3Round(gZ);
@@ -2496,21 +2565,8 @@ async function mirrorStep6dCases() {
       const slotsWE = gWE.mirrorSetupSlots(tWE);
       const own0 = tWE.members.find(p => p.id === slotsWE[0].playerId);
       const own1 = tWE.members.find(p => p.id === slotsWE[slotsWE.length - 1].playerId);
-      for (const port of EP.MirrorData.ports) gWE.mirrorCableHit(own0, port);
-      gWE.mirrorSoundHeld(own0);
-      while (gWE.mirrorSetupTeam(tWE).currentStep === "mic") {
-        const st = gWE.mirrorSetupTeam(tWE);
-        if (st.mic.flashing && st.mic.hideAt !== null) {
-          ctxWrapEnd.setNow(st.mic.hideAt);
-          gWE.tick();
-        }
-        gWE.mirrorMicTap(own0, st.mic.sequence[st.mic.index]);
-      }
-      gWE.mirrorPickFile(own1, EP.MirrorData.files.findIndex(f => f.correct));
-      while (gWE.mirrorSetupTeam(tWE).currentStep === "qa") {
-        const st = gWE.mirrorSetupTeam(tWE);
-        gWE.mirrorAnswerQa(own1, EP.MirrorData.qaItems[st.qa.order[st.qa.index]].correctIndex);
-      }
+      finishOwnRun(gWE, tWE, own0, ctxWrapEnd.setNow);
+      finishOwnRun(gWE, tWE, own1, ctxWrapEnd.setNow);
       const dViewWE = vWE.view();
       gWE.mirrorWrapUp(own1);
       vWE.tick();
@@ -2698,6 +2754,10 @@ async function mirrorStep6dCases() {
         goodHitOk,
         strayOk,
         missOk,
+        legendOk,
+        notesColoredOk,
+        touchButtonsOk,
+        wrongKeyMissOk,
         tempoRampOk,
         boostCapOk,
         avg1Ok,
@@ -2724,6 +2784,10 @@ async function mirrorStep6dCases() {
 
   check("Dance Crew player sees rhythm lane and Setup Crew player does not", res.setupNoLaneOk && res.danceSeesLaneOk);
   check("Dance hit (keyboard PERFECT +3, pad good +2), stray (-1), and miss (-2) report to rules and update boost and attention", res.perfectHitOk && res.goodHitOk && res.strayOk && res.missOk);
+  check("Dance legend shows each key and its color", res.legendOk);
+  check("Dance notes are colored circles that match their key, with an empty target circle", res.notesColoredOk);
+  check("Colored touch buttons under the lane match the legend", res.touchButtonsOk);
+  check("A wrong color key in the circle counts as a miss (-2), not off-beat", res.wrongKeyMissOk);
   check("Rhythm lane ramps tempo at 20 and 40 notes and never spawns 3 identical arrows in a row", res.tempoRampOk);
   check("Dance boost stops at the rules cap of 45", res.boostCapOk);
   check("Team dance average and attention match the rules for 1, 2, and 3 dancers", res.avg1Ok && res.avg2Ok && res.avg3Ok);
@@ -2786,29 +2850,32 @@ async function mirrorStep6eCases() {
     };
 
     const driveSetupAndWrap = (game, team, { extraMiss = false, secLeft = 50, advanceTo = null } = {}) => {
-      const guardMax = 40;
+      // Every Setup player has their own run: play whichever run still has a step left, then wrap up.
+      const guardMax = 150;
       for (let i = 0; i < guardMax; i++) {
         const st = game.mirrorSetupTeam(team);
         if (!st || st.wrappedUp || game.didRun("runTrial")) break;
-        const pid = st.currentPlayerId;
-        const step = st.currentStep;
+        const c = st.crew.find(x => EP.MirrorData.setupSteps.includes(x.currentStep)) || st.crew.find(x => x.currentStep === "wrapUp");
+        if (!c) break;
+        const pid = c.playerId;
+        const step = c.currentStep;
+        const run = st.runs.find(r => r.playerId === pid);
         if (step === "cables") {
-          if (extraMiss && st.cables.sparks === 0) game.mirrorCableMiss(pid, EP.MirrorData.ports[0]);
-          const rem = EP.MirrorData.ports.filter(p => !st.cables.connected.includes(p));
+          if (extraMiss && st.runs.every(r => r.cables.sparks === 0)) game.mirrorCableMiss(pid, EP.MirrorData.ports[0]);
+          const rem = EP.MirrorData.ports.filter(p => !run.cables.connected.includes(p));
           if (rem.length) game.mirrorCableHit(pid, rem[0]);
         } else if (step === "sound") {
           game.mirrorSoundHeld(pid);
         } else if (step === "mic") {
-          if (st.mic.flashing && advanceTo && st.mic.hideAt !== null) {
-            advanceTo(st.mic.hideAt);
+          if (run.mic.flashing && advanceTo && run.mic.hideAt !== null) {
+            advanceTo(run.mic.hideAt);
             game.tick();
           }
-          const seq = st.mic.sequence;
-          game.mirrorMicTap(pid, seq[st.mic.index]);
+          game.mirrorMicTap(pid, run.mic.sequence[run.mic.index]);
         } else if (step === "deck") {
           game.mirrorPickFile(pid, EP.MirrorData.files.find(f => f.correct).name);
         } else if (step === "qa") {
-          const qa = game.round.trial.currentQaFor(team);
+          const qa = game.round.trial.currentQaFor(team, pid);
           game.mirrorAnswerQa(pid, qa.correctIndex);
         } else if (step === "wrapUp") {
           game.mirrorWrapUp(pid, { showtimeSecondsLeft: secLeft });
@@ -2876,7 +2943,7 @@ async function mirrorStep6eCases() {
     const ltA1 = gA.mirrorLobbyTeam(tA1);
     const sumA1Ok = !!boxA1.querySelector("#mirrorTeamSummary") &&
       boxA1.querySelector("#mirrorSumLobby").textContent.includes("Passed (" + ltA1.players.length + " of " + ltA1.players.length) &&
-      boxA1.querySelector("#mirrorSumSetup").textContent.includes("5 of 5 steps done (wrapped up)") &&
+      boxA1.querySelector("#mirrorSumSetup").textContent.includes(stA1.crew.map(c => c.name + " 5 of 5").join(", ") + " (wrapped up)") &&
       boxA1.querySelector("#mirrorSumSetup").textContent.includes("1 hiccup") &&
       boxA1.querySelector("#mirrorSumDance").textContent.includes(dcA1.dancers.length + " dancer") &&
       boxA1.querySelector("#mirrorSumDance").textContent.includes("+" + formatBoost(dcA1.avgBoost)) &&
@@ -2929,7 +2996,7 @@ async function mirrorStep6eCases() {
     bNow = gB.timer.deadline - 5000;
     gB.tick();
     const sB2 = gB.mirrorSetupTeam(tB2).currentPlayerId;
-    for (let i = 0; i < 6 && gB.mirrorFailReason(tB2) !== "attention"; i++) gB.mirrorCableMiss(sB2, "HDMI");
+    for (let i = 0; i < 12 && gB.mirrorFailReason(tB2) !== "attention"; i++) gB.mirrorCableMiss(sB2, "HDMI");
 
     const vB1 = MirrorView.screen({
       game: gB, me: tB1.members[0], team: tB1, state: {}, attrName: "Focus",
@@ -3575,16 +3642,26 @@ async function mirrorStep8Cases() {
         }
       }
       mountStage(setupSess.game, setupSess.me, setupSess.team, 7);
-      for (let sec = 0; sec < 30; sec++) {
-        const st = G.mirrorSetupTeam(myTeam());
-        if (st && st.currentStep === "deck") break;
-        tNow += 1000;
-        const c = G.tick();
-        if (c.length) afterClose(c); else drawTimer();
+      // The player runs their own 5 steps from showtime: pass their own Cables, Sound and Mic through Game to reach their own Deck
+      const myRun = () => G.mirrorSetupTeam(myTeam()).runs.find(r => r.playerId === ME.id);
+      const ownSetupStepOnStage = !!document.querySelector("#mirrorCablesStep") && !document.querySelector("#mirrorWaitingView");
+      for (const port of EP.MirrorData.ports) G.mirrorCableHit(ME, port);
+      G.mirrorSoundHeld(ME);
+      for (let k = 0; k < 200 && G.mirrorSetupView(ME).currentStep === "mic"; k++) {
+        if (G.mirrorSetupView(ME).mic.flashing) {
+          tNow += 250;
+          const c = G.tick();
+          if (c.length) afterClose(c);
+          continue;
+        }
+        const r = myRun();
+        G.mirrorMicTap(ME, r.mic.sequence[r.mic.index]);
       }
+      drawTimer();
       const wrongFileIdx = EP.MirrorData.files.findIndex(f => !f.correct);
       document.querySelector('[data-file="' + wrongFileIdx + '"]').click();
-      const stBeforeDeck = G.mirrorSetupTeam(myTeam());
+      const stBeforeDeck = myRun();
+      const teamPenBeforeDeck = G.mirrorSetupTeam(myTeam()).penalties;
       const attBeforeDeck = Math.round(G.mirrorAttention(myTeam()));
       const snapSetup = JSON.parse(JSON.stringify(G.toJSON()));
       if (currentTrialView && currentTrialView.cleanup) currentTrialView.cleanup();
@@ -3595,10 +3672,12 @@ async function mirrorStep8Cases() {
       const relSetupMe = relSetupG.players.find(p => p.id === setupSess.me.id);
       const relSetupTeam = relSetupG.teamOf(relSetupMe);
       mountStage(relSetupG, relSetupMe, relSetupTeam, 7);
-      const stAfterDeck = G.mirrorSetupTeam(myTeam());
+      const stAfterDeck = myRun();
       const domOrderAfter = [...document.querySelectorAll("[data-file]")].map(b => Number(b.dataset.file));
       const wrongBtnAfter = document.querySelector('[data-file="' + wrongFileIdx + '"]');
-      const midSetupReloadOk = G.mirrorPhase() === "showtime" &&
+      const midSetupReloadOk = ownSetupStepOnStage && G.mirrorPhase() === "showtime" &&
+        G.mirrorSetupTeam(myTeam()).penalties === teamPenBeforeDeck &&
+        JSON.stringify(stAfterDeck.completedSteps) === JSON.stringify(stBeforeDeck.completedSteps) &&
         !!document.querySelector("#mirrorDeckStep") &&
         JSON.stringify(domOrderAfter) === JSON.stringify(stBeforeDeck.deck.fileOrder) &&
         JSON.stringify(stAfterDeck.deck.fileOrder) === JSON.stringify(stBeforeDeck.deck.fileOrder) &&
@@ -3613,13 +3692,20 @@ async function mirrorStep8Cases() {
       const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
       document.querySelector('[data-file="' + signedIdx + '"]').click();
       for (let q = 0; q < EP.MirrorData.qaItems.length; q++) {
-        const stQ = G.mirrorSetupTeam(myTeam());
-        if (!stQ || stQ.currentStep !== "qa") break;
+        const stQ = myRun();
+        if (!stQ || G.mirrorSetupView(ME).currentStep !== "qa") break;
         const item = EP.MirrorData.qaItems[stQ.qa.order[stQ.qa.index]];
         document.querySelector('[data-qa="' + item.correctIndex + '"]').click();
       }
+      // Done first: wait for the rest of the Setup Crew, then Wrap up shows for this player too
+      const waitedForCrew = G.mirrorSetupView(ME).currentStep === "waiting" && !!document.querySelector("#mirrorWaitingView") && !document.querySelector("#wrapUp");
+      for (let sec = 0; sec < 60 && G.mirrorSetupView(ME).currentStep !== "wrapUp"; sec++) {
+        tNow += 1000;
+        const c = G.tick();
+        if (c.length) afterClose(c); else drawTimer();
+      }
       document.querySelector("#wrapUp").click();
-      const setupTrialResultOk = G.didRun("runTrial") &&
+      const setupTrialResultOk = waitedForCrew && G.didRun("runTrial") &&
         !!document.querySelector("#mirrorResult") &&
         rankTableMatches(G) &&
         !document.querySelector("#navNext").disabled &&
@@ -4435,10 +4521,10 @@ async function mirrorStep3bDeadlineCases() {
       const lvl0 = Number((box.querySelector("#soundVal") || {}).textContent);
       for (let i = 0; i < 15; i++) view.tick();
       const viewTickOnlyNoChangeOk = Number((box.querySelector("#soundVal") || {}).textContent) === lvl0 &&
-        g.mirrorSetupTeam(team).currentStep === "sound";
+        g.mirrorSetupView(owner).currentStep === "sound";
 
       // G.tick() drives Sound hold -> Mic -> Deck -> Q&A cleanly
-      for (let i = 0; i < 80 && g.mirrorSetupTeam(team).currentStep === "sound"; i++) {
+      for (let i = 0; i < 80 && g.mirrorSetupView(owner).currentStep === "sound"; i++) {
         const curLvl = Number((box.querySelector("#soundVal") || {}).textContent);
         if (curLvl < 74) box.querySelector('[data-sound-gain="' + (curLvl <= 68 ? "10" : "5") + '"]').click();
         else if (curLvl > 85) box.querySelector('[data-sound-gain="-10"]').click();
@@ -4446,7 +4532,7 @@ async function mirrorStep3bDeadlineCases() {
         g.tick();
         view.tick();
       }
-      const soundHeldByGameTickOk = g.mirrorSetupTeam(team).currentStep === "mic";
+      const soundHeldByGameTickOk = g.mirrorSetupView(owner).currentStep === "mic";
 
       // View.tick() alone does not hide Mic flash; G.tick() hides it
       for (let i = 0; i < 15; i++) view.tick();

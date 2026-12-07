@@ -296,15 +296,121 @@ class MirrorLobby {
   }
 }
 
-/* Setup Crew state for Presentation Day: seeded slot order, 1/2/3 player step splits,
-   sequential step turns, results-based step actions, seeded content picks, penalties/recovery,
-   bot setup schedule/hiccups, and wrap-up. Outside code calls MirrorTrial only. */
+/* One Setup player's own copy of the 5 setup steps (progress, step state, and penalties). */
+function makeSetupRun(playerId) {
+  return {
+    playerId,
+    stepIndex: 0,
+    penalties: 0,
+    penaltiesAdded: 0,
+    qaRecovered: 0,
+    stepStartedAt: 0,
+    botHiccups: 0,
+    completedSteps: [],
+    cables: { connected: [], sparks: 0, bag: [] },
+    sound: {
+      locked: false,
+      feedbacks: 0,
+      spikesRolled: 0,
+      level: MirrorData.sound.start,
+      holdTicks: 0,
+      nextTickAt: null,
+      spikeAt: null,
+      spikeBoost: 0,
+      spikesTriggered: 0,
+      lockedLevel: null,
+    },
+    mic: { round: 0, index: 0, sequence: null, done: false, wrongs: 0, hideAt: null, flashing: false },
+    deck: { fileOrder: null, filesTried: [], grabbed: false, reshuffles: 0, nextReshuffleAt: null },
+    qa: { order: null, index: 0, right: 0, wrong: 0, timeouts: 0, done: false, itemDeadlineAt: null },
+  };
+}
+
+/* Plain-data copy of a run (runs hold only numbers, booleans, strings, null, and arrays). */
+function copySetupRun(r) {
+  return JSON.parse(JSON.stringify(r));
+}
+
+/* Load a run from saved data with safe defaults. Old saves (one shared team copy) load through here too. */
+function loadSetupRun(d, playerId) {
+  const src = d && typeof d === "object" ? d : {};
+  const num = (v, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+  const numOrNull = v => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const c = src.cables || {};
+  const s = src.sound || {};
+  const m = src.mic || {};
+  const k = src.deck || {};
+  const q = src.qa || {};
+  return {
+    playerId,
+    stepIndex: Math.min(MirrorData.setupSteps.length, num(src.stepIndex)),
+    penalties: num(src.penalties),
+    penaltiesAdded: num(src.penaltiesAdded),
+    qaRecovered: num(src.qaRecovered),
+    stepStartedAt: num(src.stepStartedAt),
+    botHiccups: num(src.botHiccups),
+    completedSteps: Array.isArray(src.completedSteps) ? src.completedSteps.slice() : [],
+    cables: {
+      connected: Array.isArray(c.connected) ? c.connected.slice() : [],
+      sparks: num(c.sparks),
+      bag: Array.isArray(c.bag) ? c.bag.slice() : [],
+    },
+    sound: {
+      locked: !!s.locked,
+      feedbacks: num(s.feedbacks),
+      spikesRolled: num(s.spikesRolled),
+      level: num(s.level, MirrorData.sound.start),
+      holdTicks: num(s.holdTicks),
+      nextTickAt: numOrNull(s.nextTickAt),
+      spikeAt: numOrNull(s.spikeAt),
+      spikeBoost: num(s.spikeBoost),
+      spikesTriggered: num(s.spikesTriggered),
+      lockedLevel: numOrNull(s.lockedLevel),
+    },
+    mic: {
+      round: num(m.round),
+      index: num(m.index),
+      sequence: Array.isArray(m.sequence) ? m.sequence.slice() : null,
+      done: !!m.done,
+      wrongs: num(m.wrongs),
+      hideAt: numOrNull(m.hideAt),
+      flashing: !!m.flashing,
+    },
+    deck: {
+      fileOrder: Array.isArray(k.fileOrder) ? k.fileOrder.slice() : null,
+      filesTried: Array.isArray(k.filesTried) ? k.filesTried.slice() : [],
+      grabbed: !!k.grabbed,
+      reshuffles: num(k.reshuffles),
+      nextReshuffleAt: numOrNull(k.nextReshuffleAt),
+    },
+    qa: {
+      order: Array.isArray(q.order) ? q.order.slice() : null,
+      index: num(q.index),
+      right: num(q.right),
+      wrong: num(q.wrong),
+      timeouts: num(q.timeouts),
+      done: !!q.done,
+      itemDeadlineAt: numOrNull(q.itemDeadlineAt),
+    },
+  };
+}
+
+function idInList(list, id) {
+  if (list === null || list === undefined) return false;
+  if (list instanceof Set) return list.has(id);
+  return Array.isArray(list) && list.includes(id);
+}
+
+/* Setup Crew state for Presentation Day: seeded slot order; every Setup player runs all 5 steps
+   (cables, sound, mic, deck, qa) on their own copy, all at the same time from showtime; results-based
+   step actions, seeded content picks, per-player penalties/recovery averaged into the team penalty,
+   bot setup schedule/hiccups, and wrap-up once every Setup player is done. Outside code calls MirrorTrial only. */
 class SetupCrew {
   #rng;
   #seedRng;
   #started = false;
   #showtimeStartAt = null;
-  #teams = new Map();       // teamId -> team setup state
+  #teams = new Map();       // teamId -> { teamId, slots, danceIds, wrappedUp, allDoneAt, runs }
   #playerIndex = new Map(); // playerId -> { teamId, slotIndex, name, isBot }
 
   constructor(rng, entries = null, options = {}) {
@@ -343,11 +449,6 @@ class SetupCrew {
     return Math.min(MirrorData.scoring.maxSetupCrew, Math.ceil(activeCount / 2));
   }
 
-  static splitSteps(slotCount) {
-    const groups = MirrorData.setupSplits[slotCount];
-    return groups ? groups.map(g => g.slice()) : [];
-  }
-
   static botStepDuration(step) {
     const ms = MirrorData.bots.setupMilestones;
     const idx = ms.findIndex(m => m.step === step);
@@ -375,21 +476,80 @@ class SetupCrew {
     return this.#playerIndex.get(id) || null;
   }
 
-  #currentStep(ts) {
-    if (ts.wrappedUp) return null;
-    if (ts.stepIndex < MirrorData.setupSteps.length) return MirrorData.setupSteps[ts.stepIndex];
-    return "wrapUp";
+  #runOf(ts, playerOrId) {
+    const id = idOf(playerOrId);
+    if (!ts || id === null || id === undefined) return null;
+    return ts.runs.find(r => r.playerId === id) || null;
   }
 
-  #ownerSlot(ts, step) {
-    if (!step) return null;
-    if (step === "wrapUp") return ts.slots[ts.slots.length - 1] || null;
-    return ts.slots.find(s => s.steps.includes(step)) || null;
+  #slotOfRun(ts, r) {
+    return r ? ts.slots.find(s => s.playerId === r.playerId) || null : null;
+  }
+
+  #isBotRun(ts, r) {
+    const slot = this.#slotOfRun(ts, r);
+    return !!(slot && slot.isBot);
+  }
+
+  #runDone(r) {
+    return r.stepIndex >= MirrorData.setupSteps.length;
+  }
+
+  #allDone(ts) {
+    return !!ts && ts.runs.length > 0 && ts.runs.every(r => this.#runDone(r));
+  }
+
+  /* A run's step: one of the 5 steps, "waiting" (own steps done, crew still working), "wrapUp", or null once wrapped. */
+  #runStep(ts, r) {
+    if (!ts || !r || ts.wrappedUp) return null;
+    if (!this.#runDone(r)) return MirrorData.setupSteps[r.stepIndex];
+    return this.#allDone(ts) ? "wrapUp" : "waiting";
+  }
+
+  /* The least advanced run (first in slot order on ties); the first run once all are done. */
+  #leadRun(ts) {
+    if (!ts || !ts.runs.length) return null;
+    let lead = ts.runs[0];
+    for (const r of ts.runs) if (r.stepIndex < lead.stepIndex) lead = r;
+    return lead;
+  }
+
+  /* Team summary step: null once wrapped, "wrapUp" when every run is done, else the lead run's step. */
+  #currentStep(ts) {
+    if (!ts || ts.wrappedUp) return null;
+    return this.#runStep(ts, this.#leadRun(ts));
   }
 
   #currentPlayerId(ts) {
-    const slot = this.#ownerSlot(ts, this.#currentStep(ts));
-    return slot ? slot.playerId : null;
+    if (!ts || ts.wrappedUp) return null;
+    const lead = this.#leadRun(ts);
+    return lead ? lead.playerId : null;
+  }
+
+  #avg(ts, key) {
+    if (!ts || !ts.runs.length) return 0;
+    return ts.runs.reduce((sum, r) => sum + r[key], 0) / ts.runs.length;
+  }
+
+  /* Team setup penalty: the average across Setup players; 0 Setup players means 0 penalty. */
+  #teamPenalties(ts) {
+    return this.#avg(ts, "penalties");
+  }
+
+  #crewProgress(ts) {
+    const total = MirrorData.setupSteps.length;
+    return ts.runs.map(r => {
+      const slot = this.#slotOfRun(ts, r);
+      return {
+        playerId: r.playerId,
+        name: slot ? slot.name : String(r.playerId),
+        slotIndex: slot ? slot.slotIndex : null,
+        done: Math.min(total, r.stepIndex),
+        total,
+        finished: this.#runDone(r),
+        currentStep: this.#runStep(ts, r),
+      };
+    });
   }
 
   #makeMicSequence(length) {
@@ -404,15 +564,15 @@ class SetupCrew {
     return this.#shuffle(MirrorData.qaItems.map((_, i) => i));
   }
 
-  #rollSoundSpike(ts) {
+  #rollSoundSpike(r) {
     const S = MirrorData.sound;
-    const initial = ts.sound.spikesRolled === 0;
+    const initial = r.sound.spikesRolled === 0;
     const delayTicks = initial
       ? S.spikeInitialMinTicks + Math.floor(this.#seedRng() * S.spikeInitialRangeTicks)
       : S.spikeIntervalMinTicks + Math.floor(this.#seedRng() * S.spikeIntervalRangeTicks);
     const boost = S.spikeBoostMin + Math.floor(this.#seedRng() * S.spikeBoostRange);
-    ts.sound.spikesRolled += 1;
-    return { initial, delayTicks, boost, spikesRolled: ts.sound.spikesRolled };
+    r.sound.spikesRolled += 1;
+    return { initial, delayTicks, boost, spikesRolled: r.sound.spikesRolled };
   }
 
   #rollSoundJitter() {
@@ -421,106 +581,106 @@ class SetupCrew {
     return raw === 0 ? 0 : raw;
   }
 
-  #clearStepDeadlines(ts) {
-    ts.sound.nextTickAt = null;
-    ts.sound.spikeAt = null;
-    ts.mic.hideAt = null;
-    ts.mic.flashing = false;
-    ts.deck.nextReshuffleAt = null;
-    ts.qa.itemDeadlineAt = null;
+  #clearStepDeadlines(r) {
+    r.sound.nextTickAt = null;
+    r.sound.spikeAt = null;
+    r.mic.hideAt = null;
+    r.mic.flashing = false;
+    r.deck.nextReshuffleAt = null;
+    r.qa.itemDeadlineAt = null;
   }
 
-  #armSound(ts, now) {
+  #armSound(ts, r, now) {
     const S = MirrorData.sound;
     const tickMs = MirrorData.timers.tickMs;
-    ts.sound.level = S.start;
-    ts.sound.holdTicks = 0;
-    ts.sound.lockedLevel = null;
-    ts.sound.spikesTriggered = 0;
-    const slot = this.#ownerSlot(ts, "sound");
-    if (typeof now === "number" && Number.isFinite(now) && slot && !slot.isBot) {
-      ts.sound.nextTickAt = now + tickMs;
-      const sp = this.#rollSoundSpike(ts);
-      ts.sound.spikeAt = now + sp.delayTicks * tickMs;
-      ts.sound.spikeBoost = sp.boost;
+    r.sound.level = S.start;
+    r.sound.holdTicks = 0;
+    r.sound.lockedLevel = null;
+    r.sound.spikesTriggered = 0;
+    if (typeof now === "number" && Number.isFinite(now) && !this.#isBotRun(ts, r)) {
+      r.sound.nextTickAt = now + tickMs;
+      const sp = this.#rollSoundSpike(r);
+      r.sound.spikeAt = now + sp.delayTicks * tickMs;
+      r.sound.spikeBoost = sp.boost;
     } else {
-      ts.sound.nextTickAt = null;
-      ts.sound.spikeAt = null;
-      ts.sound.spikeBoost = 0;
+      r.sound.nextTickAt = null;
+      r.sound.spikeAt = null;
+      r.sound.spikeBoost = 0;
     }
   }
 
-  #armMicFlash(ts, now, { isFirstRound = false } = {}) {
+  #armMicFlash(ts, r, now, { isFirstRound = false } = {}) {
     const M = MirrorData.mic;
     const tickMs = MirrorData.timers.tickMs;
-    const slot = this.#ownerSlot(ts, "mic");
-    if (typeof now === "number" && Number.isFinite(now) && slot && !slot.isBot && ts.mic.sequence) {
-      const durTicks = isFirstRound ? M.flashRound1Ticks : (M.flashBaseTicks + ts.mic.sequence.length);
-      ts.mic.hideAt = now + durTicks * tickMs;
-      ts.mic.flashing = true;
+    if (typeof now === "number" && Number.isFinite(now) && !this.#isBotRun(ts, r) && r.mic.sequence) {
+      const durTicks = isFirstRound ? M.flashRound1Ticks : (M.flashBaseTicks + r.mic.sequence.length);
+      r.mic.hideAt = now + durTicks * tickMs;
+      r.mic.flashing = true;
     } else {
-      ts.mic.hideAt = null;
-      ts.mic.flashing = false;
+      r.mic.hideAt = null;
+      r.mic.flashing = false;
     }
   }
 
-  #armDeck(ts, now) {
-    const D = MirrorData.deck;
+  #armDeck(ts, r, now) {
     const tickMs = MirrorData.timers.tickMs;
-    const slot = this.#ownerSlot(ts, "deck");
-    if (typeof now === "number" && Number.isFinite(now) && slot && !slot.isBot) {
-      ts.deck.nextReshuffleAt = now + D.reshuffleTicks * tickMs;
+    if (typeof now === "number" && Number.isFinite(now) && !this.#isBotRun(ts, r)) {
+      r.deck.nextReshuffleAt = now + MirrorData.deck.reshuffleTicks * tickMs;
     } else {
-      ts.deck.nextReshuffleAt = null;
+      r.deck.nextReshuffleAt = null;
     }
   }
 
-  #armQaItem(ts, now) {
-    const Q = MirrorData.qa;
+  #armQaItem(ts, r, now) {
     const tickMs = MirrorData.timers.tickMs;
-    const slot = this.#ownerSlot(ts, "qa");
-    if (typeof now === "number" && Number.isFinite(now) && slot && !slot.isBot) {
-      ts.qa.itemDeadlineAt = now + Q.countdownTicks * tickMs;
+    if (typeof now === "number" && Number.isFinite(now) && !this.#isBotRun(ts, r)) {
+      r.qa.itemDeadlineAt = now + MirrorData.qa.countdownTicks * tickMs;
     } else {
-      ts.qa.itemDeadlineAt = null;
+      r.qa.itemDeadlineAt = null;
     }
   }
 
-  #enterStep(ts, step, now = null) {
-    this.#clearStepDeadlines(ts);
+  #enterStep(ts, r, step, now = null) {
+    this.#clearStepDeadlines(r);
     if (step === "sound") {
-      this.#armSound(ts, now);
+      this.#armSound(ts, r, now);
     } else if (step === "mic") {
-      ts.mic.round = 0;
-      ts.mic.index = 0;
-      ts.mic.done = false;
-      ts.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[0]);
-      this.#armMicFlash(ts, now, { isFirstRound: true });
+      r.mic.round = 0;
+      r.mic.index = 0;
+      r.mic.done = false;
+      r.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[0]);
+      this.#armMicFlash(ts, r, now, { isFirstRound: true });
     } else if (step === "deck") {
-      ts.deck.fileOrder = this.#makeFileOrder();
-      ts.deck.filesTried = [];
-      ts.deck.grabbed = false;
-      ts.deck.reshuffles = 0;
-      this.#armDeck(ts, now);
+      r.deck.fileOrder = this.#makeFileOrder();
+      r.deck.filesTried = [];
+      r.deck.grabbed = false;
+      r.deck.reshuffles = 0;
+      this.#armDeck(ts, r, now);
     } else if (step === "qa") {
-      ts.qa.order = this.#makeQaOrder();
-      ts.qa.index = 0;
-      ts.qa.done = false;
-      this.#armQaItem(ts, now);
+      r.qa.order = this.#makeQaOrder();
+      r.qa.index = 0;
+      r.qa.done = false;
+      this.#armQaItem(ts, r, now);
     }
   }
 
-  #advanceStep(ts, elapsedSeconds = null, now = null) {
-    if (ts.stepIndex < MirrorData.setupSteps.length) {
-      ts.completedSteps.push(MirrorData.setupSteps[ts.stepIndex]);
-    }
-    ts.stepIndex += 1;
-    if (typeof elapsedSeconds === "number" && Number.isFinite(elapsedSeconds)) {
-      ts.stepStartedAt = elapsedSeconds;
-    }
-    const next = this.#currentStep(ts);
+  #advanceStep(ts, r, elapsedSeconds = null, now = null) {
+    const steps = MirrorData.setupSteps;
+    if (r.stepIndex < steps.length) r.completedSteps.push(steps[r.stepIndex]);
+    r.stepIndex += 1;
+    const el = (typeof elapsedSeconds === "number" && Number.isFinite(elapsedSeconds))
+      ? elapsedSeconds
+      : this.#elapsedFromMs(now);
+    if (el !== null) r.stepStartedAt = el;
     const stepNow = this.#msFromElapsed(elapsedSeconds, now);
-    if (next) this.#enterStep(ts, next, stepNow);
+    if (!this.#runDone(r)) {
+      this.#enterStep(ts, r, steps[r.stepIndex], stepNow);
+      return;
+    }
+    this.#clearStepDeadlines(r);
+    if (ts.allDoneAt === null && this.#allDone(ts)) {
+      ts.allDoneAt = el !== null ? el : Math.max(...ts.runs.map(x => x.stepStartedAt));
+    }
   }
 
   #inactivePlayerWhy(playerOrId, opts) {
@@ -545,14 +705,33 @@ class SetupCrew {
     }
     const ts = this.#teams.get(entry.teamId);
     if (ts.wrappedUp) return { ok: false, reason: "Setup is already wrapped up." };
-    const curStep = this.#currentStep(ts);
+    const r = this.#runOf(ts, entry.playerId);
+    const curStep = this.#runStep(ts, r);
     if (curStep !== expectedStep) {
+      if (expectedStep === "wrapUp" && curStep === "waiting") {
+        return { ok: false, reason: "Wait until every Setup player is done." };
+      }
       return { ok: false, reason: "Current step is " + curStep + ", not " + expectedStep + "." };
     }
-    if (this.#currentPlayerId(ts) !== entry.playerId) {
-      return { ok: false, reason: "It is not your turn." };
-    }
-    return { ok: true, ts, entry };
+    return { ok: true, ts, entry, r };
+  }
+
+  #stepResult(ts, r, extra) {
+    return {
+      ok: true,
+      teamId: ts.teamId,
+      playerId: r.playerId,
+      ...extra,
+      penalties: r.penalties,
+      teamPenalties: this.#teamPenalties(ts),
+      nextStep: this.#runStep(ts, r),
+      allDone: this.#allDone(ts),
+    };
+  }
+
+  #addPenalty(r, amount) {
+    r.penalties += amount;
+    r.penaltiesAdded += amount;
   }
 
   /* Initialize Setup Crew from Team objects (active players only) or { teamId, players, danceIds } deals. */
@@ -583,42 +762,20 @@ class SetupCrew {
         danceIds = (item.danceIds || []).slice();
       }
 
-      const split = SetupCrew.splitSteps(setupPlayers.length);
       const slots = setupPlayers.map((p, slotIndex) => {
         const playerId = p.playerId !== undefined ? p.playerId : p.id;
         const name = p.name !== undefined ? p.name : String(playerId);
         const isBot = !!p.isBot;
-        return { slotIndex, playerId, name, isBot, steps: split[slotIndex] };
+        return { slotIndex, playerId, name, isBot, steps: MirrorData.setupSteps.slice() };
       });
 
       const ts = {
         teamId,
         slots,
         danceIds,
-        stepIndex: 0,
         wrappedUp: false,
-        penalties: 0,
-        penaltiesAdded: 0,
-        qaRecovered: 0,
-        stepStartedAt: 0,
-        botHiccups: 0,
-        completedSteps: [],
-        cables: { connected: [], sparks: 0, bag: [] },
-        sound: {
-          locked: false,
-          feedbacks: 0,
-          spikesRolled: 0,
-          level: MirrorData.sound.start,
-          holdTicks: 0,
-          nextTickAt: null,
-          spikeAt: null,
-          spikeBoost: 0,
-          spikesTriggered: 0,
-          lockedLevel: null,
-        },
-        mic: { round: 0, index: 0, sequence: null, done: false, wrongs: 0, hideAt: null, flashing: false },
-        deck: { fileOrder: null, filesTried: [], grabbed: false, reshuffles: 0, nextReshuffleAt: null },
-        qa: { order: null, index: 0, right: 0, wrong: 0, timeouts: 0, done: false, itemDeadlineAt: null },
+        allDoneAt: null,
+        runs: slots.map(s => makeSetupRun(s.playerId)),
       };
 
       this.#teams.set(teamId, ts);
@@ -640,57 +797,44 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "cables", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, r } = chk;
     if (!MirrorData.ports.includes(port)) return { ok: false, reason: "Unknown cable port." };
-    if (ts.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
-    ts.cables.connected.push(port);
-    const remaining = MirrorData.ports.length - ts.cables.connected.length;
+    if (r.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
+    r.cables.connected.push(port);
+    const remaining = MirrorData.ports.length - r.cables.connected.length;
     const stepDone = remaining === 0;
-    if (stepDone) this.#advanceStep(ts, elapsedSeconds, now);
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    if (stepDone) this.#advanceStep(ts, r, elapsedSeconds, now);
+    return this.#stepResult(ts, r, {
       step: "cables",
       hit: true,
       port,
-      connected: ts.cables.connected.slice(),
+      connected: r.cables.connected.slice(),
       remaining,
       stepDone,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
-      penalties: ts.penalties,
-    };
+    });
   }
 
   /* Step 1 (cables): record a wrong cable click (spark) costing 3 attention. */
   cableMiss(playerOrId, port = null, opts = {}) {
     const chk = this.#checkTurn(playerOrId, "cables", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, r } = chk;
     if (port !== null && port !== undefined) {
       if (!MirrorData.ports.includes(port)) return { ok: false, reason: "Unknown cable port." };
-      if (ts.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
+      if (r.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
     }
-    ts.cables.sparks += 1;
+    r.cables.sparks += 1;
     const penaltyAdded = MirrorData.cables.wrongPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    this.#addPenalty(r, penaltyAdded);
+    return this.#stepResult(ts, r, {
       step: "cables",
       hit: false,
       spark: true,
       port: port ?? null,
       penaltyAdded,
-      penalties: ts.penalties,
-      remaining: MirrorData.ports.length - ts.cables.connected.length,
+      remaining: MirrorData.ports.length - r.cables.connected.length,
       stepDone: false,
-      nextStep: "cables",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 2 (sound): apply a mixer gain button (-10, +5, +10); feedback at 100 resets to 45 (-4 attention). */
@@ -698,58 +842,45 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "sound", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, entry, r } = chk;
     const S = MirrorData.sound;
     if (!S.controls.includes(delta)) return { ok: false, reason: "Invalid sound control." };
     const at = this.#msFromElapsed(elapsedSeconds, now);
     if (at !== null && !entry.isBot) {
       const tickMs = MirrorData.timers.tickMs;
-      if (ts.sound.nextTickAt === null) ts.sound.nextTickAt = at + tickMs;
-      if (ts.sound.spikeAt === null) {
-        const sp = this.#rollSoundSpike(ts);
-        ts.sound.spikeAt = at + sp.delayTicks * tickMs;
-        ts.sound.spikeBoost = sp.boost;
+      if (r.sound.nextTickAt === null) r.sound.nextTickAt = at + tickMs;
+      if (r.sound.spikeAt === null) {
+        const sp = this.#rollSoundSpike(r);
+        r.sound.spikeAt = at + sp.delayTicks * tickMs;
+        r.sound.spikeBoost = sp.boost;
       }
     }
-    ts.sound.level = Math.max(S.min, Math.min(S.max, ts.sound.level + delta));
-    if (ts.sound.level >= S.feedbackAt) {
-      ts.sound.feedbacks += 1;
+    r.sound.level = Math.max(S.min, Math.min(S.max, r.sound.level + delta));
+    if (r.sound.level >= S.feedbackAt) {
+      r.sound.feedbacks += 1;
       const penaltyAdded = S.feedbackPenalty;
-      ts.penalties += penaltyAdded;
-      ts.penaltiesAdded += penaltyAdded;
-      ts.sound.level = S.start;
-      ts.sound.holdTicks = 0;
-      return {
-        ok: true,
-        teamId: ts.teamId,
-        playerId: entry.playerId,
+      this.#addPenalty(r, penaltyAdded);
+      r.sound.level = S.start;
+      r.sound.holdTicks = 0;
+      return this.#stepResult(ts, r, {
         step: "sound",
         delta,
-        level: ts.sound.level,
+        level: r.sound.level,
         holdTicks: 0,
         feedback: true,
         penaltyAdded,
-        penalties: ts.penalties,
         stepDone: false,
-        nextStep: "sound",
-        nextPlayerId: this.#currentPlayerId(ts),
-      };
+      });
     }
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    return this.#stepResult(ts, r, {
       step: "sound",
       delta,
-      level: ts.sound.level,
-      holdTicks: ts.sound.holdTicks,
+      level: r.sound.level,
+      holdTicks: r.sound.holdTicks,
       feedback: false,
       penaltyAdded: 0,
-      penalties: ts.penalties,
       stepDone: false,
-      nextStep: "sound",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 2 (sound): record that sound held steady in the green zone for 3 seconds. */
@@ -757,109 +888,119 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "sound", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
-    ts.sound.locked = true;
-    ts.sound.lockedLevel = ts.sound.level;
-    ts.sound.nextTickAt = null;
-    ts.sound.spikeAt = null;
-    this.#advanceStep(ts, elapsedSeconds, now);
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    const { ts, r } = chk;
+    r.sound.locked = true;
+    r.sound.lockedLevel = r.sound.level;
+    r.sound.nextTickAt = null;
+    r.sound.spikeAt = null;
+    this.#advanceStep(ts, r, elapsedSeconds, now);
+    return this.#stepResult(ts, r, {
       step: "sound",
       hit: true,
       locked: true,
-      level: ts.sound.lockedLevel,
+      level: r.sound.lockedLevel,
       stepDone: true,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
-      micSequence: ts.mic.sequence ? ts.mic.sequence.slice() : null,
-      penalties: ts.penalties,
-    };
+      micSequence: r.mic.sequence ? r.mic.sequence.slice() : null,
+    });
   }
 
   /* Step 2 (sound): record feedback overshoot costing 4 attention. */
   soundFeedback(playerOrId, opts = {}) {
     const chk = this.#checkTurn(playerOrId, "sound", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
-    ts.sound.feedbacks += 1;
-    ts.sound.level = MirrorData.sound.start;
-    ts.sound.holdTicks = 0;
+    const { ts, r } = chk;
+    r.sound.feedbacks += 1;
+    r.sound.level = MirrorData.sound.start;
+    r.sound.holdTicks = 0;
     const penaltyAdded = MirrorData.sound.feedbackPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    this.#addPenalty(r, penaltyAdded);
+    return this.#stepResult(ts, r, {
       step: "sound",
       hit: false,
       feedback: true,
       penaltyAdded,
-      penalties: ts.penalties,
       stepDone: false,
-      nextStep: "sound",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
+  }
+
+  /* The given player's run when it is on `step`; with no player, the first run (slot order) on `step`. */
+  #pickRun(ts, playerOrId, step) {
+    if (!ts) return null;
+    if (playerOrId !== null && playerOrId !== undefined) {
+      const r = this.#runOf(ts, playerOrId);
+      return r && this.#runStep(ts, r) === step ? r : null;
+    }
+    return ts.runs.find(r => this.#runStep(ts, r) === step) || null;
+  }
+
+  /* The given player's run, or the lead run when no player (or a non-Setup player) is given. */
+  #viewRun(ts, playerOrId) {
+    if (!ts) return null;
+    const own = playerOrId !== null && playerOrId !== undefined ? this.#runOf(ts, playerOrId) : null;
+    return own || this.#leadRun(ts);
   }
 
   /* Step 1 (cables): draw the next needed port from the seeded spawn bag (refilling lazily). */
-  nextCable(teamOrId) {
+  nextCable(teamOrId, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "cables") return { ok: false, reason: "Cables step is not active." };
-    const needed = MirrorData.ports.filter(p => !ts.cables.connected.includes(p));
+    const r = this.#pickRun(ts, playerOrId, "cables");
+    if (!r) return { ok: false, reason: "Cables step is not active." };
+    const needed = MirrorData.ports.filter(p => !r.cables.connected.includes(p));
     if (!needed.length) return { ok: false, reason: "All cables are already connected." };
-    if (!ts.cables.bag.length) ts.cables.bag = this.#shuffle(needed.concat(needed), this.#seedRng);
+    if (!r.cables.bag.length) r.cables.bag = this.#shuffle(needed.concat(needed), this.#seedRng);
     let chosen = null;
-    while (ts.cables.bag.length) {
-      const candidate = ts.cables.bag.pop();
+    while (r.cables.bag.length) {
+      const candidate = r.cables.bag.pop();
       if (needed.includes(candidate)) { chosen = candidate; break; }
     }
     if (!chosen) {
-      ts.cables.bag = this.#shuffle(needed.concat(needed), this.#seedRng);
-      chosen = ts.cables.bag.pop() || needed[0];
+      r.cables.bag = this.#shuffle(needed.concat(needed), this.#seedRng);
+      chosen = r.cables.bag.pop() || needed[0];
     }
     return {
       ok: true,
       teamId: ts.teamId,
+      playerId: r.playerId,
       port: chosen,
-      remainingInBag: ts.cables.bag.length,
+      remainingInBag: r.cables.bag.length,
     };
   }
 
   /* Step 1 (cables): push a missed cable port back into the spawn bag. */
-  returnCable(teamOrId, port) {
+  returnCable(teamOrId, port, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "cables") return { ok: false, reason: "Cables step is not active." };
+    const r = this.#pickRun(ts, playerOrId, "cables");
+    if (!r) return { ok: false, reason: "Cables step is not active." };
     if (!MirrorData.ports.includes(port)) return { ok: false, reason: "Unknown cable port." };
-    if (ts.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
-    ts.cables.bag.push(port);
+    if (r.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
+    r.cables.bag.push(port);
     return {
       ok: true,
       teamId: ts.teamId,
+      playerId: r.playerId,
       port,
-      remainingInBag: ts.cables.bag.length,
+      remainingInBag: r.cables.bag.length,
     };
   }
 
   /* Step 2 (sound): roll the next crowd spike delay (in ticks) and boost (+8 to +17). */
-  nextSoundSpike(teamOrId) {
+  nextSoundSpike(teamOrId, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "sound") return { ok: false, reason: "Sound step is not active." };
-    return { ok: true, teamId: ts.teamId, ...this.#rollSoundSpike(ts) };
+    const r = this.#pickRun(ts, playerOrId, "sound");
+    if (!r) return { ok: false, reason: "Sound step is not active." };
+    return { ok: true, teamId: ts.teamId, playerId: r.playerId, ...this.#rollSoundSpike(r) };
   }
 
   /* Step 2 (sound): roll one per-tick sound meter jitter from seeded Rng. */
-  nextSoundJitter(teamOrId) {
+  nextSoundJitter(teamOrId, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "sound") return { ok: false, reason: "Sound step is not active." };
-    return { ok: true, teamId: ts.teamId, jitter: this.#rollSoundJitter() };
+    const r = this.#pickRun(ts, playerOrId, "sound");
+    if (!r) return { ok: false, reason: "Sound step is not active." };
+    return { ok: true, teamId: ts.teamId, playerId: r.playerId, jitter: this.#rollSoundJitter() };
   }
 
   /* Step 3 (mic): record a mic tap against the seeded sequence across rounds of lengths 3, 4, 5. */
@@ -867,107 +1008,83 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "mic", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, r } = chk;
     if (!Number.isInteger(micNumber) || micNumber < 1 || micNumber > MirrorData.mic.count) {
       return { ok: false, reason: "Invalid mic number." };
     }
     const at = this.#msFromElapsed(elapsedSeconds, now);
-    if (ts.mic.flashing) {
-      if (at !== null && ts.mic.hideAt !== null && at >= ts.mic.hideAt) {
-        ts.mic.flashing = false;
-        ts.mic.hideAt = null;
+    if (r.mic.flashing) {
+      if (at !== null && r.mic.hideAt !== null && at >= r.mic.hideAt) {
+        r.mic.flashing = false;
+        r.mic.hideAt = null;
       } else {
         return { ok: false, reason: "Watch the sequence before tapping." };
       }
     }
-    const expected = ts.mic.sequence[ts.mic.index];
+    const expected = r.mic.sequence[r.mic.index];
     if (micNumber === expected) {
-      ts.mic.index += 1;
-      if (ts.mic.index === ts.mic.sequence.length) {
-        if (ts.mic.round >= MirrorData.mic.roundLengths.length - 1) {
-          ts.mic.done = true;
-          ts.mic.flashing = false;
-          ts.mic.hideAt = null;
-          this.#advanceStep(ts, elapsedSeconds, now);
-          return {
-            ok: true,
-            teamId: ts.teamId,
-            playerId: entry.playerId,
+      r.mic.index += 1;
+      if (r.mic.index === r.mic.sequence.length) {
+        if (r.mic.round >= MirrorData.mic.roundLengths.length - 1) {
+          r.mic.done = true;
+          r.mic.flashing = false;
+          r.mic.hideAt = null;
+          const round = r.mic.round;
+          this.#advanceStep(ts, r, elapsedSeconds, now);
+          return this.#stepResult(ts, r, {
             step: "mic",
             hit: true,
             micNumber,
-            round: ts.mic.round,
+            round,
             roundDone: true,
             stepDone: true,
-            nextStep: this.#currentStep(ts),
-            nextPlayerId: this.#currentPlayerId(ts),
-            fileOrder: ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null,
-            penalties: ts.penalties,
-          };
+            fileOrder: r.deck.fileOrder ? r.deck.fileOrder.slice() : null,
+          });
         }
-        ts.mic.round += 1;
-        ts.mic.index = 0;
-        ts.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[ts.mic.round]);
-        this.#armMicFlash(ts, at, { isFirstRound: false });
-        return {
-          ok: true,
-          teamId: ts.teamId,
-          playerId: entry.playerId,
+        r.mic.round += 1;
+        r.mic.index = 0;
+        r.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[r.mic.round]);
+        this.#armMicFlash(ts, r, at, { isFirstRound: false });
+        return this.#stepResult(ts, r, {
           step: "mic",
           hit: true,
           micNumber,
-          round: ts.mic.round,
+          round: r.mic.round,
           index: 0,
-          sequence: ts.mic.sequence.slice(),
+          sequence: r.mic.sequence.slice(),
           roundDone: true,
           stepDone: false,
-          nextStep: "mic",
-          nextPlayerId: this.#currentPlayerId(ts),
-          penalties: ts.penalties,
-        };
+        });
       }
-      return {
-        ok: true,
-        teamId: ts.teamId,
-        playerId: entry.playerId,
+      return this.#stepResult(ts, r, {
         step: "mic",
         hit: true,
         micNumber,
-        round: ts.mic.round,
-        index: ts.mic.index,
-        remaining: ts.mic.sequence.length - ts.mic.index,
+        round: r.mic.round,
+        index: r.mic.index,
+        remaining: r.mic.sequence.length - r.mic.index,
         roundDone: false,
         stepDone: false,
-        nextStep: "mic",
-        nextPlayerId: this.#currentPlayerId(ts),
-        penalties: ts.penalties,
-      };
+      });
     }
 
-    ts.mic.wrongs += 1;
-    ts.mic.index = 0;
+    r.mic.wrongs += 1;
+    r.mic.index = 0;
     const penaltyAdded = MirrorData.mic.wrongPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
-    ts.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[ts.mic.round]);
-    this.#armMicFlash(ts, at, { isFirstRound: false });
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    this.#addPenalty(r, penaltyAdded);
+    r.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[r.mic.round]);
+    this.#armMicFlash(ts, r, at, { isFirstRound: false });
+    return this.#stepResult(ts, r, {
       step: "mic",
       hit: false,
       micNumber,
-      round: ts.mic.round,
+      round: r.mic.round,
       index: 0,
-      sequence: ts.mic.sequence.slice(),
+      sequence: r.mic.sequence.slice(),
       penaltyAdded,
-      penalties: ts.penalties,
       roundDone: false,
       stepDone: false,
-      nextStep: "mic",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 4 (deck): record a file click by index or name. Wrong file costs 6 attention. */
@@ -975,7 +1092,7 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "deck", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, entry, r } = chk;
     let idx = -1;
     if (typeof fileIndexOrName === "string") {
       idx = MirrorData.files.findIndex(f => f.name === fileIndexOrName);
@@ -983,81 +1100,69 @@ class SetupCrew {
       idx = fileIndexOrName;
     }
     if (idx < 0) return { ok: false, reason: "Unknown deck file." };
-    if (ts.deck.filesTried.includes(idx)) return { ok: false, reason: "File was already tried." };
+    if (r.deck.filesTried.includes(idx)) return { ok: false, reason: "File was already tried." };
 
     const file = MirrorData.files[idx];
     if (file.correct) {
-      ts.deck.grabbed = true;
-      ts.deck.nextReshuffleAt = null;
-      this.#advanceStep(ts, elapsedSeconds, now);
-      return {
-        ok: true,
-        teamId: ts.teamId,
-        playerId: entry.playerId,
+      r.deck.grabbed = true;
+      r.deck.nextReshuffleAt = null;
+      this.#advanceStep(ts, r, elapsedSeconds, now);
+      return this.#stepResult(ts, r, {
         step: "deck",
         hit: true,
         fileIndex: idx,
         fileName: file.name,
         stepDone: true,
-        nextStep: this.#currentStep(ts),
-        nextPlayerId: this.#currentPlayerId(ts),
-        qaOrder: ts.qa.order ? ts.qa.order.slice() : null,
-        penalties: ts.penalties,
-      };
+        qaOrder: r.qa.order ? r.qa.order.slice() : null,
+      });
     }
 
-    ts.deck.filesTried.push(idx);
+    r.deck.filesTried.push(idx);
     const penaltyAdded = MirrorData.deck.wrongPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
+    this.#addPenalty(r, penaltyAdded);
     const at = this.#msFromElapsed(elapsedSeconds, now);
     if (at !== null && !entry.isBot) {
-      ts.deck.nextReshuffleAt = at + MirrorData.deck.wrongReshuffleTicks * MirrorData.timers.tickMs;
+      r.deck.nextReshuffleAt = at + MirrorData.deck.wrongReshuffleTicks * MirrorData.timers.tickMs;
     }
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    return this.#stepResult(ts, r, {
       step: "deck",
       hit: false,
       fileIndex: idx,
       fileName: file.name,
       penaltyAdded,
-      penalties: ts.penalties,
       reshuffleRequested: true,
       stepDone: false,
-      nextStep: "deck",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 4 (deck): generate a seeded reshuffle of the 6 deck files. */
-  reshuffleDeck(teamOrId, { elapsedSeconds = null, now = null } = {}) {
+  reshuffleDeck(teamOrId, { elapsedSeconds = null, now = null } = {}, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "deck") return { ok: false, reason: "Deck step is not active." };
-    ts.deck.fileOrder = this.#makeFileOrder();
-    ts.deck.reshuffles += 1;
+    const r = this.#pickRun(ts, playerOrId, "deck");
+    if (!r) return { ok: false, reason: "Deck step is not active." };
+    r.deck.fileOrder = this.#makeFileOrder();
+    r.deck.reshuffles += 1;
     const at = this.#msFromElapsed(elapsedSeconds, now);
-    const slot = this.#ownerSlot(ts, "deck");
-    if (at !== null && slot && !slot.isBot) {
-      ts.deck.nextReshuffleAt = at + MirrorData.deck.reshuffleTicks * MirrorData.timers.tickMs;
+    if (at !== null && !this.#isBotRun(ts, r)) {
+      r.deck.nextReshuffleAt = at + MirrorData.deck.reshuffleTicks * MirrorData.timers.tickMs;
     }
     return {
       ok: true,
       teamId: ts.teamId,
-      fileOrder: ts.deck.fileOrder.slice(),
-      reshuffles: ts.deck.reshuffles,
+      playerId: r.playerId,
+      fileOrder: r.deck.fileOrder.slice(),
+      reshuffles: r.deck.reshuffles,
     };
   }
 
-  /* Step 5 (qa): record a multiple-choice answer. Right restores up to 5 penalty points; wrong costs 5. */
+  /* Step 5 (qa): record a multiple-choice answer. Right restores up to 5 of this player's penalty points; wrong costs 5. */
   answerQa(playerOrId, answerIndex, opts = {}) {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "qa", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
-    const itemIndex = ts.qa.order[ts.qa.index];
+    const { ts, r } = chk;
+    const itemIndex = r.qa.order[r.qa.index];
     const item = MirrorData.qaItems[itemIndex];
     if (!Number.isInteger(answerIndex) || answerIndex < 0 || answerIndex >= item.options.length) {
       return { ok: false, reason: "Invalid Q&A option." };
@@ -1066,29 +1171,25 @@ class SetupCrew {
     let penaltyAdded = 0;
     let recovered = 0;
     if (correct) {
-      ts.qa.right += 1;
-      recovered = Math.min(ts.penalties, MirrorData.qa.rightRecover);
-      ts.penalties -= recovered;
-      ts.qaRecovered += recovered;
+      r.qa.right += 1;
+      recovered = Math.min(r.penalties, MirrorData.qa.rightRecover);
+      r.penalties -= recovered;
+      r.qaRecovered += recovered;
     } else {
-      ts.qa.wrong += 1;
+      r.qa.wrong += 1;
       penaltyAdded = MirrorData.qa.wrongPenalty;
-      ts.penalties += penaltyAdded;
-      ts.penaltiesAdded += penaltyAdded;
+      this.#addPenalty(r, penaltyAdded);
     }
-    ts.qa.index += 1;
-    const stepDone = ts.qa.index >= ts.qa.order.length;
+    r.qa.index += 1;
+    const stepDone = r.qa.index >= r.qa.order.length;
     if (stepDone) {
-      ts.qa.done = true;
-      ts.qa.itemDeadlineAt = null;
-      this.#advanceStep(ts, elapsedSeconds, now);
+      r.qa.done = true;
+      r.qa.itemDeadlineAt = null;
+      this.#advanceStep(ts, r, elapsedSeconds, now);
     } else {
-      this.#armQaItem(ts, this.#msFromElapsed(elapsedSeconds, now));
+      this.#armQaItem(ts, r, this.#msFromElapsed(elapsedSeconds, now));
     }
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    return this.#stepResult(ts, r, {
       step: "qa",
       hit: correct,
       correct,
@@ -1097,13 +1198,10 @@ class SetupCrew {
       why: item.why,
       recovered,
       penaltyAdded,
-      penalties: ts.penalties,
-      qaIndex: ts.qa.index,
-      remaining: ts.qa.order.length - ts.qa.index,
+      qaIndex: r.qa.index,
+      remaining: r.qa.order.length - r.qa.index,
       stepDone,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 5 (qa): record a question timeout costing 5 attention. */
@@ -1111,80 +1209,73 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "qa", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
-    const itemIndex = ts.qa.order[ts.qa.index];
-    ts.qa.timeouts += 1;
+    const { ts, r } = chk;
+    const itemIndex = r.qa.order[r.qa.index];
+    r.qa.timeouts += 1;
     const penaltyAdded = MirrorData.qa.wrongPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
-    ts.qa.index += 1;
-    const stepDone = ts.qa.index >= ts.qa.order.length;
+    this.#addPenalty(r, penaltyAdded);
+    r.qa.index += 1;
+    const stepDone = r.qa.index >= r.qa.order.length;
     if (stepDone) {
-      ts.qa.done = true;
-      ts.qa.itemDeadlineAt = null;
-      this.#advanceStep(ts, elapsedSeconds, now);
+      r.qa.done = true;
+      r.qa.itemDeadlineAt = null;
+      this.#advanceStep(ts, r, elapsedSeconds, now);
     } else {
-      this.#armQaItem(ts, this.#msFromElapsed(elapsedSeconds, now));
+      this.#armQaItem(ts, r, this.#msFromElapsed(elapsedSeconds, now));
     }
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    return this.#stepResult(ts, r, {
       step: "qa",
       hit: false,
       timeout: true,
       itemIndex,
       recovered: 0,
       penaltyAdded,
-      penalties: ts.penalties,
-      qaIndex: ts.qa.index,
-      remaining: ts.qa.order.length - ts.qa.index,
+      qaIndex: r.qa.index,
+      remaining: r.qa.order.length - r.qa.index,
       stepDone,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
-  /* Last Setup slot wraps up the presentation after Q&A completes. */
+  /* Any Setup player may wrap up once every Setup player has finished all 5 steps; the first press ends setup. */
   wrapUp(playerOrId, opts = {}) {
     const chk = this.#checkTurn(playerOrId, "wrapUp", opts);
     if (!chk.ok) return chk;
     const { ts, entry } = chk;
     ts.wrappedUp = true;
-    ts.stepIndex = MirrorData.setupSteps.length + 1;
     return {
       ok: true,
       teamId: ts.teamId,
       playerId: entry.playerId,
       step: "wrapUp",
       wrappedUp: true,
-      penalties: ts.penalties,
-      penaltiesAdded: ts.penaltiesAdded,
-      qaRecovered: ts.qaRecovered,
+      penalties: this.#teamPenalties(ts),
+      penaltiesAdded: this.#avg(ts, "penaltiesAdded"),
+      qaRecovered: this.#avg(ts, "qaRecovered"),
     };
   }
 
-  /* Bot or autoPilot human completes the current setup step with a seeded 30% hiccup (-3 attention). */
+  /* Bot or autoPilot human completes their own current setup step with a seeded 30% hiccup (-3 attention),
+     or wraps up once every Setup player is done. */
   completeBotStep(playerOrId, { elapsedSeconds = null, autoPilot = false } = {}) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const entry = this.#lookupPlayer(playerOrId);
     if (!entry) return { ok: false, reason: "Player is not on the Setup Crew." };
     const ts = this.#teams.get(entry.teamId);
     if (ts.wrappedUp) return { ok: false, reason: "Setup is already wrapped up." };
-    if (this.#currentPlayerId(ts) !== entry.playerId) return { ok: false, reason: "It is not your turn." };
     if (!entry.isBot && !autoPilot) return { ok: false, reason: "Player is not a bot." };
+    const r = this.#runOf(ts, entry.playerId);
+    const step = this.#runStep(ts, r);
+    if (step === "waiting") return { ok: false, reason: "Wait until every Setup player is done." };
 
-    const step = this.#currentStep(ts);
     const duration = SetupCrew.botStepDuration(step);
+    const base = step === "wrapUp" && ts.allDoneAt !== null ? ts.allDoneAt : r.stepStartedAt;
     const finishedAt = (typeof elapsedSeconds === "number" && Number.isFinite(elapsedSeconds))
       ? elapsedSeconds
-      : ts.stepStartedAt + duration;
+      : base + duration;
     const label = SetupCrew.botMilestoneLabel(step);
 
     if (step === "wrapUp") {
       ts.wrappedUp = true;
-      ts.stepIndex = MirrorData.setupSteps.length + 1;
-      ts.stepStartedAt = finishedAt;
       return {
         ok: true,
         teamId: ts.teamId,
@@ -1193,10 +1284,11 @@ class SetupCrew {
         label,
         hiccup: false,
         penaltyAdded: 0,
-        penalties: ts.penalties,
+        penalties: r.penalties,
+        teamPenalties: this.#teamPenalties(ts),
         finishedAt,
         nextStep: null,
-        nextPlayerId: null,
+        allDone: true,
         wrappedUp: true,
       };
     }
@@ -1204,23 +1296,21 @@ class SetupCrew {
     const hiccup = this.#rng() < MirrorData.bots.setupHiccupChance;
     const penaltyAdded = hiccup ? MirrorData.bots.setupHiccupPenalty : 0;
     if (hiccup) {
-      ts.botHiccups += 1;
-      ts.penalties += penaltyAdded;
-      ts.penaltiesAdded += penaltyAdded;
+      r.botHiccups += 1;
+      this.#addPenalty(r, penaltyAdded);
     }
 
-    this.#clearStepDeadlines(ts);
-    if (step === "cables") ts.cables.connected = MirrorData.ports.slice();
-    else if (step === "sound") ts.sound.locked = true;
-    else if (step === "mic") ts.mic.done = true;
-    else if (step === "deck") ts.deck.grabbed = true;
+    this.#clearStepDeadlines(r);
+    if (step === "cables") r.cables.connected = MirrorData.ports.slice();
+    else if (step === "sound") r.sound.locked = true;
+    else if (step === "mic") r.mic.done = true;
+    else if (step === "deck") r.deck.grabbed = true;
     else if (step === "qa") {
-      ts.qa.index = ts.qa.order ? ts.qa.order.length : MirrorData.qaItems.length;
-      ts.qa.done = true;
+      r.qa.index = r.qa.order ? r.qa.order.length : MirrorData.qaItems.length;
+      r.qa.done = true;
     }
 
-    const stepNow = this.#msFromElapsed(finishedAt, null);
-    this.#advanceStep(ts, finishedAt, stepNow);
+    this.#advanceStep(ts, r, finishedAt, this.#msFromElapsed(finishedAt, null));
     return {
       ok: true,
       teamId: ts.teamId,
@@ -1229,15 +1319,48 @@ class SetupCrew {
       label,
       hiccup,
       penaltyAdded,
-      penalties: ts.penalties,
+      penalties: r.penalties,
+      teamPenalties: this.#teamPenalties(ts),
       finishedAt,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
+      nextStep: this.#runStep(ts, r),
+      allDone: this.#allDone(ts),
       wrappedUp: false,
     };
   }
 
-  /* Advance any due bot (or autoPilot human) setup steps up to elapsedSeconds. */
+  /* The next bot (or autoPilot human) setup action: the earliest due step across runs (slot order on ties),
+     or, once every run is done, the first bot/autoPilot slot's wrap-up 6 s after the last run finished. */
+  #nextBotAction(ts, isAuto) {
+    if (!ts || ts.wrappedUp) return null;
+    let best = null;
+    for (const r of ts.runs) {
+      const slot = this.#slotOfRun(ts, r);
+      if (!slot) continue;
+      const auto = !slot.isBot && isAuto(r.playerId);
+      if (!slot.isBot && !auto) continue;
+      if (this.#runDone(r)) continue;
+      const step = MirrorData.setupSteps[r.stepIndex];
+      const dueAt = r.stepStartedAt + SetupCrew.botStepDuration(step);
+      if (!best || dueAt < best.dueAt) best = { dueAt, playerId: r.playerId, step, auto };
+    }
+    if (best || !this.#allDone(ts)) return best;
+    for (const r of ts.runs) {
+      const slot = this.#slotOfRun(ts, r);
+      if (!slot) continue;
+      const auto = !slot.isBot && isAuto(r.playerId);
+      if (!slot.isBot && !auto) continue;
+      const doneAt = ts.allDoneAt !== null ? ts.allDoneAt : r.stepStartedAt;
+      return { dueAt: doneAt + SetupCrew.botStepDuration("wrapUp"), playerId: r.playerId, step: "wrapUp", auto };
+    }
+    return null;
+  }
+
+  #autoTest(autoPilot, autoPilotIds) {
+    if (autoPilotIds !== null && autoPilotIds !== undefined) return id => idInList(autoPilotIds, id);
+    return () => !!autoPilot;
+  }
+
+  /* Advance every due bot (or autoPilot human) setup step up to elapsedSeconds, in time order. */
   advanceBotSetup(teamOrId, elapsedSeconds, { autoPilotIds = null } = {}) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
@@ -1245,20 +1368,14 @@ class SetupCrew {
     if (typeof elapsedSeconds !== "number" || !Number.isFinite(elapsedSeconds)) {
       return { ok: false, reason: "Invalid elapsedSeconds." };
     }
-    const isAuto = id => !!(autoPilotIds && (autoPilotIds instanceof Set
-      ? autoPilotIds.has(id)
-      : Array.isArray(autoPilotIds) && autoPilotIds.includes(id)));
-
+    const isAuto = this.#autoTest(false, autoPilotIds);
     const events = [];
+    let guard = 0;
     while (!ts.wrappedUp) {
-      const step = this.#currentStep(ts);
-      const slot = this.#ownerSlot(ts, step);
-      if (!slot) break;
-      const auto = isAuto(slot.playerId);
-      if (!slot.isBot && !auto) break;
-      const dueAt = ts.stepStartedAt + SetupCrew.botStepDuration(step);
-      if (elapsedSeconds < dueAt) break;
-      const ev = this.completeBotStep(slot.playerId, { elapsedSeconds: dueAt, autoPilot: auto });
+      if (++guard > 1000) throw new Error("Setup bot loop.");
+      const next = this.#nextBotAction(ts, isAuto);
+      if (!next || elapsedSeconds < next.dueAt) break;
+      const ev = this.completeBotStep(next.playerId, { elapsedSeconds: next.dueAt, autoPilot: next.auto });
       if (!ev.ok) break;
       events.push(ev);
     }
@@ -1269,8 +1386,9 @@ class SetupCrew {
       events,
       currentStep: this.#currentStep(ts),
       currentPlayerId: this.#currentPlayerId(ts),
+      allDone: this.#allDone(ts),
       wrappedUp: ts.wrappedUp,
-      penalties: ts.penalties,
+      penalties: this.#teamPenalties(ts),
     };
   }
 
@@ -1295,9 +1413,12 @@ class SetupCrew {
     return slot ? { teamId: entry.teamId, ...slot, steps: slot.steps.slice() } : null;
   }
 
-  currentStep(teamOrId) {
+  /* With a player: that player's own step. Without: the team summary step (see #currentStep). */
+  currentStep(teamOrId, playerOrId = null) {
     const ts = this.#teams.get(idOf(teamOrId));
-    return ts ? this.#currentStep(ts) : null;
+    if (!ts) return null;
+    if (playerOrId !== null && playerOrId !== undefined) return this.#runStep(ts, this.#runOf(ts, playerOrId));
+    return this.#currentStep(ts);
   }
 
   currentPlayerId(teamOrId) {
@@ -1305,11 +1426,13 @@ class SetupCrew {
     return ts ? this.#currentPlayerId(ts) : null;
   }
 
+  /* True when the player has a step to act on now (one of their 5 steps, or wrap-up once everyone is done). */
   isPlayersTurn(playerOrId) {
     const entry = this.#lookupPlayer(playerOrId);
     if (!entry) return false;
     const ts = this.#teams.get(entry.teamId);
-    return !!ts && !ts.wrappedUp && this.#currentPlayerId(ts) === entry.playerId;
+    const step = this.#runStep(ts, this.#runOf(ts, entry.playerId));
+    return step !== null && step !== "waiting";
   }
 
   isWrappedUp(teamOrId) {
@@ -1317,36 +1440,39 @@ class SetupCrew {
     return !!ts && ts.wrappedUp;
   }
 
+  isAllDone(teamOrId) {
+    return this.#allDone(this.#teams.get(idOf(teamOrId)));
+  }
+
   penaltiesFor(teamOrId) {
     const ts = this.#teams.get(idOf(teamOrId));
-    return ts ? ts.penalties : 0;
+    return ts ? this.#teamPenalties(ts) : 0;
   }
 
-  micSequenceFor(teamOrId) {
-    const ts = this.#teams.get(idOf(teamOrId));
-    return ts && ts.mic.sequence ? ts.mic.sequence.slice() : null;
+  micSequenceFor(teamOrId, playerOrId = null) {
+    const r = this.#viewRun(this.#teams.get(idOf(teamOrId)), playerOrId);
+    return r && r.mic.sequence ? r.mic.sequence.slice() : null;
   }
 
-  deckOrderFor(teamOrId) {
-    const ts = this.#teams.get(idOf(teamOrId));
-    return ts && ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null;
+  deckOrderFor(teamOrId, playerOrId = null) {
+    const r = this.#viewRun(this.#teams.get(idOf(teamOrId)), playerOrId);
+    return r && r.deck.fileOrder ? r.deck.fileOrder.slice() : null;
   }
 
-  qaOrderFor(teamOrId) {
-    const ts = this.#teams.get(idOf(teamOrId));
-    return ts && ts.qa.order ? ts.qa.order.slice() : null;
+  qaOrderFor(teamOrId, playerOrId = null) {
+    const r = this.#viewRun(this.#teams.get(idOf(teamOrId)), playerOrId);
+    return r && r.qa.order ? r.qa.order.slice() : null;
   }
 
-  currentQaFor(teamOrId) {
+  currentQaFor(teamOrId, playerOrId = null) {
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "qa" || !ts.qa.order || ts.qa.index >= ts.qa.order.length) {
-      return null;
-    }
-    const itemIndex = ts.qa.order[ts.qa.index];
+    const r = this.#pickRun(ts, playerOrId, "qa");
+    if (!r || !r.qa.order || r.qa.index >= r.qa.order.length) return null;
+    const itemIndex = r.qa.order[r.qa.index];
     const item = MirrorData.qaItems[itemIndex];
     return {
-      index: ts.qa.index,
-      total: ts.qa.order.length,
+      index: r.qa.index,
+      total: r.qa.order.length,
       itemIndex,
       question: item.question,
       options: item.options.slice(),
@@ -1355,100 +1481,107 @@ class SetupCrew {
     };
   }
 
-  botStepDueAt(teamOrId, { autoPilot = false } = {}) {
+  /* Seconds after showtime start when the next bot (or autoPilot human) setup action is due, or null.
+     autoPilotIds lists humans on autopilot; autoPilot: true (no list) treats every human as autopilot. */
+  botStepDueAt(teamOrId, { autoPilot = false, autoPilotIds = null } = {}) {
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || ts.wrappedUp) return null;
-    const step = this.#currentStep(ts);
-    const slot = this.#ownerSlot(ts, step);
-    if (!slot || (!slot.isBot && !autoPilot)) return null;
-    return ts.stepStartedAt + SetupCrew.botStepDuration(step);
+    const next = this.#nextBotAction(ts, this.#autoTest(autoPilot, autoPilotIds));
+    return next ? next.dueAt : null;
   }
 
-  #isActiveHumanTurn(ts, activeHumanIds) {
-    if (!ts || ts.wrappedUp) return false;
-    const step = this.#currentStep(ts);
-    const slot = this.#ownerSlot(ts, step);
-    if (!slot || slot.isBot || slot.playerId === null || slot.playerId === undefined) return false;
+  #isActiveHumanRun(ts, r, activeHumanIds) {
+    if (!ts || !r || ts.wrappedUp || this.#runDone(r)) return false;
+    const slot = this.#slotOfRun(ts, r);
+    if (!slot || slot.isBot || r.playerId === null || r.playerId === undefined) return false;
     if (activeHumanIds === null || activeHumanIds === undefined) return true;
-    return activeHumanIds instanceof Set
-      ? activeHumanIds.has(slot.playerId)
-      : Array.isArray(activeHumanIds) && activeHumanIds.includes(slot.playerId);
+    return idInList(activeHumanIds, r.playerId);
   }
 
-  /* Next rules deadline (ms) for a non-idle human on Sound, Mic, Deck, or Q&A, or null. */
-  nextDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
-    if (!this.#started) return null;
-    const ts = this.#teams.get(idOf(teamOrId));
-    if (!this.#isActiveHumanTurn(ts, activeHumanIds)) return null;
-    const step = this.#currentStep(ts);
+  /* Arm a human run's missing step deadline from now (draws #seedRng for a first sound spike). */
+  #armMissingDeadline(r, now) {
+    if (typeof now !== "number" || !Number.isFinite(now)) return;
+    const step = MirrorData.setupSteps[r.stepIndex];
+    const tickMs = MirrorData.timers.tickMs;
+    if (step === "sound" && r.sound.nextTickAt === null) {
+      r.sound.nextTickAt = now + tickMs;
+      if (r.sound.spikeAt === null) {
+        const sp = this.#rollSoundSpike(r);
+        r.sound.spikeAt = now + sp.delayTicks * tickMs;
+        r.sound.spikeBoost = sp.boost;
+      }
+    } else if (step === "deck" && r.deck.nextReshuffleAt === null) {
+      r.deck.nextReshuffleAt = now + MirrorData.deck.reshuffleTicks * tickMs;
+    } else if (step === "qa" && r.qa.itemDeadlineAt === null) {
+      r.qa.itemDeadlineAt = now + MirrorData.qa.countdownTicks * tickMs;
+    }
+  }
+
+  /* Pure read of one human run's next deadline { at, reason }, or null. */
+  #peekRunDeadline(r, now) {
+    const step = MirrorData.setupSteps[r.stepIndex];
     const tickMs = MirrorData.timers.tickMs;
     const hasNow = typeof now === "number" && Number.isFinite(now);
     if (step === "sound") {
-      if (ts.sound.nextTickAt === null && hasNow) {
-        ts.sound.nextTickAt = now + tickMs;
-        if (ts.sound.spikeAt === null) {
-          const sp = this.#rollSoundSpike(ts);
-          ts.sound.spikeAt = now + sp.delayTicks * tickMs;
-          ts.sound.spikeBoost = sp.boost;
-        }
-      }
-      return ts.sound.nextTickAt;
-    }
-    if (step === "mic") {
-      return ts.mic.flashing ? ts.mic.hideAt : null;
-    }
-    if (step === "deck") {
-      if (ts.deck.nextReshuffleAt === null && hasNow) {
-        ts.deck.nextReshuffleAt = now + MirrorData.deck.reshuffleTicks * tickMs;
-      }
-      return ts.deck.nextReshuffleAt;
-    }
-    if (step === "qa") {
-      if (ts.qa.itemDeadlineAt === null && hasNow) {
-        ts.qa.itemDeadlineAt = now + MirrorData.qa.countdownTicks * tickMs;
-      }
-      return ts.qa.itemDeadlineAt;
-    }
-    return null;
-  }
-
-  /* Pure read: next rules deadline { at, reason } for a non-idle human on Sound, Mic, Deck, or Q&A, or null.
-     Never mutates state or draws from #seedRng. */
-  peekDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
-    if (!this.#started) return null;
-    const ts = this.#teams.get(idOf(teamOrId));
-    if (!this.#isActiveHumanTurn(ts, activeHumanIds)) return null;
-    const step = this.#currentStep(ts);
-    const tickMs = MirrorData.timers.tickMs;
-    const hasNow = typeof now === "number" && Number.isFinite(now);
-    if (step === "sound") {
-      const at = ts.sound.nextTickAt !== null ? ts.sound.nextTickAt : (hasNow ? now + tickMs : null);
+      const at = r.sound.nextTickAt !== null ? r.sound.nextTickAt : (hasNow ? now + tickMs : null);
       return at !== null ? { at, reason: "mirrorSoundTick" } : null;
     }
     if (step === "mic") {
-      return ts.mic.flashing && ts.mic.hideAt !== null ? { at: ts.mic.hideAt, reason: "mirrorMicHide" } : null;
+      return r.mic.flashing && r.mic.hideAt !== null ? { at: r.mic.hideAt, reason: "mirrorMicHide" } : null;
     }
     if (step === "deck") {
-      const at = ts.deck.nextReshuffleAt !== null ? ts.deck.nextReshuffleAt : (hasNow ? now + MirrorData.deck.reshuffleTicks * tickMs : null);
+      const at = r.deck.nextReshuffleAt !== null ? r.deck.nextReshuffleAt : (hasNow ? now + MirrorData.deck.reshuffleTicks * tickMs : null);
       return at !== null ? { at, reason: "mirrorDeckReshuffle" } : null;
     }
     if (step === "qa") {
-      const at = ts.qa.itemDeadlineAt !== null ? ts.qa.itemDeadlineAt : (hasNow ? now + MirrorData.qa.countdownTicks * tickMs : null);
+      const at = r.qa.itemDeadlineAt !== null ? r.qa.itemDeadlineAt : (hasNow ? now + MirrorData.qa.countdownTicks * tickMs : null);
       return at !== null ? { at, reason: "mirrorQaTimeout" } : null;
     }
     return null;
   }
 
-  /* Advance all passed SetupCrew deadlines up to now for a non-idle human turn. */
+  /* Earliest armed deadline across active human runs: { at, run } (slot order on ties), or null. */
+  #earliestHumanDeadline(ts, activeHumanIds, now) {
+    let best = null;
+    for (const r of ts.runs) {
+      if (!this.#isActiveHumanRun(ts, r, activeHumanIds)) continue;
+      this.#armMissingDeadline(r, now);
+      const d = this.#peekRunDeadline(r, now);
+      if (d && (!best || d.at < best.at)) best = { at: d.at, run: r };
+    }
+    return best;
+  }
+
+  /* Next rules deadline (ms) across every non-idle human's own Sound, Mic, Deck, or Q&A step, or null. */
+  nextDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
+    if (!this.#started) return null;
+    const ts = this.#teams.get(idOf(teamOrId));
+    if (!ts || ts.wrappedUp) return null;
+    const best = this.#earliestHumanDeadline(ts, activeHumanIds, now);
+    return best ? best.at : null;
+  }
+
+  /* Pure read: next rules deadline { at, reason } across non-idle humans' own steps, or null.
+     Never mutates state or draws from #seedRng. */
+  peekDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
+    if (!this.#started) return null;
+    const ts = this.#teams.get(idOf(teamOrId));
+    if (!ts || ts.wrappedUp) return null;
+    let best = null;
+    for (const r of ts.runs) {
+      if (!this.#isActiveHumanRun(ts, r, activeHumanIds)) continue;
+      const d = this.#peekRunDeadline(r, now);
+      if (d && (!best || d.at < best.at)) best = d;
+    }
+    return best;
+  }
+
+  /* Advance all passed SetupCrew deadlines up to now for every non-idle human run, in time order. */
   tickDeadlines(teamOrId, now, { activeHumanIds = null, elapsedSeconds = null } = {}) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
     if (!ts) return { ok: false, reason: "Team is not in Setup Crew." };
     if (typeof now !== "number" || !Number.isFinite(now)) {
       return { ok: false, reason: "Invalid timestamp." };
-    }
-    if (!this.#isActiveHumanTurn(ts, activeHumanIds)) {
-      return { ok: true, teamId: ts.teamId, events: [] };
     }
 
     const events = [];
@@ -1457,79 +1590,80 @@ class SetupCrew {
     const D = MirrorData.deck;
     let guard = 0;
 
-    while (!ts.wrappedUp && this.#isActiveHumanTurn(ts, activeHumanIds)) {
-      if (++guard > 2000) throw new Error("Setup deadline loop.");
-      const dueAt = this.nextDeadline(ts.teamId, { activeHumanIds, now });
-      if (dueAt === null || dueAt > now) break;
-      const step = this.#currentStep(ts);
-      const pid = this.#currentPlayerId(ts);
+    while (!ts.wrappedUp) {
+      if (++guard > 6000) throw new Error("Setup deadline loop.");
+      const best = this.#earliestHumanDeadline(ts, activeHumanIds, now);
+      if (!best || best.at > now) break;
+      const dueAt = best.at;
+      const r = best.run;
+      const step = MirrorData.setupSteps[r.stepIndex];
+      const pid = r.playerId;
       const elAt = this.#elapsedFromMs(dueAt);
       const el = elAt !== null ? elAt : elapsedSeconds;
 
       if (step === "sound") {
-        ts.sound.nextTickAt = dueAt + tickMs;
-        if (ts.sound.spikeAt !== null && dueAt >= ts.sound.spikeAt) {
-          ts.sound.level = Math.min(S.max, ts.sound.level + ts.sound.spikeBoost);
-          ts.sound.spikesTriggered += 1;
-          const sp = this.#rollSoundSpike(ts);
-          ts.sound.spikeAt = dueAt + sp.delayTicks * tickMs;
-          ts.sound.spikeBoost = sp.boost;
-          events.push({ kind: "soundSpike", at: dueAt, teamId: ts.teamId, playerId: pid, level: ts.sound.level });
+        r.sound.nextTickAt = dueAt + tickMs;
+        if (r.sound.spikeAt !== null && dueAt >= r.sound.spikeAt) {
+          r.sound.level = Math.min(S.max, r.sound.level + r.sound.spikeBoost);
+          r.sound.spikesTriggered += 1;
+          const sp = this.#rollSoundSpike(r);
+          r.sound.spikeAt = dueAt + sp.delayTicks * tickMs;
+          r.sound.spikeBoost = sp.boost;
+          events.push({ kind: "soundSpike", at: dueAt, teamId: ts.teamId, playerId: pid, level: r.sound.level });
         }
-        const drift = ts.sound.level > S.start ? -S.driftStep : ts.sound.level < S.start ? S.driftStep : 0;
+        const drift = r.sound.level > S.start ? -S.driftStep : r.sound.level < S.start ? S.driftStep : 0;
         const jitter = this.#rollSoundJitter();
-        ts.sound.level = Math.max(S.min, Math.min(S.max, ts.sound.level + drift + jitter));
-        if (ts.sound.level >= S.feedbackAt) {
-          ts.sound.feedbacks += 1;
+        r.sound.level = Math.max(S.min, Math.min(S.max, r.sound.level + drift + jitter));
+        if (r.sound.level >= S.feedbackAt) {
+          r.sound.feedbacks += 1;
           const penaltyAdded = S.feedbackPenalty;
-          ts.penalties += penaltyAdded;
-          ts.penaltiesAdded += penaltyAdded;
-          ts.sound.level = S.start;
-          ts.sound.holdTicks = 0;
+          this.#addPenalty(r, penaltyAdded);
+          r.sound.level = S.start;
+          r.sound.holdTicks = 0;
           events.push({
             kind: "soundFeedback",
             at: dueAt,
             teamId: ts.teamId,
             playerId: pid,
             penaltyAdded,
-            penalties: ts.penalties,
+            penalties: r.penalties,
+            teamPenalties: this.#teamPenalties(ts),
           });
-        } else if (ts.sound.level >= S.greenMin && ts.sound.level <= S.greenMax) {
-          ts.sound.holdTicks += 1;
-          if (ts.sound.holdTicks >= S.holdTicks) {
-            ts.sound.locked = true;
-            ts.sound.lockedLevel = ts.sound.level;
-            ts.sound.nextTickAt = null;
-            ts.sound.spikeAt = null;
-            this.#advanceStep(ts, el, dueAt);
+        } else if (r.sound.level >= S.greenMin && r.sound.level <= S.greenMax) {
+          r.sound.holdTicks += 1;
+          if (r.sound.holdTicks >= S.holdTicks) {
+            r.sound.locked = true;
+            r.sound.lockedLevel = r.sound.level;
+            r.sound.nextTickAt = null;
+            r.sound.spikeAt = null;
+            this.#advanceStep(ts, r, el, dueAt);
             events.push({
               kind: "soundHeld",
               at: dueAt,
               teamId: ts.teamId,
               playerId: pid,
-              level: ts.sound.lockedLevel,
-              nextStep: this.#currentStep(ts),
-              nextPlayerId: this.#currentPlayerId(ts),
+              level: r.sound.lockedLevel,
+              nextStep: this.#runStep(ts, r),
             });
           }
         } else {
-          ts.sound.holdTicks = 0;
+          r.sound.holdTicks = 0;
         }
       } else if (step === "mic") {
-        ts.mic.flashing = false;
-        ts.mic.hideAt = null;
+        r.mic.flashing = false;
+        r.mic.hideAt = null;
         events.push({ kind: "micHide", at: dueAt, teamId: ts.teamId, playerId: pid });
       } else if (step === "deck") {
-        ts.deck.fileOrder = this.#shuffle(MirrorData.files.map((_, i) => i), this.#seedRng);
-        ts.deck.reshuffles += 1;
-        ts.deck.nextReshuffleAt = dueAt + D.reshuffleTicks * tickMs;
+        r.deck.fileOrder = this.#shuffle(MirrorData.files.map((_, i) => i), this.#seedRng);
+        r.deck.reshuffles += 1;
+        r.deck.nextReshuffleAt = dueAt + D.reshuffleTicks * tickMs;
         events.push({
           kind: "deckReshuffle",
           at: dueAt,
           teamId: ts.teamId,
           playerId: pid,
-          fileOrder: ts.deck.fileOrder.slice(),
-          reshuffles: ts.deck.reshuffles,
+          fileOrder: r.deck.fileOrder.slice(),
+          reshuffles: r.deck.reshuffles,
         });
       } else if (step === "qa") {
         const res = this.timeoutQa(pid, { elapsedSeconds: el, now: dueAt });
@@ -1540,9 +1674,9 @@ class SetupCrew {
           playerId: pid,
           penaltyAdded: res.penaltyAdded,
           penalties: res.penalties,
+          teamPenalties: res.teamPenalties,
           stepDone: res.stepDone,
           nextStep: res.nextStep,
-          nextPlayerId: res.nextPlayerId,
         });
       } else {
         break;
@@ -1552,74 +1686,87 @@ class SetupCrew {
     return { ok: true, teamId: ts.teamId, events };
   }
 
-  /* Read-only snapshot of Setup step state for screen rendering. */
-  setupViewFor(teamOrId, now = null) {
+  /* Read-only snapshot of one Setup player's own steps (the lead run for a non-Setup viewer), plus crew progress. */
+  setupViewFor(teamOrId, now = null, playerOrId = null) {
     const ts = this.#teams.get(idOf(teamOrId));
     if (!ts) return null;
+    const r = this.#viewRun(ts, playerOrId);
+    if (!r) return null;
     const tickMs = MirrorData.timers.tickMs;
     const S = MirrorData.sound;
     const Q = MirrorData.qa;
     const hasNow = typeof now === "number" && Number.isFinite(now);
 
     const isFlashing = Boolean(
-      ts.mic.flashing && (ts.mic.hideAt === null || !hasNow || now < ts.mic.hideAt)
+      r.mic.flashing && (r.mic.hideAt === null || !hasNow || now < r.mic.hideAt)
     );
-    const micSeqLen = ts.mic.sequence ? ts.mic.sequence.length : 0;
-    const micSecsLeft = isFlashing && ts.mic.hideAt !== null && hasNow
-      ? Math.max(0, (ts.mic.hideAt - now) / 1000)
+    const micSeqLen = r.mic.sequence ? r.mic.sequence.length : 0;
+    const micSecsLeft = isFlashing && r.mic.hideAt !== null && hasNow
+      ? Math.max(0, (r.mic.hideAt - now) / 1000)
       : 0;
 
     const totalQaMs = Q.countdownTicks * tickMs;
-    const qaMsLeft = ts.qa.itemDeadlineAt !== null && hasNow
-      ? Math.max(0, Math.min(totalQaMs, ts.qa.itemDeadlineAt - now))
+    const qaMsLeft = r.qa.itemDeadlineAt !== null && hasNow
+      ? Math.max(0, Math.min(totalQaMs, r.qa.itemDeadlineAt - now))
       : totalQaMs;
     const qaTicksLeft = Math.max(0, Math.min(Q.countdownTicks, Math.ceil(qaMsLeft / tickMs)));
+    const isOwn = playerOrId !== null && playerOrId !== undefined && this.#runOf(ts, playerOrId) === r;
 
     return {
       teamId: ts.teamId,
-      currentStep: this.#currentStep(ts),
-      currentPlayerId: this.#currentPlayerId(ts),
+      playerId: r.playerId,
+      isOwnRun: isOwn,
+      currentStep: this.#runStep(ts, r),
+      currentPlayerId: r.playerId,
+      stepIndex: r.stepIndex,
+      completedSteps: r.completedSteps.slice(),
+      penalties: r.penalties,
+      teamPenalties: this.#teamPenalties(ts),
+      allDone: this.#allDone(ts),
       wrappedUp: ts.wrappedUp,
+      crew: this.#crewProgress(ts),
+      cables: { connected: r.cables.connected.slice(), sparks: r.cables.sparks },
       sound: {
-        level: ts.sound.level,
-        holdTicks: ts.sound.holdTicks,
-        holdSeconds: (ts.sound.holdTicks * tickMs) / 1000,
+        level: r.sound.level,
+        holdTicks: r.sound.holdTicks,
+        holdSeconds: (r.sound.holdTicks * tickMs) / 1000,
         holdTargetSeconds: S.holdSeconds,
-        holdProgress: Math.min(1, ts.sound.holdTicks / S.holdTicks),
-        inZone: ts.sound.level >= S.greenMin && ts.sound.level <= S.greenMax,
-        locked: ts.sound.locked,
-        lockedLevel: ts.sound.lockedLevel,
-        feedbacks: ts.sound.feedbacks,
-        spikesTriggered: ts.sound.spikesTriggered,
+        holdProgress: Math.min(1, r.sound.holdTicks / S.holdTicks),
+        inZone: r.sound.level >= S.greenMin && r.sound.level <= S.greenMax,
+        locked: r.sound.locked,
+        lockedLevel: r.sound.lockedLevel,
+        feedbacks: r.sound.feedbacks,
+        spikesTriggered: r.sound.spikesTriggered,
       },
       mic: {
-        round: ts.mic.round,
-        index: ts.mic.index,
+        round: r.mic.round,
+        index: r.mic.index,
         length: micSeqLen,
         flashing: isFlashing,
-        sequence: isFlashing && ts.mic.sequence ? ts.mic.sequence.slice() : null,
-        tappedMics: ts.mic.sequence ? ts.mic.sequence.slice(0, ts.mic.index) : [],
-        done: ts.mic.done,
-        wrongs: ts.mic.wrongs,
-        hideAt: ts.mic.hideAt,
+        sequence: isFlashing && r.mic.sequence ? r.mic.sequence.slice() : null,
+        tappedMics: r.mic.sequence ? r.mic.sequence.slice(0, r.mic.index) : [],
+        done: r.mic.done,
+        wrongs: r.mic.wrongs,
+        hideAt: r.mic.hideAt,
         secondsLeft: micSecsLeft,
       },
       deck: {
-        fileOrder: ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null,
-        filesTried: ts.deck.filesTried.slice(),
-        grabbed: ts.deck.grabbed,
-        reshuffles: ts.deck.reshuffles,
-        nextReshuffleAt: ts.deck.nextReshuffleAt,
+        fileOrder: r.deck.fileOrder ? r.deck.fileOrder.slice() : null,
+        filesTried: r.deck.filesTried.slice(),
+        grabbed: r.deck.grabbed,
+        reshuffles: r.deck.reshuffles,
+        nextReshuffleAt: r.deck.nextReshuffleAt,
       },
       qa: {
-        index: ts.qa.index,
-        total: ts.qa.order ? ts.qa.order.length : 0,
-        itemIndex: (ts.qa.order && ts.qa.index < ts.qa.order.length) ? ts.qa.order[ts.qa.index] : null,
-        right: ts.qa.right,
-        wrong: ts.qa.wrong,
-        timeouts: ts.qa.timeouts,
-        done: ts.qa.done,
-        itemDeadlineAt: ts.qa.itemDeadlineAt,
+        order: r.qa.order ? r.qa.order.slice() : null,
+        index: r.qa.index,
+        total: r.qa.order ? r.qa.order.length : 0,
+        itemIndex: (r.qa.order && r.qa.index < r.qa.order.length) ? r.qa.order[r.qa.index] : null,
+        right: r.qa.right,
+        wrong: r.qa.wrong,
+        timeouts: r.qa.timeouts,
+        done: r.qa.done,
+        itemDeadlineAt: r.qa.itemDeadlineAt,
         secondsLeft: qaMsLeft / 1000,
         ticksLeft: qaTicksLeft,
         lowWarning: qaMsLeft <= Q.lowWarningTicks * tickMs,
@@ -1628,61 +1775,27 @@ class SetupCrew {
     };
   }
 
+  /* Team summary: crew progress, every run, averaged penalties, and steps every Setup player has finished. */
   teamState(teamOrId) {
     const ts = this.#teams.get(idOf(teamOrId));
     if (!ts) return null;
+    const steps = MirrorData.setupSteps;
     return {
       teamId: ts.teamId,
       currentStep: this.#currentStep(ts),
       currentPlayerId: this.#currentPlayerId(ts),
       slots: ts.slots.map(s => ({ ...s, steps: s.steps.slice() })),
       danceIds: ts.danceIds.slice(),
-      stepIndex: ts.stepIndex,
       wrappedUp: ts.wrappedUp,
-      penalties: ts.penalties,
-      penaltiesAdded: ts.penaltiesAdded,
-      qaRecovered: ts.qaRecovered,
-      stepStartedAt: ts.stepStartedAt,
-      botHiccups: ts.botHiccups,
-      completedSteps: ts.completedSteps.slice(),
-      cables: { connected: ts.cables.connected.slice(), sparks: ts.cables.sparks, bag: ts.cables.bag.slice() },
-      sound: {
-        locked: ts.sound.locked,
-        feedbacks: ts.sound.feedbacks,
-        spikesRolled: ts.sound.spikesRolled,
-        level: ts.sound.level,
-        holdTicks: ts.sound.holdTicks,
-        nextTickAt: ts.sound.nextTickAt,
-        spikeAt: ts.sound.spikeAt,
-        spikeBoost: ts.sound.spikeBoost,
-        spikesTriggered: ts.sound.spikesTriggered,
-        lockedLevel: ts.sound.lockedLevel,
-      },
-      mic: {
-        round: ts.mic.round,
-        index: ts.mic.index,
-        sequence: ts.mic.sequence ? ts.mic.sequence.slice() : null,
-        done: ts.mic.done,
-        wrongs: ts.mic.wrongs,
-        hideAt: ts.mic.hideAt,
-        flashing: ts.mic.flashing,
-      },
-      deck: {
-        fileOrder: ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null,
-        filesTried: ts.deck.filesTried.slice(),
-        grabbed: ts.deck.grabbed,
-        reshuffles: ts.deck.reshuffles,
-        nextReshuffleAt: ts.deck.nextReshuffleAt,
-      },
-      qa: {
-        order: ts.qa.order ? ts.qa.order.slice() : null,
-        index: ts.qa.index,
-        right: ts.qa.right,
-        wrong: ts.qa.wrong,
-        timeouts: ts.qa.timeouts,
-        done: ts.qa.done,
-        itemDeadlineAt: ts.qa.itemDeadlineAt,
-      },
+      allDone: this.#allDone(ts),
+      allDoneAt: ts.allDoneAt,
+      penalties: this.#teamPenalties(ts),
+      penaltiesAdded: this.#avg(ts, "penaltiesAdded"),
+      qaRecovered: this.#avg(ts, "qaRecovered"),
+      botHiccups: ts.runs.reduce((sum, r) => sum + r.botHiccups, 0),
+      completedSteps: steps.filter(step => ts.runs.length > 0 && ts.runs.every(r => r.completedSteps.includes(step))),
+      crew: this.#crewProgress(ts),
+      runs: ts.runs.map(copySetupRun),
     };
   }
 
@@ -1702,52 +1815,9 @@ class SetupCrew {
         teamId: ts.teamId,
         slots: ts.slots.map(s => ({ ...s, steps: s.steps.slice() })),
         danceIds: ts.danceIds.slice(),
-        stepIndex: ts.stepIndex,
         wrappedUp: ts.wrappedUp,
-        penalties: ts.penalties,
-        penaltiesAdded: ts.penaltiesAdded,
-        qaRecovered: ts.qaRecovered,
-        stepStartedAt: ts.stepStartedAt,
-        botHiccups: ts.botHiccups,
-        completedSteps: ts.completedSteps.slice(),
-        cables: { connected: ts.cables.connected.slice(), sparks: ts.cables.sparks, bag: ts.cables.bag.slice() },
-        sound: {
-          locked: ts.sound.locked,
-          feedbacks: ts.sound.feedbacks,
-          spikesRolled: ts.sound.spikesRolled,
-          level: ts.sound.level,
-          holdTicks: ts.sound.holdTicks,
-          nextTickAt: ts.sound.nextTickAt,
-          spikeAt: ts.sound.spikeAt,
-          spikeBoost: ts.sound.spikeBoost,
-          spikesTriggered: ts.sound.spikesTriggered,
-          lockedLevel: ts.sound.lockedLevel,
-        },
-        mic: {
-          round: ts.mic.round,
-          index: ts.mic.index,
-          sequence: ts.mic.sequence ? ts.mic.sequence.slice() : null,
-          done: ts.mic.done,
-          wrongs: ts.mic.wrongs,
-          hideAt: ts.mic.hideAt,
-          flashing: ts.mic.flashing,
-        },
-        deck: {
-          fileOrder: ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null,
-          filesTried: ts.deck.filesTried.slice(),
-          grabbed: ts.deck.grabbed,
-          reshuffles: ts.deck.reshuffles,
-          nextReshuffleAt: ts.deck.nextReshuffleAt,
-        },
-        qa: {
-          order: ts.qa.order ? ts.qa.order.slice() : null,
-          index: ts.qa.index,
-          right: ts.qa.right,
-          wrong: ts.qa.wrong,
-          timeouts: ts.qa.timeouts,
-          done: ts.qa.done,
-          itemDeadlineAt: ts.qa.itemDeadlineAt,
-        },
+        allDoneAt: ts.allDoneAt,
+        runs: ts.runs.map(copySetupRun),
       })),
     };
   }
@@ -1763,67 +1833,30 @@ class SetupCrew {
     sc.#started = !!data.started;
     sc.#showtimeStartAt = typeof data.showtimeStartAt === "number" ? data.showtimeStartAt : null;
     for (const td of (data.teams || [])) {
+      const slots = (td.slots || []).map(s => ({
+        slotIndex: s.slotIndex,
+        playerId: s.playerId,
+        name: s.name,
+        isBot: !!s.isBot,
+        steps: MirrorData.setupSteps.slice(),
+      }));
+      // New saves hold one run per Setup player; old saves hold one shared team copy, given to every slot.
+      const runs = Array.isArray(td.runs)
+        ? slots.map(s => loadSetupRun(td.runs.find(x => x && x.playerId === s.playerId), s.playerId))
+        : slots.map(s => loadSetupRun(td, s.playerId));
       const ts = {
         teamId: td.teamId,
-        slots: (td.slots || []).map(s => ({
-          slotIndex: s.slotIndex,
-          playerId: s.playerId,
-          name: s.name,
-          isBot: !!s.isBot,
-          steps: (s.steps || []).slice(),
-        })),
+        slots,
         danceIds: (td.danceIds || []).slice(),
-        stepIndex: td.stepIndex || 0,
         wrappedUp: !!td.wrappedUp,
-        penalties: td.penalties || 0,
-        penaltiesAdded: td.penaltiesAdded || 0,
-        qaRecovered: td.qaRecovered || 0,
-        stepStartedAt: td.stepStartedAt || 0,
-        botHiccups: td.botHiccups || 0,
-        completedSteps: (td.completedSteps || []).slice(),
-        cables: {
-          connected: ((td.cables && td.cables.connected) || []).slice(),
-          sparks: (td.cables && td.cables.sparks) || 0,
-          bag: ((td.cables && td.cables.bag) || []).slice(),
-        },
-        sound: {
-          locked: !!(td.sound && td.sound.locked),
-          feedbacks: (td.sound && td.sound.feedbacks) || 0,
-          spikesRolled: (td.sound && td.sound.spikesRolled) || 0,
-          level: (td.sound && typeof td.sound.level === "number") ? td.sound.level : MirrorData.sound.start,
-          holdTicks: (td.sound && td.sound.holdTicks) || 0,
-          nextTickAt: (td.sound && typeof td.sound.nextTickAt === "number") ? td.sound.nextTickAt : null,
-          spikeAt: (td.sound && typeof td.sound.spikeAt === "number") ? td.sound.spikeAt : null,
-          spikeBoost: (td.sound && td.sound.spikeBoost) || 0,
-          spikesTriggered: (td.sound && td.sound.spikesTriggered) || 0,
-          lockedLevel: (td.sound && typeof td.sound.lockedLevel === "number") ? td.sound.lockedLevel : null,
-        },
-        mic: {
-          round: (td.mic && td.mic.round) || 0,
-          index: (td.mic && td.mic.index) || 0,
-          sequence: td.mic && Array.isArray(td.mic.sequence) ? td.mic.sequence.slice() : null,
-          done: !!(td.mic && td.mic.done),
-          wrongs: (td.mic && td.mic.wrongs) || 0,
-          hideAt: (td.mic && typeof td.mic.hideAt === "number") ? td.mic.hideAt : null,
-          flashing: !!(td.mic && td.mic.flashing),
-        },
-        deck: {
-          fileOrder: td.deck && Array.isArray(td.deck.fileOrder) ? td.deck.fileOrder.slice() : null,
-          filesTried: ((td.deck && td.deck.filesTried) || []).slice(),
-          grabbed: !!(td.deck && td.deck.grabbed),
-          reshuffles: (td.deck && td.deck.reshuffles) || 0,
-          nextReshuffleAt: (td.deck && typeof td.deck.nextReshuffleAt === "number") ? td.deck.nextReshuffleAt : null,
-        },
-        qa: {
-          order: td.qa && Array.isArray(td.qa.order) ? td.qa.order.slice() : null,
-          index: (td.qa && td.qa.index) || 0,
-          right: (td.qa && td.qa.right) || 0,
-          wrong: (td.qa && td.qa.wrong) || 0,
-          timeouts: (td.qa && td.qa.timeouts) || 0,
-          done: !!(td.qa && td.qa.done),
-          itemDeadlineAt: (td.qa && typeof td.qa.itemDeadlineAt === "number") ? td.qa.itemDeadlineAt : null,
-        },
+        allDoneAt: null,
+        runs,
       };
+      if (typeof td.allDoneAt === "number" && Number.isFinite(td.allDoneAt)) {
+        ts.allDoneAt = td.allDoneAt;
+      } else if (runs.length && runs.every(r => r.stepIndex >= MirrorData.setupSteps.length)) {
+        ts.allDoneAt = Math.max(...runs.map(r => r.stepStartedAt));
+      }
       sc.#teams.set(ts.teamId, ts);
       for (const slot of ts.slots) {
         sc.#playerIndex.set(slot.playerId, {
@@ -2128,6 +2161,26 @@ class DanceCrew {
       return { ...res, hit: true, stray: false, dir, noteId: best.id };
     }
 
+    // Wrong color: a note of another color is in the hit window. It counts exactly like a miss (-2) and is used up.
+    let other = null;
+    let od = Infinity;
+    for (const n of rec.chart.notes) {
+      if (n.judged || n.dir === dir) continue;
+      const d = Math.abs(atTick - (n.t0 + D.travelTicks));
+      if (d < od) {
+        od = d;
+        other = n;
+      }
+    }
+    if (other && od <= D.goodWindowTicks) {
+      other.judged = "miss";
+      other.judgedAt = atTick;
+      rec.stumbleUntilTick = atTick + D.stumbleTicks;
+      this.#pruneJudged(rec.chart, atTick);
+      const res = this.noteMiss(playerOrId, { elapsedSeconds: elSec });
+      return { ...res, hit: false, stray: false, miss: true, wrongKey: true, dir, noteId: other.id };
+    }
+
     rec.stumbleUntilTick = atTick + D.stumbleTicks;
     this.#pruneJudged(rec.chart, atTick);
     const res = this.strayPress(playerOrId, { elapsedSeconds: elSec });
@@ -2430,6 +2483,7 @@ class DanceCrew {
       visibleNotes.push({
         id: n.id,
         dir: n.dir,
+        color: D.noteColors[n.dir],
         t0: n.t0,
         judged: n.judged,
         judgedAt: n.judgedAt,

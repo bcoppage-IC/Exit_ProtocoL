@@ -108,8 +108,9 @@ function act(g, T, d) {
         const role = t.roleOf(h.id);
         if (role === "setup") {
           if (t.isSetupTurn(h.id)) {
-            const st = t.setupTeamState(team);
-            const step = t.setupStep(team);
+            const tst = t.setupTeamState(team);
+            const st = tst ? tst.runs.find(x => x.playerId === h.id) : null; // this player's own copy of the steps
+            const step = t.setupStep(team, h.id);
             if (step === "cables" && st) {
               const rem = EP.MirrorData.ports.filter(p => !st.cables.connected.includes(p));
               if (rem.length) {
@@ -126,12 +127,12 @@ function act(g, T, d) {
               return "mirrorMic " + g.mirrorMicTap(h.id, tap).ok;
             } else if (step === "deck") {
               const wrongFiles = EP.MirrorData.files.map((f, i) => ({ f, i })).filter(x => !x.f.correct && !(st && st.deck.filesTried.includes(x.i)));
-              const res = r < 0.2 ? g.mirrorReshuffleDeck(team)
+              const res = r < 0.2 ? g.mirrorReshuffleDeck(team, {}, h.id)
                 : (r < 0.4 && wrongFiles.length) ? g.mirrorPickFile(h.id, wrongFiles[0].f.name)
                 : g.mirrorPickFile(h.id, EP.MirrorData.files.find(f => f.correct).name);
               return "mirrorDeck " + res.ok;
             } else if (step === "qa") {
-              const qa = t.currentQaFor(team);
+              const qa = t.currentQaFor(team, h.id);
               if (qa) {
                 const res = r < 0.2 ? g.mirrorTimeoutQa(h.id)
                   : r < 0.4 ? g.mirrorAnswerQa(h.id, (qa.correctIndex + 1) % qa.options.length)
@@ -468,7 +469,8 @@ console.log("-- 5. Mid-Q&A, mid-Sound-hold, and mid-Mic-flash reload");
 
   // (c) Mid-Q&A save & reload
   const { g: gQaA, T: TQaA, team: tQa } = findSetupHumanGame(740, { team0Humans: true });
-  const curPid = () => gQaA.round.trial.setupCurrentPlayerId(tQa);
+  const qaPid = gQaA.mirrorSetupSlots(tQa)[0].playerId; // plays their own copy of the steps
+  const curPid = () => qaPid;
   for (const port of EP.MirrorData.ports) gQaA.mirrorCableHit(curPid(), port);
   gQaA.mirrorSoundHeld(curPid());
   for (let r = 0; r < EP.MirrorData.mic.roundLengths.length; r++) {
@@ -477,7 +479,7 @@ console.log("-- 5. Mid-Q&A, mid-Sound-hold, and mid-Mic-flash reload");
       TQaA.now = mv.mic.hideAt;
       gQaA.tick(TQaA.now);
     }
-    for (const n of gQaA.round.trial.micSequenceFor(tQa)) gQaA.mirrorMicTap(curPid(), n);
+    for (const n of gQaA.round.trial.micSequenceFor(tQa, qaPid)) gQaA.mirrorMicTap(curPid(), n);
   }
   gQaA.mirrorPickFile(curPid(), EP.MirrorData.files.find(f => f.correct).name);
   const qaOwnerId = curPid();

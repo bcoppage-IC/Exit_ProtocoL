@@ -521,7 +521,7 @@ function runFullGame(EP, seed) {
 
   // Per-level scratch state for the driver (keyed by level, never stored in game)
   const splitDone = new Set();
-  const mirrorRememberedMic = new Map(); // teamId -> last flashed sequence
+  const mirrorRememberedMic = new Map(); // playerId -> last flashed sequence of that player's own mic check
   const mirrorDanceLastHit = new Map();  // playerId -> note key
   const geekWrongTried = new Set();      // playerId + "|" + puzzleId
   const geekSkipped = new Set();
@@ -691,13 +691,13 @@ function runFullGame(EP, seed) {
               if (role === "setup") {
                 const sv = g.mirrorSetupView(h.id, T.now);
                 if (sv && sv.mic && sv.mic.flashing && sv.mic.sequence) {
-                  mirrorRememberedMic.set(sv.teamId, sv.mic.sequence.slice());
+                  mirrorRememberedMic.set(h.id, sv.mic.sequence.slice());
                 }
                 if (sv && !sv.wrappedUp && sv.currentPlayerId === h.id) {
                   const step = sv.currentStep;
                   if (step === "cables") {
-                    const st = g.mirrorSetupTeam(sv.teamId);
-                    const rem = EP.MirrorData.ports.filter(p => !st.cables.connected.includes(p));
+                    // Every Setup player has their own copy of the steps: read this player's own cables.
+                    const rem = EP.MirrorData.ports.filter(p => !sv.cables.connected.includes(p));
                     if (rem.length && g.mirrorCableHit(h.id, rem[0]).ok) rep.humanActions += 1;
                   } else if (step === "sound") {
                     const lvl = sv.sound.level;
@@ -707,7 +707,7 @@ function runFullGame(EP, seed) {
                       if (g.mirrorSoundAdjust(h.id, -10).ok) rep.humanActions += 1;
                     }
                   } else if (step === "mic") {
-                    const seq = mirrorRememberedMic.get(sv.teamId);
+                    const seq = mirrorRememberedMic.get(h.id);
                     if (!sv.mic.flashing && seq && sv.mic.index < seq.length) {
                       if (g.mirrorMicTap(h.id, seq[sv.mic.index]).ok) rep.humanActions += 1;
                     }

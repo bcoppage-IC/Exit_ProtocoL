@@ -412,6 +412,8 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .mirror-step-state{font-family:var(--mono);font-size:.85rem;color:var(--muted)}
 .mirror-step-row.now .mirror-step-state{color:var(--gold);font-weight:700}
 .mirror-step-row.done .mirror-step-state{color:var(--ok);font-weight:700}
+#mirrorStepChecklist{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.mirror-crew-row .mirror-step-owner{font-family:var(--mono);font-size:.85rem}
 .mirror-hiccup{font-family:var(--mono);font-size:.92rem;color:var(--bad);margin-top:6px}
 .mirror-wait{border-color:var(--sky)}
 .dpanel{border-color:var(--pink)}
@@ -464,6 +466,17 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .dkey{width:52px;height:52px;border:3px solid var(--edge);border-radius:12px;background:var(--frame3);color:var(--ink);font-size:1.5rem;line-height:1}
 .dkey:hover:not(:disabled){filter:brightness(1.18)}
 .dkey.hit{border-color:var(--ok);color:var(--ok)}
+.dlegend{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px 12px;font-family:var(--mono);font-size:.8rem;margin-top:4px}
+.dleg{display:inline-flex;align-items:center;gap:5px}
+.ddot{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--edge)}
+.dlane .dtarget{position:absolute;left:10%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%);border:3px dashed var(--gold);border-radius:50%;background:transparent}
+.dlane .dtrack{position:absolute;left:10%;right:0;top:0;bottom:0}
+.note.dnote{width:36px;height:36px;border-radius:50%;border:3px solid var(--edge);display:flex;align-items:center;justify-content:center;font-size:1rem;color:#10131a}
+.c-red{background:#e5484d}.c-blue{background:#3e8bff}.c-green{background:#3fb950}.c-yellow{background:#f2c84b}
+.dkey.c-red,.dkey.c-blue,.dkey.c-green,.dkey.c-yellow{color:#10131a}
+.note.dnote.jperfect{box-shadow:0 0 12px var(--ok);color:#10131a}
+.note.dnote.jgood{box-shadow:0 0 8px var(--gold);color:#10131a}
+.note.dnote.jmiss{opacity:.3;color:#10131a}
 .combo{font-family:var(--px);font-weight:700;color:var(--gold)}
 .dance-stats{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .dance-stat{font-family:var(--mono);font-size:.85rem;color:var(--muted);background:#141922;border:2px solid var(--edge);border-radius:8px;padding:3px 8px}

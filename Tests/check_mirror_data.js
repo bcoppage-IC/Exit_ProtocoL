@@ -57,16 +57,7 @@ if (d) {
     d.setupSteps && d.setupSteps.join(", "),
   );
 
-  const splitKeys = d.setupSplits ? Object.keys(d.setupSplits).sort() : [];
-  expect("setupSplits covers 1, 2, and 3 players", JSON.stringify(splitKeys) === JSON.stringify(["1", "2", "3"]), splitKeys.join(", "));
-  const splitsValid = ["1", "2", "3"].every(k => {
-    const groups = d.setupSplits && d.setupSplits[k];
-    if (!Array.isArray(groups) || groups.length !== Number(k)) return false;
-    if (groups.some(g => !Array.isArray(g) || g.length === 0)) return false;
-    const flat = groups.flat();
-    return flat.length === 5 && JSON.stringify(flat) === JSON.stringify(d.setupSteps);
-  });
-  expect("Each split covers all 5 steps exactly once in order", splitsValid);
+  expect("No setup step split (every Setup player does all 5 steps)", d.setupSplits === undefined);
 
   const timersValid = d.timers
     && d.timers.tickMs === 250

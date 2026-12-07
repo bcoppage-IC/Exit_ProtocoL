@@ -1674,18 +1674,18 @@ class Game {
     });
   }
   mirrorMiss(playerOrId) { return this._mirrorCall(t => t.miss(playerOrId)); }
-  mirrorNextCable(teamOrId) { return this._mirrorCall(t => t.nextCable(teamOrId)); }
-  mirrorReturnCable(teamOrId, port) { return this._mirrorCall(t => t.returnCable(teamOrId, port)); }
+  mirrorNextCable(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextCable(teamOrId, playerOrId)); }
+  mirrorReturnCable(teamOrId, port, playerOrId = null) { return this._mirrorCall(t => t.returnCable(teamOrId, port, playerOrId)); }
   mirrorCableHit(playerOrId, port, opts) { return this._mirrorCall(t => t.cableHit(playerOrId, port, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId }); }
   mirrorCableMiss(playerOrId, port, opts) { return this._mirrorCall(t => t.cableMiss(playerOrId, port, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
-  mirrorNextSoundSpike(teamOrId) { return this._mirrorCall(t => t.nextSoundSpike(teamOrId)); }
-  mirrorNextSoundJitter(teamOrId) { return this._mirrorCall(t => t.nextSoundJitter(teamOrId)); }
+  mirrorNextSoundSpike(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextSoundSpike(teamOrId, playerOrId)); }
+  mirrorNextSoundJitter(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextSoundJitter(teamOrId, playerOrId)); }
   mirrorSoundAdjust(playerOrId, delta, opts) { return this._mirrorCall(t => t.soundAdjust(playerOrId, delta, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorSoundHeld(playerOrId, opts) { return this._mirrorCall(t => t.soundHeld(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId }); }
   mirrorSoundFeedback(playerOrId, opts) { return this._mirrorCall(t => t.soundFeedback(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorMicTap(playerOrId, micNumber, opts) { return this._mirrorCall(t => t.micTap(playerOrId, micNumber, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorPickFile(playerOrId, fileIndexOrName, opts) { return this._mirrorCall(t => t.pickFile(playerOrId, fileIndexOrName, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
-  mirrorReshuffleDeck(teamOrId, opts) { return this._mirrorCall(t => t.reshuffleDeck(teamOrId, this._mirrorElapsedOpts(opts))); }
+  mirrorReshuffleDeck(teamOrId, opts, playerOrId = null) { return this._mirrorCall(t => t.reshuffleDeck(teamOrId, this._mirrorElapsedOpts(opts), playerOrId)); }
   mirrorAnswerQa(playerOrId, answerIndex, opts) { return this._mirrorCall(t => t.answerQa(playerOrId, answerIndex, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorTimeoutQa(playerOrId, opts) { return this._mirrorCall(t => t.timeoutQa(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorWrapUp(playerOrId, opts = {}) { return this._mirrorCall(t => t.wrapUp(playerOrId, { ...this._mirrorSetupOpts(playerOrId, opts), ...this._mirrorLeftOpts(opts) }), { setupActor: playerOrId, checkClose: true }); }
@@ -1713,13 +1713,14 @@ class Game {
     const t = this.round && this.round.trial;
     if (!(t instanceof Trial.MirrorTrial)) return null;
     let team = null;
+    let player = null;
     if (this.teams.includes(playerOrId)) team = playerOrId;
-    else if (this.players.includes(playerOrId)) team = this.teamOf(playerOrId);
+    else if (this.players.includes(playerOrId)) { player = playerOrId; team = this.teamOf(playerOrId); }
     else {
-      const pl = this.players.find(p => p.id === playerOrId);
-      team = pl ? this.teamOf(pl) : this.teams.find(tm => tm.id === playerOrId) || null;
+      player = this.players.find(p => p.id === playerOrId) || null;
+      team = player ? this.teamOf(player) : this.teams.find(tm => tm.id === playerOrId) || null;
     }
-    return team ? t.setupViewFor(team, now) : null;
+    return team ? t.setupViewFor(team, now, player) : null;
   }
   mirrorDanceTeam(teamOrId) { const t = this.round && this.round.trial; return t instanceof Trial.MirrorTrial ? t.danceTeamState(teamOrId) : null; }
   mirrorDanceView(playerOrId, now = this.now()) { const t = this.round && this.round.trial; return t instanceof Trial.MirrorTrial ? t.danceViewFor(playerOrId, now) : null; }
