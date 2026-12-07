@@ -9,7 +9,7 @@
   /* opts:
      - game: Game instance
      - me: Player instance
-     - state: mutable UI state object (gwPuzzle, gwFill, gwMsg, gwMark)
+     - state: mutable UI state object (gwPuzzle, gwFill, gwMsg, gwMark, gwPend)
      - onRender: () => void
      - header: () => string
      - costHint: () => string */
@@ -39,6 +39,15 @@
       state.gwMsg = "";
     }
     if (!puzzle) { state.gwPuzzle = null; state.gwFill = []; }
+
+    /* Online, Check answers at once with a pending reply (no "correct" yet). Once the rules'
+       state comes back, the counts show the result: one more solved is right, one more
+       mistake is wrong. */
+    const pend = state.gwPend;
+    if (pend) {
+      if (view.solved > pend.solved) { state.gwPend = null; state.gwMark = "right"; }
+      else if (view.mistakes > pend.mistakes) { state.gwPend = null; state.gwMark = "wrong"; }
+    }
     const fill = state.gwFill || [];
     const used = new Set(fill.filter(x => x !== null));
     const filledCount = fill.filter(x => x !== null).length;
@@ -143,6 +152,7 @@ ${body}`;
         if (!r.ok) { state.gwMsg = r.reason; opts.onRender(); return; }
         state.gwMsg = "";
         state.gwMark = null;
+        state.gwPend = null;
         state.gwFocus = { kind: "head" };
         opts.onRender();
       };
@@ -159,12 +169,19 @@ ${body}`;
           return;
         }
         state.gwMsg = "";
+        if (r.pending) {
+          state.gwPend = { solved: cur.solved, mistakes: cur.mistakes };
+          state.gwMark = null;
+          opts.onRender();
+          return;
+        }
+        state.gwPend = null;
         state.gwMark = r.correct ? "right" : "wrong";
         if (!r.correct) clearMarkLater();
         opts.onRender();
       };
 
-      if (state.gwMark === "right") clearMarkLater();
+      if (state.gwMark) clearMarkLater();
 
       /* Focus after a render lands on a tile or blank, never on Check. */
       const f = state.gwFocus;
