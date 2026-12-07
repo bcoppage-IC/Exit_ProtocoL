@@ -209,6 +209,6 @@ const ROLE_BRIEF={
   contra:{lead:1,lines:["So. You don't trust the system either. Good. I'm SYS-ADMIN 02.","From the Breakout Room you can sabotage a teammate. The first one each round costs 1 heart and drains 2 points.","At every all-hands, each teammate can accuse one person. Get caught and that round does not count. You cannot sabotage on any team next round, and never again on the team that caught you.","Your secret path is Exploit: 3 sabotage rounds nobody catches. Each uncaught round also pays +1 point, up to 2. Stay calm. Your Composure caps at 4."],face:"Initiative +2 · Grit +2",weak:"Composure caps at 4",watch:"Don't be the one who's always near the Breakout Room."}};
 const HOST_LINES=[
   "Welcome, intern! Rules in a riddle: run alone, room by room, in order. Solve one, pay a point from a stat you pick, place your reward where you like.",
-  "Too many mistakes? You may skip, but the reward slips away. The clock reads 8:30, so don't delay.",
+  "Too many mistakes? You may skip, but the reward slips away. The clock reads 10:00, so don't delay.",
   "Every build begins the same: align your team before you aim. Roll to the room that skates with no wheels."];
 const GIFT_INFO_LINE="Your gift goes to the stat they're glitching in, or else their lowest stat with room. If they can't use all of it, decline, or don't answer in time, your hearts come back.";

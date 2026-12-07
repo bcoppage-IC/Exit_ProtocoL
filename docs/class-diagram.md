@@ -396,12 +396,12 @@ classDiagram
     Level 7 Graduation Gauntlet (Level7Parts.js)
     -int #seed
     -Map #state  per player: current room, room statuses and mistakes, 6 puzzles, keycard, pop-ups, scatter, coin, outcome, ghost room, bot due times
-    +int LEVEL_SECONDS = 510$
+    +int LEVEL_SECONDS = 600$
     +reward(mistakes)$  REWARD_BASE - REWARD_PER_MISTAKE per mistake, never below ROOM_COST
     +registerPuzzle(kind, Class)$  puzzle plug-in: create(rng, opts)$, view(), answer(input, now), botSolve(), tick(now), solved, toJSON(), fromJSON(d)$
     +start(teams, now)  draws every player's puzzles and wild-card picks once (seeded Rng)
     +openRoom(), answer(), settle(payStat, rewardStat), skip(payStat) after 5 mistakes, pressBuzzer()
-    +fireWild(at)  JV pop-ups at 180 s, B scatter and coin at 360 s, once each
+    +fireWild(at)  JV pop-ups at 270 s, B scatter and coin at 450 s, once each
     +nextPuzzleDeadline(now)
     +closePopup(), applyCoin(), ghostRoom(), close(now)
     +outcomeFor(), finished(), byBuzzer(), ghosts()  crown or halo
@@ -631,5 +631,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `base44-setup` (updated from commit `d7a72ff`).
+Made from the rules code on branch `base44-setup` (updated from commit `8b870d2`).
 Update this diagram whenever a class in `rules/` changes.

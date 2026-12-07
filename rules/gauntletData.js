@@ -9,13 +9,13 @@
    unfinished player at fixed times. The trial closes only when LEVEL_SECONDS run out. */
 
 const GAUNTLET = {
-  LEVEL_SECONDS: 510,          // 8:30; closes only when the timer runs out
+  LEVEL_SECONDS: 600,          // 10:00; closes only when the timer runs out
   ROOM_COST: 1,                // paid from a stat the player picks, when settling or skipping a room
   REWARD_BASE: 2,              // reward for a solved room with no mistakes
   REWARD_PER_MISTAKE: 1,       // minus this per mistake in that room
   SKIP_AFTER_MISTAKES: 5,      // a room can be skipped once it has this many mistakes
-  JV_AT_SECONDS: 180,          // wild card JV: the pop-up storm
-  B_AT_SECONDS: 360,           // wild card B: scatter, then the coin flip
+  JV_AT_SECONDS: 270,          // wild card JV: the pop-up storm
+  B_AT_SECONDS: 450,           // wild card B: scatter, then the coin flip
   COIN_POINTS: 2,              // the coin flip gives +2 or -2 to a stat the player picks
   FLASH_MS: 1500,              // Kitchen (Eavesdrop): each word shows this long, one at a time
   POPUPS: [                    // the 5 JV pop-ups; one of them is a trap

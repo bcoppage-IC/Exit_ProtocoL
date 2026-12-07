@@ -511,7 +511,7 @@ const PathTracker = (() => {
 /* PathTracker: second path progress, graduation checks, and locked ending (Step 10).
    Rule code only. No screen code. */
 
-const GRAD_TOTAL = 26, GRAD_MIN = 2;
+const GRAD_TOTAL = 24, GRAD_MIN = 2;
 
 class PathTracker {
   #player;
@@ -7479,13 +7479,13 @@ const GAUNTLET = (() => {
    unfinished player at fixed times. The trial closes only when LEVEL_SECONDS run out. */
 
 const GAUNTLET = {
-  LEVEL_SECONDS: 510,          // 8:30; closes only when the timer runs out
+  LEVEL_SECONDS: 600,          // 10:00; closes only when the timer runs out
   ROOM_COST: 1,                // paid from a stat the player picks, when settling or skipping a room
   REWARD_BASE: 2,              // reward for a solved room with no mistakes
   REWARD_PER_MISTAKE: 1,       // minus this per mistake in that room
   SKIP_AFTER_MISTAKES: 5,      // a room can be skipped once it has this many mistakes
-  JV_AT_SECONDS: 180,          // wild card JV: the pop-up storm
-  B_AT_SECONDS: 360,           // wild card B: scatter, then the coin flip
+  JV_AT_SECONDS: 270,          // wild card JV: the pop-up storm
+  B_AT_SECONDS: 450,           // wild card B: scatter, then the coin flip
   COIN_POINTS: 2,              // the coin flip gives +2 or -2 to a stat the player picks
   FLASH_MS: 1500,              // Kitchen (Eavesdrop): each word shows this long, one at a time
   POPUPS: [                    // the 5 JV pop-ups; one of them is a trap
@@ -8139,7 +8139,7 @@ const GauntletTrial = (() => {
    no reward. Pressing the buzzer (after rooms 1 to 6, before the deadline) finishes the player and
    decides the outcome at that moment: "win" if they pass the graduation checks, else "lose".
    A completed secret path replaces the graduation checks only at the buzzer. Anyone not finished
-   when the 8:30 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
+   when the 10:00 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
    pop-ups, one a trap whose fake close spawns 2 more; nothing else works while one is open) and B
    (scatter to another room, any open puzzle closes but keeps its progress, then a +2 or -2 coin
    the player must place before anything else). Finished players are ghosts (crown or halo).
@@ -9078,7 +9078,7 @@ const Game = (() => {
    The game also starts in intermission, before Level 1.
    startNextRound also gives the quiet heart buff (Part 6) to small teams.
    Level 7: startNextRound (briefing) > advance > graduation: place the 3 final points (autoPlacePoints after 60 s);
-   when everyone has locked in, the Graduation Gauntlet runs on the same step (8:30, rooms, buzzer) > results.
+   when everyone has locked in, the Graduation Gauntlet runs on the same step (10:00, rooms, buzzer) > results.
    Idle (Part 8): any missed Attendance check sets p.idle; any input (activity) clears it. Idle players take no
    optional actions (gifts, answering gifts, accusations, sabotage, votes); the rule classes refuse them.
    Trial costs are paid as normal. Their points are placed when the timer ends, like anyone else's. */
@@ -9128,7 +9128,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
      statsUpdate     after earnings                         ends: unplaced points by the bot rule, finishRound
      graduation      Level 7, placing the 3 final points    ends: unplaced points by the bot rule, the Gauntlet starts
-     gauntlet        Level 7, 510 s Graduation Gauntlet     ends: closeGauntlet (never closes early), results
+     gauntlet        Level 7, 600 s Graduation Gauntlet     ends: closeGauntlet (never closes early), results
    A timer that ends opens the next one from its own deadline (decided), so a game that slept
    catches up exactly as if it never stopped. */
 const TIMER_SECONDS = {
@@ -9141,7 +9141,7 @@ const TIMER_SECONDS = {
   blindBuild: Trial.BlindBuildTrial ? Trial.BlindBuildTrial.TRIAL_SECONDS : 150,
   bugBash: Trial.BugBashTrial ? Trial.BugBashTrial.TRIAL_SECONDS : 150,
   shelter: Trial.FalloutShelterTrial ? Trial.FalloutShelterTrial.TRIAL_SECONDS : 120,
-  gauntlet: Trial.GauntletTrial ? Trial.GauntletTrial.LEVEL_SECONDS : 510,
+  gauntlet: Trial.GauntletTrial ? Trial.GauntletTrial.LEVEL_SECONDS : 600,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -10378,7 +10378,7 @@ class Game {
   }
   /* Level 7 clock: the wild cards are rules, so Game fires them on its own clock; bot actions due
      before each wild card act first (onTickTo), then it fires, then the rest act. `now` is capped
-     at the deadline: nothing happens after the 8:30 runs out. */
+     at the deadline: nothing happens after the 10:00 runs out. */
   _gauntletClock(now) {
     const g = this._gauntletTrial();
     if (!g || !g.started || g.closed) return;
@@ -11444,7 +11444,7 @@ class Game {
 
   /* Level 7 exit (in progress): "win" or "lose" for one player, for the ending cutscenes. The one
      place the exit decision lives, so the win condition can change later. Today it uses the
-     existing graduation checks through Player.wins(): graduates (not Stuck, total 26 or more,
+     existing graduation checks through Player.wins(): graduates (not Stuck, total 24 or more,
      every attribute 2 or more) and not idle, or a completed second path. Once results() has run,
      the locked ending decides. Pure rules: reads only, no screen code, no time, no randomness.
      An unknown player gives null. */

@@ -8,7 +8,7 @@
    no reward. Pressing the buzzer (after rooms 1 to 6, before the deadline) finishes the player and
    decides the outcome at that moment: "win" if they pass the graduation checks, else "lose".
    A completed secret path replaces the graduation checks only at the buzzer. Anyone not finished
-   when the 8:30 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
+   when the 10:00 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
    pop-ups, one a trap whose fake close spawns 2 more; nothing else works while one is open) and B
    (scatter to another room, any open puzzle closes but keeps its progress, then a +2 or -2 coin
    the player must place before anything else). Finished players are ghosts (crown or halo).

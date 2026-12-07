@@ -21,19 +21,19 @@ function mkGame(seed, hooks = {}) {
   const g = new Game({ teams, rng: Rng.seeded(seed), clock: () => clock.now, hooks });
   return { g, ps, clock };
 }
-/* Graduating stats: total 26, every attribute 2 or more, inside every type's maxes. */
-const GRAD = { focus: 7, collab: 4, initiative: 4, grit: 7, composure: 4 };
+/* Graduating stats: total 24, every attribute 2 or more, inside every type's maxes. */
+const GRAD = { focus: 6, collab: 4, initiative: 4, grit: 6, composure: 4 };
 
 console.log("-- 1. exitOutcome follows the graduation checks");
 {
   const { g, ps } = mkGame(90);
   const [a, b, c, d, e, f] = ps;
   a.setAttrsForTest(GRAD);
-  expect("total 26, every attribute 2 or more, not Stuck: win", a.graduates() && g.exitOutcome(a) === "win", a.total());
-  b.setAttrsForTest({ focus: 7, collab: 4, initiative: 5, grit: 9, composure: 1 });
-  expect("one attribute below 2 (total still 26): lose", b.total() >= Player.GRAD_TOTAL && !b.graduates() && g.exitOutcome(b) === "lose", "total " + b.total());
-  c.setAttrsForTest({ focus: 6, collab: 4, initiative: 4, grit: 7, composure: 4 });
-  expect("total 25 (under 26): lose", c.total() === 25 && g.exitOutcome(c) === "lose", c.total());
+  expect("total 24, every attribute 2 or more, not Stuck: win", a.graduates() && g.exitOutcome(a) === "win", a.total());
+  b.setAttrsForTest({ focus: 6, collab: 4, initiative: 5, grit: 8, composure: 1 });
+  expect("one attribute below 2 (total still 24): lose", b.total() >= Player.GRAD_TOTAL && !b.graduates() && g.exitOutcome(b) === "lose", "total " + b.total());
+  c.setAttrsForTest({ focus: 5, collab: 4, initiative: 4, grit: 6, composure: 4 });
+  expect("total 23 (under 24): lose", c.total() === 23 && g.exitOutcome(c) === "lose", c.total());
   d.setAttrsForTest(GRAD); d.glitches = Player.STUCK_AT;
   expect("graduating stats but Stuck: lose", g.exitOutcome(d) === "lose");
   e.setAttrsForTest(GRAD); e.idle = true;

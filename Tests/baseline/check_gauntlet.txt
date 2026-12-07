@@ -1,7 +1,7 @@
 -- 1. Level 7 flow: the Gauntlet starts on the Graduation step once everyone has locked in
 PASS  Level 7 is Graduation Gauntlet: gauntlet, no attribute, not judged
 PASS  Graduation opens with the 60 s placement timer; the Gauntlet waits for the human
-PASS  once everyone has placed, the Gauntlet starts on the same step with the 510 s timer  -> graduation
+PASS  once everyone has placed, the Gauntlet starts on the same step with the 600 s timer  -> graduation
 PASS  if a player never locks in, the 60 s placement timer places their points and starts the Gauntlet from its deadline
 PASS  Level 7 still has only the briefing and graduation steps (no Glitch Report, gift window or Stats Update)
 -- 2. Rooms open only in order
@@ -38,14 +38,14 @@ PASS  a completed secret path does not save an unfinished run: lose at the timeo
 PASS  endings: Contract renewed for every timeout, even with a completed secret path
 PASS  a completed secret path replaces the checks at the buzzer: win, ending <path> complete  -> Lifeline complete
 PASS  ending Graduated for a buzzer win
--- 6. Wild cards: JV at 180 s and B at 360 s, once, never after the deadline
-PASS  at 179 s no pop-ups yet
-PASS  at 180 s the JV storm: 5 pop-ups, each with the same two buttons  -> replyAll,sessionExpired,calendar,ad,rateUs
+-- 6. Wild cards: JV at 270 s and B at 450 s, once, never after the deadline
+PASS  at 269 s no pop-ups yet
+PASS  at 270 s the JV storm: 5 pop-ups, each with the same two buttons  -> replyAll,sessionExpired,calendar,ad,rateUs
 PASS  while a pop-up is open, other actions are refused
 PASS  the trap's fake close spawns 2 more pop-ups (the trap stays)  -> {"ok":true,"closed":false,"spawned":2,"open":7}
 PASS  every pop-up closes; actions work again
 PASS  JV fires only once
-PASS  at 360 s B: scattered to another room, the open puzzle closes (progress kept), a coin to place  -> wellness / -2
+PASS  at 450 s B: scattered to another room, the open puzzle closes (progress kept), a coin to place  -> wellness / -2
 PASS  while the coin is pending, other actions are refused
 PASS  placing the coin applies it to the stat you pick  -> {"ok":true,"stat":"focus","applied":-2}
 PASS  one long sleep: JV and B each fired once for the idle-handed human (5 pop-ups spawned, coin drawn)  -> {"jv":true,"b":true,"seq":5}
@@ -61,7 +61,7 @@ PASS  Stuck players cannot act  -> Stuck players cannot act.
 PASS  at the timeout the idle player becomes a ghost with a halo
 -- 8. Bots: seeded, zero Rng draws, every action before the deadline
 PASS  bot play costs zero Rng draws
-PASS  no bot action after the deadline  -> 213 actions
+PASS  no bot action after the deadline  -> 201 actions
 PASS  typical bots reach the buzzer in time  -> 15 of 15
 PASS  ticked, slept, and results() fast-forward give identical runs and endings
 -- 9. Save and load mid-trial match an uninterrupted run
