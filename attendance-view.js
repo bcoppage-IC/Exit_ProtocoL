@@ -8,7 +8,7 @@
   /* opts.game(): the Game, or null. opts.me(): your Player, or null. opts.onChange(): redraw after a miss. */
   function mount(opts) {
     const el = document.createElement("div");
-    el.className = "board-ov";
+    el.className = "board-ov att-ov";
     el.hidden = true;
     document.body.appendChild(el);
     const live = () => { const G = opts.game(), ME = opts.me(); return G && ME ? { G, ME } : null; };

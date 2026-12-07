@@ -7515,6 +7515,115 @@ async function displayFixesCases() {
   }
 }
 
+/* Attendance popup stacking order: with Ready Check (or any step dialog) open, "Still there?" is on top. */
+async function attendanceStackingCases() {
+  const res = w.eval(`(() => {
+    const probes = [];
+    try {
+      let simNow = 31000000;
+      const p0 = new EP.Player({ id: 0, name: "AttStackA", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const p1 = new EP.Player({ id: 1, name: "AttStackB", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const teams = EP.Team.deal([p0, p1], EP.Rng.seeded(371));
+      const g = new EP.Game({ teams, rng: EP.Rng.seeded(371), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = g;
+      ME = p0;
+      S = {
+        ...fresh(),
+        email: "attstack@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 4,
+        maxStep: 4,
+      };
+      G.start();
+      render();
+
+      readyUp("intermission");
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+
+      const readyOv = document.querySelector("#readyPop");
+      const attOv = document.querySelector(".board-ov.att-ov");
+      const readyOpen = !!readyOv && !readyOv.hidden;
+      const attOpen = !!attOv && !attOv.hidden;
+      const bothOnBody = !!readyOv && !!attOv &&
+        readyOv.parentElement === document.body &&
+        attOv.parentElement === document.body;
+
+      const attCs = attOv ? getComputedStyle(attOv) : null;
+      const readyCs = readyOv ? getComputedStyle(readyOv) : null;
+      const attZ = attCs ? Number(attCs.zIndex) : NaN;
+      const readyZ = readyCs ? Number(readyCs.zIndex) : NaN;
+      const aboveReady = !!attCs && attCs.position === "fixed" &&
+        Number.isFinite(attZ) && Number.isFinite(readyZ) && attZ > readyZ;
+
+      const dialogClasses = ["board-ov", "bb-twist", "gt-ov", "gt-host", "hostprev", "xcs", "gt-b", "gt-jv"];
+      const dialogZ = {};
+      for (const cls of dialogClasses) {
+        const probe = document.createElement("div");
+        probe.className = cls;
+        document.body.appendChild(probe);
+        probes.push(probe);
+        dialogZ[cls] = Number(getComputedStyle(probe).zIndex);
+      }
+      const aboveAllDialogs = Number.isFinite(attZ) &&
+        dialogClasses.every(cls => Number.isFinite(dialogZ[cls]) && attZ > dialogZ[cls]);
+
+      // Answering the attendance popup via keydown closes only attendance and keeps Ready Check working
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true, cancelable: true }));
+      const attClosedAfterKey = !!attOv && attOv.hidden === true;
+      const readyStillOpen = !!readyOv && readyOv.hidden === false;
+      const notReadyBeforeClick = G.readyView(ME).iAmReady === false;
+      document.querySelector("#readyGo").click();
+      const readyAfterClick = G.readyView(ME).iAmReady === true;
+
+      return {
+        readyOpen, attOpen, bothOnBody, attZ, readyZ, aboveReady,
+        dialogZ, aboveAllDialogs,
+        attClosedAfterKey, readyStillOpen, notReadyBeforeClick, readyAfterClick,
+      };
+    } finally {
+      probes.forEach(p => { if (p.parentNode) p.parentNode.removeChild(p); });
+      ATT.close();
+      closeReadyPop();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Attendance popup renders above Ready Check box when both are open",
+    !!res && res.readyOpen && res.attOpen && res.bothOnBody && res.aboveReady,
+    JSON.stringify(res ? { readyOpen: res.readyOpen, attOpen: res.attOpen, attZ: res.attZ, readyZ: res.readyZ } : null)
+  );
+  check(
+    "Attendance popup z-index is higher than every step dialog overlay",
+    !!res && res.aboveAllDialogs,
+    JSON.stringify(res ? { attZ: res.attZ, dialogZ: res.dialogZ } : null)
+  );
+  check(
+    "Answering attendance popup over Ready Check only closes attendance and leaves Ready Check working",
+    !!res && res.attClosedAfterKey && res.readyStillOpen && res.notReadyBeforeClick && res.readyAfterClick,
+    JSON.stringify(res ? {
+      attClosedAfterKey: res.attClosedAfterKey,
+      readyStillOpen: res.readyStillOpen,
+      notReadyBeforeClick: res.notReadyBeforeClick,
+      readyAfterClick: res.readyAfterClick,
+    } : null)
+  );
+}
+
 w.addEventListener("load", async () => {
   try {
     w.EP.Rng.randomSeed = () => 2026;
@@ -7611,6 +7720,8 @@ w.addEventListener("load", async () => {
     await onlineFixesNetCases();
     log("run 36: Display fixes (attendance wording, sabotage drain, gift expiry, gift banner)");
     await displayFixesCases();
+    log("run 37: Attendance popup stacking order above Ready Check and step dialogs");
+    await attendanceStackingCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");
