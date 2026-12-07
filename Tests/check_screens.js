@@ -2298,6 +2298,18 @@ async function mirrorStep6dCases() {
       for (let i = 1; i <= 10; i++) { ctx1.advanceMs(250); flushRaf(1000 + i * 250); } // tick = 10 -> note 1 in perfect zone
       const n1 = vDance1.q('[data-note-zone="perfect"]');
       const dir1 = n1 ? n1.dataset.noteDir : null;
+
+      // Colored keys: legend top right with keys and colors, colored circle notes, an empty target circle, colored touch buttons
+      const DD = EP.MirrorData.dance;
+      const legendItems = vDance1.qa("#danceLegend [data-legend-dir]");
+      const legendOk = legendItems.length === 4 &&
+        DD.arrows.every(a => { const el = vDance1.q('#danceLegend [data-legend-dir="' + a + '"]'); return !!el && el.dataset.legendColor === DD.noteColors[a] && el.textContent.includes(DD.keyLabels[a]) && !!el.querySelector(".ddot.c-" + DD.noteColors[a]); });
+      const laneNotes = vDance1.qa("#lane [data-note-id]");
+      const notesColoredOk = laneNotes.length > 0 && !!vDance1.q("#lane #danceTarget") && vDance1.q("#lane #danceTarget").children.length === 0 &&
+        laneNotes.every(el => el.dataset.noteColor === DD.noteColors[el.dataset.noteDir] && el.classList.contains("c-" + el.dataset.noteColor) && el.classList.contains("dnote"));
+      const padBtns = vDance1.qa("#dancePad button[data-dance]");
+      const touchButtonsOk = padBtns.length === 4 &&
+        padBtns.every(b => b.dataset.keyColor === DD.noteColors[b.dataset.dance] && b.classList.contains("c-" + b.dataset.keyColor));
       if (dir1) {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: KEY_BY_DIR[dir1], bubbles: true, cancelable: true }));
       }
@@ -2343,6 +2355,25 @@ async function mirrorStep6dCases() {
         vDance1.q("#danceCam").textContent.includes("missed note") &&
         vDance1.q('[data-dancer="' + d0.id + '"]').classList.contains("stumble");
       vDance1.cleanup();
+
+      // Wrong color: tapping a button of another color while a note sits in the circle counts as a miss (-2), not off-beat
+      const ctxWrong = enterShowtime(4, { allHumans: true, seed: 640 });
+      const gW = ctxWrong.game, tW = ctxWrong.team;
+      const dW = tW.members.find(p => gW.mirrorRole(p) === "dance");
+      const dWOther = tW.members.find(p => gW.mirrorRole(p) === "dance" && p.id !== dW.id);
+      if (dWOther) dWOther.idle = true;
+      gW.hooks = {};
+      const vW = mountView(gW, dW, tW);
+      flushRaf(1000);
+      for (let i = 1; i <= 10; i++) { ctxWrong.advanceMs(250); flushRaf(1000 + i * 250); }
+      const nW = vW.q('[data-note-zone="perfect"]');
+      const wrongDirW = nW ? DD.arrows.find(a => a !== nW.dataset.noteDir) : null;
+      if (wrongDirW) vW.q('[data-dance="' + wrongDirW + '"]').click();
+      const sW = gW.mirrorDanceTeam(tW).dancers.find(d => d.playerId === dW.id);
+      const wrongKeyMissOk = !!wrongDirW && sW.misses === 1 && sW.strays === 0 && sW.penalties === 2 && sW.boost === 0 &&
+        vW.q("#danceMisses").textContent === "1" && vW.q("#danceStrays").textContent === "0" &&
+        vW.q("#danceCam").textContent.includes("wrong color");
+      vW.cleanup();
 
       // 3. Tempo ramp (6 -> 5 after 20 notes -> 4 after 40 notes) and max 2 identical arrows in a row
       const ctxTempo = enterShowtime(4, { allHumans: true, seed: 641 });
@@ -2723,6 +2754,10 @@ async function mirrorStep6dCases() {
         goodHitOk,
         strayOk,
         missOk,
+        legendOk,
+        notesColoredOk,
+        touchButtonsOk,
+        wrongKeyMissOk,
         tempoRampOk,
         boostCapOk,
         avg1Ok,
@@ -2749,6 +2784,10 @@ async function mirrorStep6dCases() {
 
   check("Dance Crew player sees rhythm lane and Setup Crew player does not", res.setupNoLaneOk && res.danceSeesLaneOk);
   check("Dance hit (keyboard PERFECT +3, pad good +2), stray (-1), and miss (-2) report to rules and update boost and attention", res.perfectHitOk && res.goodHitOk && res.strayOk && res.missOk);
+  check("Dance legend shows each key and its color", res.legendOk);
+  check("Dance notes are colored circles that match their key, with an empty target circle", res.notesColoredOk);
+  check("Colored touch buttons under the lane match the legend", res.touchButtonsOk);
+  check("A wrong color key in the circle counts as a miss (-2), not off-beat", res.wrongKeyMissOk);
   check("Rhythm lane ramps tempo at 20 and 40 notes and never spawns 3 identical arrows in a row", res.tempoRampOk);
   check("Dance boost stops at the rules cap of 45", res.boostCapOk);
   check("Team dance average and attention match the rules for 1, 2, and 3 dancers", res.avg1Ok && res.avg2Ok && res.avg3Ok);

@@ -134,6 +134,8 @@ const MirrorData = {
   dance: {
     arrows: ["left", "up", "right", "down"],                                   // four rhythm lane arrow directions
     arrowGlyphs: { left: "\u2190", up: "\u2191", right: "\u2192", down: "\u2193" }, // glyphs for rhythm notes and pad buttons
+    noteColors: { left: "red", up: "blue", right: "green", down: "yellow" },      // note color comes from its seeded arrow (no extra Rng, nothing new saved)
+    keyLabels: { left: "\u2190 Left", up: "\u2191 Up", right: "\u2192 Right", down: "\u2193 Down" }, // legend and touch button labels
     boostCap: 45,            // maximum attention boost per dancer
     travelTicks: 10,         // ticks a note slides across the lane toward the hit frame (2.5s)
     perfectWindowTicks: 1,   // inner hit tolerance (+/- 1 tick) for PERFECT
@@ -196,6 +198,7 @@ const MirrorData = {
       danceGood: "good. {move}",
       danceStray: "off beat. the crowd winces (attention \u22121)",
       danceMiss: "a missed note. the crowd dips (attention \u22122)",
+      danceWrongKey: "wrong color. counts as a miss (attention \u22122)",
       danceBotMove: "{name} {move}",
       botSetupStep: "setup crew: {label}",
       botSetupHiccup: "setup crew: {label}, after a hiccup (attention \u22123)",

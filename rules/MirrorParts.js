@@ -2161,6 +2161,26 @@ class DanceCrew {
       return { ...res, hit: true, stray: false, dir, noteId: best.id };
     }
 
+    // Wrong color: a note of another color is in the hit window. It counts exactly like a miss (-2) and is used up.
+    let other = null;
+    let od = Infinity;
+    for (const n of rec.chart.notes) {
+      if (n.judged || n.dir === dir) continue;
+      const d = Math.abs(atTick - (n.t0 + D.travelTicks));
+      if (d < od) {
+        od = d;
+        other = n;
+      }
+    }
+    if (other && od <= D.goodWindowTicks) {
+      other.judged = "miss";
+      other.judgedAt = atTick;
+      rec.stumbleUntilTick = atTick + D.stumbleTicks;
+      this.#pruneJudged(rec.chart, atTick);
+      const res = this.noteMiss(playerOrId, { elapsedSeconds: elSec });
+      return { ...res, hit: false, stray: false, miss: true, wrongKey: true, dir, noteId: other.id };
+    }
+
     rec.stumbleUntilTick = atTick + D.stumbleTicks;
     this.#pruneJudged(rec.chart, atTick);
     const res = this.strayPress(playerOrId, { elapsedSeconds: elSec });
@@ -2463,6 +2483,7 @@ class DanceCrew {
       visibleNotes.push({
         id: n.id,
         dir: n.dir,
+        color: D.noteColors[n.dir],
         t0: n.t0,
         judged: n.judged,
         judgedAt: n.judgedAt,

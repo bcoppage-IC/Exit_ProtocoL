@@ -536,8 +536,8 @@ classDiagram
   class DanceCrew {
     <<MirrorParts.js>>
     -rng, -seedRng, bool #started, #showtimeStartAt, #teams, #playerIndex
-    +beginShowtime(now), start(setupCrew, opts), press(id, dir, opts), noteHit(), noteMiss(), strayPress()
-    +nextDeadline(), tickDeadlines(), danceViewFor()
+    +beginShowtime(now), start(setupCrew, opts), press(id, dir, opts) right color hit, wrong color in window miss, else stray, noteHit(), noteMiss(), strayPress()
+    +nextDeadline(), tickDeadlines(), danceViewFor() notes carry color from their arrow
     +applyBotBoost(), advanceBotDance(), avgBoostFor(), avgPenaltiesFor()
     +dancersFor(), dancerState(), teamState()
     +toJSON(), fromJSON(data, opts)$
@@ -545,7 +545,7 @@ classDiagram
   class MirrorData {
     <<data, mirrorData.js>>
     +ports, files, qaItems, setupSteps
-    +timers, scoring, lobby, cables, sound, mic, deck, qa, dance, bots, flavor
+    +timers, scoring, lobby, cables, sound, mic, deck, qa, dance (noteColors, keyLabels), bots, flavor
   }
   class JudgedTrial {
     no level now (kept for later and old saves)

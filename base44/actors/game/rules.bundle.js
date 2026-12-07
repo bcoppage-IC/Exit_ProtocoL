@@ -1582,6 +1582,8 @@ const MirrorData = {
   dance: {
     arrows: ["left", "up", "right", "down"],                                   // four rhythm lane arrow directions
     arrowGlyphs: { left: "\u2190", up: "\u2191", right: "\u2192", down: "\u2193" }, // glyphs for rhythm notes and pad buttons
+    noteColors: { left: "red", up: "blue", right: "green", down: "yellow" },      // note color comes from its seeded arrow (no extra Rng, nothing new saved)
+    keyLabels: { left: "\u2190 Left", up: "\u2191 Up", right: "\u2192 Right", down: "\u2193 Down" }, // legend and touch button labels
     boostCap: 45,            // maximum attention boost per dancer
     travelTicks: 10,         // ticks a note slides across the lane toward the hit frame (2.5s)
     perfectWindowTicks: 1,   // inner hit tolerance (+/- 1 tick) for PERFECT
@@ -1644,6 +1646,7 @@ const MirrorData = {
       danceGood: "good. {move}",
       danceStray: "off beat. the crowd winces (attention \u22121)",
       danceMiss: "a missed note. the crowd dips (attention \u22122)",
+      danceWrongKey: "wrong color. counts as a miss (attention \u22122)",
       danceBotMove: "{name} {move}",
       botSetupStep: "setup crew: {label}",
       botSetupHiccup: "setup crew: {label}, after a hiccup (attention \u22123)",
@@ -3832,6 +3835,26 @@ class DanceCrew {
       return { ...res, hit: true, stray: false, dir, noteId: best.id };
     }
 
+    // Wrong color: a note of another color is in the hit window. It counts exactly like a miss (-2) and is used up.
+    let other = null;
+    let od = Infinity;
+    for (const n of rec.chart.notes) {
+      if (n.judged || n.dir === dir) continue;
+      const d = Math.abs(atTick - (n.t0 + D.travelTicks));
+      if (d < od) {
+        od = d;
+        other = n;
+      }
+    }
+    if (other && od <= D.goodWindowTicks) {
+      other.judged = "miss";
+      other.judgedAt = atTick;
+      rec.stumbleUntilTick = atTick + D.stumbleTicks;
+      this.#pruneJudged(rec.chart, atTick);
+      const res = this.noteMiss(playerOrId, { elapsedSeconds: elSec });
+      return { ...res, hit: false, stray: false, miss: true, wrongKey: true, dir, noteId: other.id };
+    }
+
     rec.stumbleUntilTick = atTick + D.stumbleTicks;
     this.#pruneJudged(rec.chart, atTick);
     const res = this.strayPress(playerOrId, { elapsedSeconds: elSec });
@@ -4134,6 +4157,7 @@ class DanceCrew {
       visibleNotes.push({
         id: n.id,
         dir: n.dir,
+        color: D.noteColors[n.dir],
         t0: n.t0,
         judged: n.judged,
         judgedAt: n.judgedAt,
