@@ -43,7 +43,10 @@ const next = () => $("#navNext").click();
    Bots ready at once, so one click finishes the step in the solo test game. */
 const ready = () => { const b = $("#readyGo"); if (b && !b.disabled) b.click(); };
 /* Level 1 Fallout Shelter: place one bag through the screen (tap a tray bag, Rotate, tap a cell).
-   The spot comes from your own view (blocked and covered cells), like a player looking at the floor. */
+   The spot comes from your own view (blocked and covered cells), like a player looking at the floor.
+   row/col is the bag's top-left (what shelterPlace gets); tapRow/tapCol is the cell to tap, where the
+   bag's handle (leftmost filled cell in its top row, in this turn) lands. */
+const shelterHandleOf = cells => { const top = Math.min(...cells.map(x => x[0])); return [top, Math.min(...cells.filter(x => x[0] === top).map(x => x[1]))]; };
 const shelterSpot = () => w.eval(`(() => {
   const v = G.shelterView(ME);
   if (!v || !v.tray || v.done || !v.canAct) return null;
@@ -55,9 +58,10 @@ const shelterSpot = () => w.eval(`(() => {
     if (onFloor.has(b.id)) continue;
     for (let turn = 0; turn < 4; turn++) {
       const cells = EP.FalloutShelterTrial.turnCells(b.cells, turn);
+      const top = Math.min(...cells.map(x => x[0]));
+      const hc = Math.min(...cells.filter(x => x[0] === top).map(x => x[1]));
       for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
-        if (used.has(row + "," + col)) continue; // the tapped cell must be free, or the tap picks up a bag
-        if (cells.every(([r, c]) => r + row < v.rows && c + col < v.cols && !used.has((r + row) + "," + (c + col)))) return { i, bag: b.id, turn, row, col };
+        if (cells.every(([r, c]) => r + row < v.rows && c + col < v.cols && !used.has((r + row) + "," + (c + col)))) return { i, bag: b.id, turn, row, col, tapRow: row + top, tapCol: col + hc };
       }
     }
   }
@@ -69,7 +73,7 @@ async function shelterPlaceOneByUI() {
   const bagBtn = $(`[data-sh-bag="${s.i}"]`); if (!bagBtn) return null;
   bagBtn.click(); await sleep(5);
   for (let k = 0; k < s.turn; k++) { $("#shRotate").click(); await sleep(5); }
-  const cell = $(`[data-sh-cell="${s.row},${s.col}"]`); if (!cell) return null;
+  const cell = $(`[data-sh-cell="${s.tapRow},${s.tapCol}"]`); if (!cell) return null;
   cell.click(); await sleep(10);
   return s;
 }
@@ -4661,8 +4665,9 @@ async function step5CleanupCases() {
       let shSpot = null;
       for (let i = 0; i < shv.tray.length && !shSpot; i++) {
         const cells = EP.FalloutShelterTrial.turnCells(shv.tray[i].cells, 0);
+        const hc = Math.min(...cells.filter(c => c[0] === 0).map(c => c[1])); // handle: leftmost cell in the top row
         for (let row = 0; row < shv.rows && !shSpot; row++) for (let col = 0; col < shv.cols && !shSpot; col++) {
-          if (!shUsed.has(row + "," + col) && cells.every(c => c[0] + row < shv.rows && c[1] + col < shv.cols && !shUsed.has((c[0] + row) + "," + (c[1] + col)))) shSpot = { i, row, col };
+          if (cells.every(c => c[0] + row < shv.rows && c[1] + col < shv.cols && !shUsed.has((c[0] + row) + "," + (c[1] + col)))) shSpot = { i, row, col: col + hc };
         }
       }
       if (shSpot) {
@@ -5062,8 +5067,11 @@ async function level1ShelterCases() {
   check("before close the page holds no decoy name, no solution and no live score",
     !/decoy|never fit|shSolution|shDecoy|Your score/i.test(live) && !live.includes(secret.decoy) && !sv.decoy && !sv.solution && sv.score === undefined);
 
-  /* Pick one bag of the fitting layout and work out its turn and top-left corner. */
+  /* Pick one bag of the fitting layout and work out its turn, top-left corner, and the cell to tap
+     (its handle: the leftmost filled cell in its top row). */
   const target = w.eval("(() => { const s = " + JSON.stringify(secret.solution[0]) + "; const minR = Math.min(...s.cells.map(x => x[0])), minC = Math.min(...s.cells.map(x => x[1])); const want = JSON.stringify(s.cells.map(([r, c]) => [r - minR, c - minC]).sort((a, b) => a[0] - b[0] || a[1] - b[1])); let turn = -1; for (let t = 0; t < 4 && turn < 0; t++) if (JSON.stringify(EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[s.bag], t)) === want) turn = t; return { bag: s.bag, turn, row: minR, col: minC, size: s.cells.length }; })()");
+  const tH = shelterHandleOf(w.eval("EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[" + JSON.stringify(target.bag) + "], " + target.turn + ")"));
+  const tapR = target.row + tH[0], tapC = target.col + tH[1];
   const bi = sv.tray.findIndex(b => b.id === target.bag);
   w.eval("window.__shCalls = []; (() => { const p = G.shelterPlace.bind(G), u = G.shelterPickUp.bind(G); G.shelterPlace = (...a) => { __shCalls.push(['place', a[1], a[2], a[3], a[4]]); return p(...a); }; G.shelterPickUp = (...a) => { __shCalls.push(['pickUp', a[1]]); return u(...a); }; })()");
   const calls = () => w.eval("JSON.parse(JSON.stringify(__shCalls))");
@@ -5075,13 +5083,13 @@ async function level1ShelterCases() {
   check("Rotate and the R key each turn the selected bag 90 degrees (screen only)", afterRotate === 1 && ui().turn === 2 && calls().length === 0);
   while (ui().turn !== target.turn) { $("#shRotate").click(); await sleep(15); }
   /* Hover preview: see-through bag on the floor, red where it would not fit. */
-  cell(target.row, target.col).dispatchEvent(new w.MouseEvent("mouseenter")); await sleep(10);
+  cell(tapR, tapC).dispatchEvent(new w.MouseEvent("mouseenter")); await sleep(10);
   const goodPrev = $$("#shGrid .sh-prev").length === target.size && !$("#shGrid .sh-prev-bad");
   cell(4, 5).dispatchEvent(new w.MouseEvent("mouseenter")); await sleep(10);
   const badPrev = !!$("#shGrid .sh-prev-bad");
   $("#shGrid").dispatchEvent(new w.MouseEvent("mouseleave")); await sleep(10);
   check("hover shows a see-through preview that turns red where the bag would not fit", goodPrev && badPrev && !$("#shGrid .sh-prev"));
-  cell(target.row, target.col).click(); await sleep(30);
+  cell(tapR, tapC).click(); await sleep(30);
   sv = view();
   const c1 = calls();
   check("tapping a cell sends one shelterPlace with the bag, turn, row and col",
@@ -5097,7 +5105,7 @@ async function level1ShelterCases() {
   cell(4, 5).click(); await sleep(30);
   check("a refused move shows the rules' reason in one short line",
     calls().length === 3 && !!$("#shMsg") && $("#shMsg").textContent === "That bag does not fit inside the floor there." && view().placed.length === 0);
-  cell(target.row, target.col).click(); await sleep(30);   // put it back for the result screen
+  cell(tapR, tapC).click(); await sleep(30);   // put it back for the result screen
   w.eval("ME.idle = true; render();"); await sleep(20);
   check("idle: \"You can't act right now.\" and the grid, tray and Rotate are locked",
     $("#shLocked") && $("#shLocked").textContent.includes("You can't act right now.") && $$("#shGrid [data-sh-cell]").every(b => b.disabled) && trayBtns().every(b => b.disabled) && $("#shRotate").disabled);
@@ -5110,6 +5118,82 @@ async function level1ShelterCases() {
     sv.done && new RegExp("Your score: " + sv.score + " of 7").test($("#shScore").textContent) && !!$("#shFinal") && $$("#shFinal .sh-bag").length === target.size && /Team (WIN|LOSS)\. Score \d+ of 7/.test(res) && $$("#stage table.levels tbody tr").length === sv.ranking.length && !$("#navNext").disabled);
   check("result: the decoy (\"This bag never fit\") and one correct layout as a second grid",
     !!$("#shDecoy") && /This bag never fit/.test($("#shDecoy").textContent) && $("#shDecoy").textContent.includes("Bag " + (di + 1)) && !!$("#shSolution") && $$("#shSolution .sh-cell").length === 30 && $$("#shSolution .sh-bag").length === sv.freeCount);
+}
+
+/* Level 1 Fallout Shelter tap handle (screen only). Each bag's handle is the leftmost filled cell in its
+   top row, in its current turn; tapping a floor cell puts the handle there, so the tapped cell is always
+   part of the bag. Checked for an L bag (L4, in every shelter) and a T bag (T4 or T5), in all 4 turns:
+   the shelterPlace call, the hover preview, and the handle dot in the tray and in the preview. */
+async function level1ShelterHandleCases() {
+  w.eval('devJump(1);'); await sleep(30);
+  next(); ready(); await sleep(20);              // -> Open Floor (ready check)
+  finishTimedStep("openFloor"); await sleep(30); // -> trial step (Fallout Shelter)
+  const view = () => w.eval("JSON.parse(JSON.stringify(G.shelterView(ME)))");
+  const ui = () => w.eval("({ sel: S.trialUI.shSel, turn: S.trialUI.shTurn })");
+  const sv = view();
+  const cell = (r, c) => $('[data-sh-cell="' + r + "," + c + '"]');
+  const trayBtns = () => $$("#shTray [data-sh-bag]");
+  const turnCellsOf = (bag, t) => w.eval("EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[" + JSON.stringify(bag) + "], " + t + ")");
+  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  const onShelter = !!sv && !!sv.tray && sv.canAct && w.eval('G.step === "trial" && G.round.trialKind === "shelter"');
+  const lBag = onShelter ? sv.tray.find(b => b.id === "L4") : null;
+  const tBag = onShelter ? sv.tray.find(b => b.id === "T4" || b.id === "T5") : null;
+  w.eval("window.__shCalls = []; (() => { const p = G.shelterPlace.bind(G); G.shelterPlace = (...a) => { __shCalls.push([a[1], a[2], a[3], a[4]]); return p(...a); }; })()");
+  const calls = () => w.eval("JSON.parse(JSON.stringify(__shCalls))");
+  const rows = [];
+  for (const bag of [lBag, tBag]) {
+    if (!bag) continue;
+    const bi = sv.tray.findIndex(b => b.id === bag.id);
+    trayBtns()[bi].click(); await sleep(15);     // select the bag (turn 0)
+    for (let turn = 0; turn < 4; turn++) {
+      while (ui().turn !== turn) { $("#shRotate").click(); await sleep(10); }
+      const cells = turnCellsOf(bag.id, turn);
+      const h = shelterHandleOf(cells);
+      /* Tray dot: only on the selected bag, at its handle cell in this turn. */
+      const dots = $$("#shTray .sh-handle");
+      const trayDotOk = dots.length === 1 && trayBtns()[bi].contains(dots[0]) &&
+        +dots[0].getAttribute("cx") === h[1] * 10 + 5 && +dots[0].getAttribute("cy") === h[0] * 10 + 5;
+      /* Hover each floor cell until the preview is the whole bag and not red. */
+      let spot = null;
+      for (let r = 0; r < sv.rows && !spot; r++) for (let c = 0; c < sv.cols && !spot; c++) {
+        const b = cell(r, c);
+        if (!b || b.disabled) continue;
+        b.dispatchEvent(new w.MouseEvent("mouseenter"));
+        const prev = $$("#shGrid .sh-prev").map(x => x.dataset.shCell);
+        if (prev.length === cells.length && !$("#shGrid .sh-prev-bad")) spot = { r, c, prev, dots: $$("#shGrid .sh-prev-handle").map(x => x.dataset.shCell) };
+      }
+      if (!spot) { rows.push({ bag: bag.id, turn, noSpot: true }); continue; }
+      const before = calls().length;
+      cell(spot.r, spot.c).click(); await sleep(20);
+      const call = calls()[before];
+      const covers = call ? cells.map(([r, c]) => (r + call[2]) + "," + (c + call[3])) : [];
+      const placed = view().placed.find(p => p.bag === bag.id);
+      const placedCells = placed ? placed.cells.map(([r, c]) => r + "," + c) : [];
+      const tap = spot.r + "," + spot.c;
+      rows.push({
+        bag: bag.id, turn, handle: h, tap,
+        callOk: !!call && calls().length === before + 1 && call[0] === bag.id && call[1] === turn,
+        tapInBag: covers.includes(tap) && placedCells.includes(tap),
+        previewOk: same(spot.prev, covers) && same(placedCells, covers),
+        prevDotOk: spot.dots.length === 1 && spot.dots[0] === tap,
+        trayDotOk,
+      });
+      cell(spot.r, spot.c).click(); await sleep(20); // pick it back up; it stays selected in this turn
+    }
+    if (ui().sel === bi) { trayBtns()[bi].click(); await sleep(10); } // put the bag down
+  }
+  w.eval("delete G.shelterPlace; render();"); await sleep(20);
+  const done = rows.filter(x => !x.noSpot);
+  const detail = JSON.stringify(rows);
+  check("Shelter handle: the tray holds an L bag (L4) and a T bag (T4 or T5)", onShelter && !!lBag && !!tBag);
+  check("Shelter handle: for an L and a T bag in each of the 4 turns, tapping a cell sends shelterPlace so the tapped cell is one of the bag's cells",
+    rows.length === 8 && done.length === 8 && done.every(x => x.callOk && x.tapInBag), detail);
+  check("Shelter handle: the hover preview covers exactly the cells the placement covers",
+    done.length === 8 && done.every(x => x.previewOk), detail);
+  check("Shelter handle: the handle dot shows on the selected tray bag and on the tapped cell in the preview, and leaves the tray when no bag is selected",
+    done.length === 8 && done.every(x => x.trayDotOk && x.prevDotOk) && $$("#shTray .sh-handle").length === 0 && view().placed.length === 0, detail);
+  check("Shelter handle: some turns put the handle away from the bag's left column (the old top-left rule is gone)",
+    done.some(x => x.handle[1] > 0));
 }
 
 /* Level 7 previews (in progress, dev only): the Host's riddle on the map, and the win and lose
@@ -6389,8 +6473,9 @@ async function step2bTeamSwitchCases() {
         for (let i = 0; i < v.tray.length; i++) {
           if (onFloor.has(v.tray[i].id)) continue;
           const cells = EP.FalloutShelterTrial.turnCells(v.tray[i].cells, 0);
+          const hc = Math.min(...cells.filter(c => c[0] === 0).map(c => c[1])); // handle: leftmost cell in the top row
           for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
-            if (!used.has(row + "," + col) && cells.every(c => c[0] + row < v.rows && c[1] + col < v.cols && !used.has((c[0] + row) + "," + (c[1] + col)))) return { i, bag: v.tray[i].id, row, col };
+            if (cells.every(c => c[0] + row < v.rows && c[1] + col < v.cols && !used.has((c[0] + row) + "," + (c[1] + col)))) return { i, bag: v.tray[i].id, row, col, tapCol: col + hc };
           }
         }
         return null;
@@ -6399,7 +6484,7 @@ async function step2bTeamSwitchCases() {
         const s = shSpotOf(v);
         if (!s) return null;
         document.querySelector('[data-sh-bag="' + s.i + '"]').click();
-        document.querySelector('[data-sh-cell="' + s.row + "," + s.col + '"]').click();
+        document.querySelector('[data-sh-cell="' + s.row + "," + s.tapCol + '"]').click();
         return s;
       };
       const placedOnScreen = !!shPlaceByClick(g.shelterView(me)) && g.shelterView(me).placed.length === 1;
@@ -6481,8 +6566,9 @@ async function shelterTwoTeamCases() {
         for (let i = 0; i < v.tray.length; i++) {
           if (onFloor.has(v.tray[i].id)) continue;
           const cells = EP.FalloutShelterTrial.turnCells(v.tray[i].cells, 0);
+          const hc = Math.min(...cells.filter(c => c[0] === 0).map(c => c[1])); // handle: leftmost cell in the top row
           for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
-            if (!used.has(row + "," + col) && cells.every(c => c[0] + row < v.rows && c[1] + col < v.cols && !used.has((c[0] + row) + "," + (c[1] + col)))) return { i, bag: v.tray[i].id, row, col };
+            if (cells.every(c => c[0] + row < v.rows && c[1] + col < v.cols && !used.has((c[0] + row) + "," + (c[1] + col)))) return { i, bag: v.tray[i].id, row, col, tapCol: col + hc };
           }
         }
         return null;
@@ -6491,7 +6577,7 @@ async function shelterTwoTeamCases() {
         const s = shSpotOf(v);
         if (!s) return null;
         document.querySelector('[data-sh-bag="' + s.i + '"]').click();
-        document.querySelector('[data-sh-cell="' + s.row + "," + s.col + '"]').click();
+        document.querySelector('[data-sh-cell="' + s.row + "," + s.tapCol + '"]').click();
         return s;
       };
 
@@ -8203,6 +8289,8 @@ w.addEventListener("load", async () => {
     await level6BugBashCases();
     log("run 28b: Level 1 Fallout Shelter screen");
     await level1ShelterCases();
+    log("run 28c: Level 1 Fallout Shelter tap handle (L and T bags, all 4 turns)");
+    await level1ShelterHandleCases();
     log("run 29: Step 2a team count, player look, non-pool roster/map, and Rook label");
     await step2aTeamCountCases();
     log("run 30: Step 2b team switch popup, gift auto-decline, A-17 live reads, and Stats Update copy");
