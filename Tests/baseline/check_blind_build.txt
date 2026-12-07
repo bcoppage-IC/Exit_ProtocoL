@@ -66,9 +66,9 @@ PASS  tick(start + 89 s) with the clock not moved: no twist yet
 PASS  tick(start + 95 s) fires the twist once per team  -> 1,1,1,1
 PASS  A later tick does not fire it again
 PASS  The trial deadline (endsAt) is the timer deadline, start + 150 s  -> 1150000
-PASS  Ticked by tick time: no bot action after the deadline  -> 431 actions, last at +150 s
-PASS  Slept past the deadline: no bot action after the deadline  -> 431 actions, last at +150 s
-PASS  Closed by hand after the deadline: no bot action after the deadline  -> 431 actions, last at +150 s
+PASS  Ticked by tick time: no bot action after the deadline  -> 462 actions, last at +150 s
+PASS  Slept past the deadline: no bot action after the deadline  -> 462 actions, last at +150 s
+PASS  Closed by hand after the deadline: no bot action after the deadline  -> 462 actions, last at +150 s
 PASS  No hint in any feed after the deadline
 PASS  Ticked and slept games end with identical values, targets and feed
 PASS  Ticked and slept games end with an identical ranking
@@ -94,16 +94,37 @@ PASS  Stuck client cannot hint  -> Stuck players cannot act.
 PASS  Stuck builder cannot move a slider  -> Stuck players cannot act.
 -- 7. Bots play through hooks only, on seeded pacing
 PASS  Bot clients hint as soon as the trial opens  -> 0,1,1,1
-PASS  The first hint names the slider furthest from its target
+PASS  The first hint names one of the team's sliders with its true distance word
+PASS  Same seed gives the same first hints  -> header|align|off,hero|size|off,header|color|off
 PASS  Bot play costs zero Rng draws
 PASS  Bot builders move after a hint
 PASS  Human client is never auto-played (no hints)
 PASS  The trial closes on the timer with bots playing
-PASS  All-bot teams land above 50  -> 76.3,92.7,80.9
+PASS  All-bot teams land above 50  -> 83.0,99.6,75.2
 PASS  Without hooks: no hints and no moves at 60 s (bots never act)
 PASS  Without hooks: the twist has not fired yet at 60 s
 PASS  Without hooks: the twist fired anyway (rule, not bots)
 PASS  Without hooks, the timer still closes and ranks the trial
+-- 7b. The bot client takes turns across the sliders
+PASS  Full trials: bot clients sent hints  -> 1500 hints
+PASS  Never the same slider twice in a row while another slider is not yet correct  -> 
+PASS  Every eligible slider gets a hint before any slider gets a second  -> 
+PASS  Correct sliders are skipped while any slider is not yet correct  -> 
+PASS  Some hints were picked while a slider was already correct (the skip rule was exercised)  -> 1068 hints
+PASS  Nothing correct: the first 9 hints cover every slider once  -> footer|size,hero|color,footer|align,hero|size,header|size,header|color,footer|color,hero|align,header|align
+PASS  The next 9 hints cover every slider once again, in the same turn order  -> footer|size,hero|color,footer|align,hero|size,header|size,header|color,footer|color,hero|align,header|align
+PASS  Two sliders not yet correct: hints alternate between those two only  -> hero|size,footer|color,hero|size,footer|color,hero|size,footer|color
+PASS  Only one slider not yet correct: it may be hinted again and again  -> header|color,header|color,header|color
+PASS  Every slider correct: the client turns through all of them, never twice in a row  -> footer|size,hero|color,footer|align,header|size,hero|align,header|align,hero|size,footer|color,header|color
+PASS  Turn-taking hints cost zero Rng draws
+PASS  85 s of bot play with turn-taking costs zero Rng draws
+PASS  After a load, the next slider in turn is the same  -> {"sectionId":"form","setting":"align"},{"sectionId":"header","setting":"color"},{"sectionId":"footer","setting":"size"},{"sectionId":"header","setting":"size"}
+PASS  Saved at 40 s: the reloaded game sends exactly the same hints as the one that kept going
+PASS  After the load: no repeats and no skipped turns  -> 220 hints; 
+PASS  The save holds no new turn-order field (the feed and seed are enough)
+PASS  Builder view: twistAt is null before the change of mind
+PASS  Builder view: twistAt is the change time (start + 90 s) after it fires  -> 90000
+PASS  Builder view after the change: still no targets and nothing about what moved  -> done,kind,level,role,secondsLeft,timeSeconds,maxScore,teamWon,winnersCount,ranking,mine,section,values,feed,twist,twistAt
 -- 8. Save and load mid-trial
 PASS  Saved at 30 s: reloaded mid-trial state matches
 PASS  Saved at 30 s: same finish after load (identical ranking)
@@ -142,7 +163,7 @@ PASS  Trial.forRound returns BlindBuildTrial for Level 5
 PASS  Round.LEVELS[4] is Blind Build with composure cost 4, not judged
 PASS  Level 6 is Bug Bash (focus, cost 5)
 PASS  jumpToLevel(6) fast-forwards through Level 5 with bots
-PASS  Level 5 ran to a close on the way (wins recorded)  -> true,true,false,false
+PASS  Level 5 ran to a close on the way (wins recorded)  -> false,true,true,false
 -- 12. Stuck players are not picked as client when an active teammate exists
 PASS  Stuck players are never picked as client when an active teammate exists (20 seeds)
 PASS  When no active teammate exists, client pick falls back to team.members
@@ -151,7 +172,7 @@ PASS  8 teams of 3 sleep 160 s through Blind Build without throwing  -> ok
 PASS  Trial closed and ranked all 8 teams
 PASS  Every team fired the twist and got hints
 -- 14. All-bot 4-team score spread across 20 seeds
-Top shown score ties over 20 seeds: 3 / 20
-PASS  20 seeds all-bot 4-team: top shown score ties stay low  -> 3 / 20 seeds tied on top shown score
+Top shown score ties over 20 seeds: 2 / 20
+PASS  20 seeds all-bot 4-team: top shown score ties stay low  -> 2 / 20 seeds tied on top shown score
 
-138 passed, 0 failed
+158 passed, 0 failed

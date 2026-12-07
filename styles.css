@@ -545,7 +545,16 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .bb-feedwhat{color:var(--sky)}
 .bb-feedword{font-weight:700;color:var(--gold)}
 .bb-feedword.bb-feedtrend{font-weight:400;color:#e8edf5}
-.bb-slrow{display:grid;grid-template-columns:96px minmax(0,1fr) 40px;gap:10px;align-items:center}
+.bb-slrow{display:grid;grid-template-columns:96px minmax(0,1fr) 40px minmax(120px,auto);gap:10px;align-items:center}
+.bb-pinbox{min-width:0}
+.bb-pin{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:4px;font-family:var(--mono);font-size:.88rem;background:var(--frame);border:2px solid var(--gold);border-radius:8px;padding:3px 8px}
+.bb-pinword{font-weight:700;color:var(--gold)}
+.bb-pintrend{color:#e8edf5}
+.bb-pin.bb-pinnone{border-color:var(--edge);color:var(--muted)}
+.bb-pin.bb-pinold{border-color:var(--edge);color:var(--muted)}
+.bb-pin.bb-pinold .bb-pinword,.bb-pin.bb-pinold .bb-pintrend{color:var(--muted);font-weight:400}
+.bb-pintag{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border:1px solid var(--edge);border-radius:6px;padding:0 4px}
+@media (max-width:560px){.bb-slrow{grid-template-columns:96px minmax(0,1fr) 40px}.bb-pinbox{grid-column:1 / -1}}
 .bb-slrow label{font-family:var(--mono);font-weight:700}
 .bb-slider{width:100%;accent-color:var(--red2);cursor:pointer}
 .bb-slider:focus-visible{outline:3px solid var(--sky);outline-offset:2px}

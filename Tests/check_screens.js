@@ -4977,11 +4977,72 @@ async function level5BlindBuildCases() {
     return found;
   } + ")(" + JSON.stringify(want) + ")");
   check("other role screen shape on a stub view (" + want + ")", stubOk);
+  /* Pinned hints on stub builder views: each pin is { text, old } per setting. */
+  const pinsOn = feed => JSON.parse(w.eval("(" + function (feed, twistAt) {
+    const values = { header: { color: 50, align: 50, size: 50 }, hero: { color: 60, align: 60, size: 60 } };
+    const view = { done: false, kind: "blindBuild", level: 5, role: "builder", secondsLeft: 100, timeSeconds: 150, maxScore: 100, teamWon: false, winnersCount: 0, ranking: null, mine: null,
+      section: { id: "header", settings: ["color", "align", "size"] }, values, feed, twist: twistAt != null, twistAt };
+    const G2 = { level: 5, blindBuildView: () => view, blindBuildSetSlider: () => ({ ok: true }), blindBuildSendHint: () => ({ ok: true }) };
+    const scr = BlindBuildView.screen({ game: G2, me: {}, state: {}, onRender: () => {}, header: () => "", costHint: () => "" });
+    const box = document.createElement("div"); box.innerHTML = scr.html; document.body.appendChild(box);
+    const out = {};
+    box.querySelectorAll("[data-bb-pin]").forEach(el => {
+      const pin = el.querySelector(".bb-pin");
+      out[el.dataset.bbPin] = { text: el.textContent.replace(/\s+/g, " ").trim(), old: !!(pin && pin.classList.contains("bb-pinold")), html: el.innerHTML };
+    });
+    out._tools = box.querySelector(".bb-tools").textContent;
+    document.body.removeChild(box);
+    return JSON.stringify(out);
+  } + ")(" + JSON.stringify(feed.list) + "," + JSON.stringify(feed.twistAt == null ? null : feed.twistAt) + ")"));
+  const h = (at, sectionId, setting, word, trend) => ({ at, sectionId, setting, word, trend: trend || null });
+  const p0 = pinsOn({ list: [] });
+  check("pins: before any hint every slider shows 'No hint yet'", ["color", "align", "size"].every(s => p0[s] && p0[s].text === "No hint yet" && !p0[s].old), JSON.stringify([p0.color, p0.align, p0.size].map(x => x && x.text)));
+  const feedA = [h(1000, "header", "color", "close"), h(2000, "header", "align", "far"), h(2500, "hero", "size", "correct"), h(3000, "header", "color", "very close", "closer")];
+  const p1 = pinsOn({ list: feedA });
+  check("pins: each slider shows its latest word and trend; a newer hint replaces the pin",
+    p1.color.text === "very close · closer" && p1.align.text === "far" && !p1.color.old && !p1.align.old, p1.color.text + " / " + p1.align.text);
+  check("pins: another builder's hints never pin on your sliders", p1.size.text === "No hint yet", p1.size.text);
+  const p2 = pinsOn({ list: feedA, twistAt: 2500 });
+  check("pins: a hint from before the change is gray with a 'before the change' tag",
+    p2.align.old && p2.align.text === "far before the change", p2.align.text);
+  check("pins: a hint after the change shows normally", !p2.color.old && p2.color.text === "very close · closer", p2.color.text);
+  const p3 = pinsOn({ list: feedA.concat([h(4000, "header", "align", "close", "closer")]), twistAt: 2500 });
+  check("pins: a newer hint after the change replaces the gray pin", !p3.align.old && p3.align.text === "close · closer", p3.align.text);
+  const p4 = pinsOn({ list: feedA, twistAt: 5000 });
+  check("pins: the gray mark depends only on time, never singling out what moved",
+    p4.color.old && p4.align.old && !p4.size.old && p4.color.text === "very close · closer before the change", JSON.stringify([p4.color.text, p4.align.text]));
+  check("pins: no section or setting name and no 'moved' in any pin",
+    [p1, p2, p3, p4].every(p => ["color", "align", "size"].every(s => !/header|hero|form|footer|color|align|size|moved/i.test(p[s].text))) && !/moved/i.test(p4._tools));
+  const p2again = pinsOn({ list: feedA, twistAt: 2500 });
+  check("pins: the same view gives the same pins (a reload shows the same)", ["color", "align", "size"].every(s => p2again[s].html === p2[s].html));
+  let livePinsOk = null;
+  if (role === "builder") {
+    const own2 = w.eval("G.blindBuildView(ME).section.id");
+    livePinsOk = () => {
+      const v = w.eval("JSON.stringify(G.blindBuildView(ME))"), view = JSON.parse(v);
+      const latest = {};
+      for (const f of view.feed) if (f.sectionId === own2) latest[f.setting] = f;
+      return ["color", "align", "size"].every(s => {
+        const el = $("[data-bb-pin=" + s + "]");
+        if (!el) return false;
+        const pin = el.querySelector(".bb-pin"), f = latest[s];
+        if (!f) return el.textContent.trim() === "No hint yet";
+        const old = view.twistAt != null && f.at < view.twistAt;
+        return el.textContent.includes(f.word) && pin.classList.contains("bb-pinold") === old;
+      });
+    };
+    check("live builder: three pins match the latest feed hint per own slider", livePinsOk());
+  }
   /* Change of mind: tick at start + 95 s (the game clock is not patched). */
   w.eval("G.tick(G.round.trial.endsAt - 55000)");
   let popup = false;
   for (let i = 0; i < 20 && !popup; i++) { await sleep(150); popup = !!$(".bb-twist"); }
   check("the change-of-mind popup shows after G.tick(start + 95 s)", popup);
+  if (role === "builder") {
+    await sleep(300);
+    check("live builder after the change: pins gray out exactly for hints sent before it", w.eval("G.blindBuildView(ME).twistAt") != null && livePinsOk());
+    check("live builder after the change: the page never says what moved", !/moved/i.test($("#stage").textContent));
+  }
   if (popup) {
     const txt = $(".bb-twist").textContent;
     check("the popup names no section or setting", /Client changed their mind/.test(txt) && !/header|hero|form|footer|color|align|font|size/i.test(txt), txt.trim().slice(0, 60));
