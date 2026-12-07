@@ -162,7 +162,7 @@ console.log("-- 5. The buzzer and the outcome");
   const r = x.g.gauntletPressBuzzer(me);
   expect("graduating stats when pressed: win, finished, crown", r.ok && r.outcome === "win" && x.g.exitOutcome(me) === "win" && x.g.gauntletView(me).finished);
   expect("a finished player cannot press again", !x.g.gauntletPressBuzzer(me).ok);
-  /* low: run all rooms paying from... keep the total under 24 and press: lose. */
+  /* low: run all rooms paying from... keep the total under 23 and press: lose. */
   for (let i = 0; i < 6; i++) {
     x.g.gauntletOpenRoom(low, GAUNTLET.ROOMS[stateOf(t, low).cur].id);
     for (let k = 0; k < 5; k++) miss(x.g, t, low);
