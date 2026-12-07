@@ -412,6 +412,8 @@ body.menucur.curgl,body.menucur.curgl button,body.menucur.curgl input{cursor:var
 .mirror-step-state{font-family:var(--mono);font-size:.85rem;color:var(--muted)}
 .mirror-step-row.now .mirror-step-state{color:var(--gold);font-weight:700}
 .mirror-step-row.done .mirror-step-state{color:var(--ok);font-weight:700}
+#mirrorStepChecklist{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.mirror-crew-row .mirror-step-owner{font-family:var(--mono);font-size:.85rem}
 .mirror-hiccup{font-family:var(--mono);font-size:.92rem;color:var(--bad);margin-top:6px}
 .mirror-wait{border-color:var(--sky)}
 .dpanel{border-color:var(--pink)}

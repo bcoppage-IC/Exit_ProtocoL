@@ -322,8 +322,7 @@ const Bots = {
           if ((!d.isBot && !autoIds.has(d.playerId)) || d.boost >= boostCap || d.nextBotBoostAt === null) continue;
           if (d.nextBotBoostAt <= elapsed && d.nextBotBoostAt < nextAt) nextAt = d.nextBotBoostAt;
         }
-        const curPid = trial.setupCurrentPlayerId(team);
-        const setupDue = trial.botSetupDueAt(team, { autoPilot: curPid !== null && autoIds.has(curPid) });
+        const setupDue = trial.botSetupDueAt(team, { autoPilotIds: autoIds });
         if (setupDue !== null && setupDue <= elapsed && setupDue < nextAt) nextAt = setupDue;
       }
 
@@ -341,8 +340,7 @@ const Bots = {
         );
         if (hasDanceDue) trial.advanceBotDance(team, nextAt, { autoPilotIds: autoIds });
 
-        const curPid = trial.setupCurrentPlayerId(team);
-        const setupDue = trial.botSetupDueAt(team, { autoPilot: curPid !== null && autoIds.has(curPid) });
+        const setupDue = trial.botSetupDueAt(team, { autoPilotIds: autoIds });
         if (setupDue !== null && setupDue <= nextAt) {
           trial.advanceBotSetup(team, nextAt, { autoPilotIds: autoIds });
           if (trial.lockedAttentionFor(team) === null && !trial.isTeamFailed(team)) {

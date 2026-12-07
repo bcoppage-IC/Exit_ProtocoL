@@ -281,8 +281,8 @@ console.log("-- 5. Attention drains only in showtime (75s), formula, and 0..100 
 
   // Add setup penalty (+3), dancer boosts (d0: +3, d1: +2 -> avg +2.5), dancer penalties (d0 miss +2, d1 stray +1 -> avg 1.5)
   // At 37.5s left: base 50 + 2.5 - 3 - 1.5 = 48
-  const setup0 = tr.setupSlots(tPass)[0].playerId;
-  tr.cableMiss(setup0, "HDMI"); // +3 setup penalty
+  // Every Setup player misses once (+3 each), so the team setup penalty (their average) is 3
+  for (const s of tr.setupSlots(tPass)) tr.cableMiss(s.playerId, "HDMI");
   const [da, db] = tr.dancerIdsFor(tPass);
   tr.danceHit(da, "perfect");   // +3
   tr.danceHit(db, "good");      // +2 -> avgBoost 2.5

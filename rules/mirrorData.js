@@ -49,15 +49,8 @@ const MirrorData = {
     },
   ],
 
-  // Canonical order of the 5 sequential Setup Crew steps.
+  // Order of the 5 Setup Crew steps. Every Setup player does all 5 on their own copy, at the same time.
   setupSteps: ["cables", "sound", "mic", "deck", "qa"],
-
-  // Sequential step split by Setup Crew player count (1 to 3 slots).
-  setupSplits: {
-    1: [["cables", "sound", "mic", "deck", "qa"]],
-    2: [["cables", "sound", "mic"], ["deck", "qa"]],
-    3: [["cables", "sound"], ["mic", "deck"], ["qa"]],
-  },
 
   timers: {
     tickMs: 250,          // screen update interval in milliseconds (4 ticks per second)
