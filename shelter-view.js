@@ -17,6 +17,12 @@
     const F = root.EP && root.EP.FalloutShelterTrial;
     return F ? F.turnCells(cells, turn) : cells.map(([r, c]) => [r, c]);
   };
+  /* A bag's handle: the leftmost filled cell in its top row, in its current turn.
+     Tapping a floor cell puts the handle on that cell, so the tapped cell is always part of the bag. */
+  const handleOf = cells => {
+    const top = Math.min(...cells.map(x => x[0]));
+    return [top, Math.min(...cells.filter(x => x[0] === top).map(x => x[1]))];
+  };
 
   /* Pixel crate for blocked floor cells (same crisp pixel style as pixel-art.js). */
   const CRATE_MAP = ["kkkkkkkk", "kbbbbbbk", "kdbbbbdk", "kbdbbdbk", "kbbddbbk", "kbdbbdbk", "kdbbbbdk", "kkkkkkkk"];
@@ -26,11 +32,12 @@
     CRATE_MAP.forEach((row, y) => [...row].forEach((ch, x) => { r += `<rect x="${x}" y="${y}" width="1.05" height="1.05" fill="${CRATE_PAL[ch]}"/>`; }));
     return `<svg class="sh-crate" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
   };
-  /* Small drawing of a bag's shape. */
-  const shapeSVG = (cells, color) => {
+  /* Small drawing of a bag's shape. With `handle` set, a small dot marks the handle cell. */
+  const shapeSVG = (cells, color, handle) => {
     const h = Math.max(...cells.map(x => x[0])) + 1, w = Math.max(...cells.map(x => x[1])) + 1;
     const rects = cells.map(([r, c]) => `<rect x="${c * 10 + 1}" y="${r * 10 + 1}" width="8" height="8" fill="${color}" stroke="#0b0e13" stroke-width="1.5"/>`).join("");
-    return `<svg class="sh-shape" viewBox="0 0 ${w * 10} ${h * 10}" width="${w * 12}" height="${h * 12}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+    const dot = handle ? `<circle class="sh-handle" cx="${handle[1] * 10 + 5}" cy="${handle[0] * 10 + 5}" r="2.2" shape-rendering="geometricPrecision"/>` : "";
+    return `<svg class="sh-shape" viewBox="0 0 ${w * 10} ${h * 10}" width="${w * 12}" height="${h * 12}" shape-rendering="crispEdges" aria-hidden="true">${rects}${dot}</svg>`;
   };
 
   /* opts:
@@ -91,6 +98,7 @@ ${decoy}`;
     if (!Number.isInteger(state.shTurn)) state.shTurn = 0;
     const sel = canAct ? state.shSel : null;
     const selCells = sel != null ? turned(tray[sel].cells, state.shTurn) : null;
+    const selHandle = selCells ? handleOf(selCells) : null;
 
     let grid = "";
     for (let r = 0; r < view.rows; r++) for (let c = 0; c < view.cols; c++) {
@@ -108,17 +116,17 @@ ${decoy}`;
     const trayHTML = tray.map((b, i) => {
       const placed = view.placed.some(p => p.bag === b.id);
       const cells = sel === i ? selCells : b.cells;
-      return `<button type="button" class="sh-trayitem${sel === i ? " sel" : ""}${placed ? " placed" : ""}" data-sh-bag="${i}" ${canAct ? "" : "disabled"} aria-pressed="${sel === i}" aria-label="Bag ${i + 1}, ${b.size} cells${placed ? ", placed" : ""}">${shapeSVG(cells, colorAt(i))}<span class="sh-trayname">Bag ${i + 1}</span><span class="hint">${b.size} cells</span>${placed ? `<span class="sh-tag">Placed</span>` : ""}</button>`;
+      return `<button type="button" class="sh-trayitem${sel === i ? " sel" : ""}${placed ? " placed" : ""}" data-sh-bag="${i}" ${canAct ? "" : "disabled"} aria-pressed="${sel === i}" aria-label="Bag ${i + 1}, ${b.size} cells${placed ? ", placed" : ""}">${shapeSVG(cells, colorAt(i), sel === i ? selHandle : null)}<span class="sh-trayname">Bag ${i + 1}</span><span class="hint">${b.size} cells</span>${placed ? `<span class="sh-tag">Placed</span>` : ""}</button>`;
     }).join("");
 
     const status = `<div class="panel"><div class="row" style="justify-content:space-between"><span class="label">Free floor: ${view.freeCount} cells</span><span class="label">Time left <span class="counter" id="shTmr">${fmt(view.secondsLeft || 0)}</span></span></div>
 <span class="hint" id="shFloor">Floor: ${view.coveredCount} of ${view.freeCount} cells</span></div>`;
 
     const lock = canAct ? "" : `<div class="panel"><p id="shLocked"><b>You can't act right now.</b></p></div>`;
-    const selLine = sel != null ? `Bag ${sel + 1} selected. Tap a floor cell to set its top-left corner. Press Rotate or R to turn it.` : "Tap a bag in the tray to pick it.";
+    const selLine = sel != null ? `Bag ${sel + 1} selected. Tap the floor cell where its dot goes. Press Rotate or R to turn it.` : "Tap a bag in the tray to pick it.";
 
     const html = `${hdr}
-<p class="hint">Pack the shelter floor with bags. Pick a bag, turn it if you like, then tap the floor where its top-left corner goes. Tap a bag on the floor to pick it back up. Fill as much of the floor as you can before the timer runs out.</p>
+<p class="hint">Pack the shelter floor with bags. Pick a bag, turn it if you like, then tap the floor where its dot goes. Tap a bag on the floor to pick it back up. Fill as much of the floor as you can before the timer runs out.</p>
 ${status}
 ${lock}
 <div class="sh-play">
@@ -142,10 +150,13 @@ ${state.shMsg ? `<div class="err" id="shMsg">${esc(state.shMsg)}</div>` : ""}
       const btnAt = k => cellBtns.find(b => b.dataset.shCell === k);
 
       /* Hover preview: see-through bag, red where it would not fit (drawing only; the rules decide). */
-      const clearPreview = () => cellBtns.forEach(b => b.classList.remove("sh-prev", "sh-prev-bad"));
-      const showPreview = (r0, c0) => {
+      /* The bag's top-left row and col when its handle sits on floor cell (r, c). */
+      const originFor = (r, c) => [r - selHandle[0], c - selHandle[1]];
+      const clearPreview = () => cellBtns.forEach(b => b.classList.remove("sh-prev", "sh-prev-bad", "sh-prev-handle"));
+      const showPreview = (hr, hc) => {
         clearPreview();
         if (sel == null) return;
+        const [r0, c0] = originFor(hr, hc);
         const cells = selCells.map(([r, c]) => [r + r0, c + c0]);
         const off = cells.some(([r, c]) => r < 0 || r >= view.rows || c < 0 || c >= view.cols);
         cells.forEach(([r, c]) => {
@@ -157,6 +168,8 @@ ${state.shMsg ? `<div class="err" id="shMsg">${esc(state.shMsg)}</div>` : ""}
           if (bad) b.classList.add("sh-prev-bad");
           b.style.setProperty("--sh-prev", colorAt(sel));
         });
+        const hb = btnAt(key(hr, hc));
+        if (hb) hb.classList.add("sh-prev-handle");
       };
       cellBtns.forEach(b => {
         b.addEventListener("mouseenter", () => {
@@ -169,7 +182,7 @@ ${state.shMsg ? `<div class="err" id="shMsg">${esc(state.shMsg)}</div>` : ""}
       if (gridEl) gridEl.addEventListener("mouseleave", () => { state.shHover = null; clearPreview(); });
       if (state.shHover && sel != null) showPreview(state.shHover[0], state.shHover[1]);
 
-      /* Tap a floor cell: pick up the bag there, or place the selected bag with this cell as its top-left. */
+      /* Tap a floor cell: pick up the bag there, or place the selected bag with its handle on this cell. */
       cellBtns.forEach(b => {
         if (b.disabled) return;
         b.onclick = () => {
@@ -187,7 +200,8 @@ ${state.shMsg ? `<div class="err" id="shMsg">${esc(state.shMsg)}</div>` : ""}
             return;
           }
           if (sel == null) { state.shMsg = "Pick a bag from the tray first."; opts.onRender(); return; }
-          const res = G.shelterPlace(ME, tray[sel].id, state.shTurn, r, c);
+          const [r0, c0] = originFor(r, c);
+          const res = G.shelterPlace(ME, tray[sel].id, state.shTurn, r0, c0);
           if (!res.ok) { state.shMsg = res.reason; opts.onRender(); return; }
           state.shMsg = "";
           state.shSel = null;

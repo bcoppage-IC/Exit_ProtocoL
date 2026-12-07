@@ -591,6 +591,8 @@ button.sh-cell:disabled{cursor:default}
 .sh-cell.sh-bag.sel{outline:3px solid var(--gold);outline-offset:-3px}
 .sh-cell.sh-prev::after{content:"";position:absolute;inset:2px;border-radius:3px;background:var(--sh-prev,var(--sky));opacity:.45;pointer-events:none}
 .sh-cell.sh-prev-bad::after{background:var(--bad);opacity:.6}
+.sh-cell.sh-prev-handle::before{content:"";position:absolute;left:50%;top:50%;width:26%;height:26%;transform:translate(-50%,-50%);border-radius:50%;background:#f4f6fb;box-shadow:0 0 0 2px #0b0e13;z-index:1;pointer-events:none}
+.sh-handle{fill:#f4f6fb;stroke:#0b0e13;stroke-width:1.2}
 .sh-tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 .sh-trayitem{display:grid;justify-items:center;align-content:start;gap:4px;border:3px solid var(--edge);border-radius:10px;background:var(--frame);color:var(--ink);padding:8px 6px;cursor:pointer;min-height:110px}
 .sh-trayitem:hover:not(:disabled){border-color:var(--sky)}
