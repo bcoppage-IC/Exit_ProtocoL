@@ -1,3 +1,4 @@
+// build 260f82f + d2ee908 (Dec 7: items 1, 5, 3, shelter msg)
 import { Actor } from "base44:runtime/actors";
 import "./rules.bundle.js";
 import { GameServer } from "./server.js";
