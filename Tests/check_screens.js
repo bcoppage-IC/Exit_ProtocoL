@@ -5252,6 +5252,9 @@ async function level1ShelterCases() {
   cell(4, 5).click(); await sleep(30);
   check("a refused move shows the rules' reason in one short line",
     calls().length === 3 && !!$("#shMsg") && $("#shMsg").textContent === "That bag does not fit inside the floor there." && view().placed.length === 0);
+  check("refusal message sits above the shelter grid inside the floor panel",
+    !!$("#shMsg") && !!$("#shGrid") && $("#shMsg").parentElement === $("#shGrid").parentElement &&
+    !!($("#shMsg").compareDocumentPosition($("#shGrid")) & w.Node.DOCUMENT_POSITION_FOLLOWING));
   cell(tapR, tapC).click(); await sleep(30);   // put it back for the result screen
   w.eval("ME.idle = true; render();"); await sleep(20);
   check("idle: \"You can't act right now.\" and the grid, tray and Rotate are locked",

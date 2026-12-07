@@ -131,9 +131,9 @@ ${status}
 ${lock}
 <div class="sh-play">
 <div class="panel sh-floorpanel"><span class="label">Shelter floor</span>
+${state.shMsg ? `<div class="err" id="shMsg">${esc(state.shMsg)}</div>` : ""}
 <div class="sh-grid${canAct ? "" : " locked"}" id="shGrid" style="grid-template-columns:repeat(${view.cols},1fr)">${grid}</div>
 <span class="hint" id="shSelLine">${canAct ? selLine : ""}</span>
-${state.shMsg ? `<div class="err" id="shMsg">${esc(state.shMsg)}</div>` : ""}
 </div>
 <div class="panel sh-traypanel"><div class="row" style="justify-content:space-between"><span class="label">Bags</span><button type="button" class="btn soft" id="shRotate" ${canAct && sel != null ? "" : "disabled"}>Rotate (R)</button></div>
 <div class="sh-tray" id="shTray">${trayHTML}</div>
