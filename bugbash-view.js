@@ -13,7 +13,7 @@
   /* opts:
      - game: Game instance
      - me: Player instance
-     - state: mutable UI state object (bugMsg, bugMark, bugPicked, bugFocus)
+     - state: mutable UI state object (bugMsg, bugMark, bugPicked, bugFocus, bugPend)
      - onRender: () => void
      - header: () => string
      - costHint: () => string */
@@ -40,6 +40,18 @@
     /* ----- live trial ----- */
     const pz = view.puzzle;
     const canAct = view.canAct;
+    /* Online, a click or fix answers at once with a pending reply (no "found" or "fixed" yet).
+       Once the rules' state comes back, the view shows the result: step 2 on the same puzzle
+       means found, one more fixed means fixed, one more wrong try means a miss. */
+    const pend = state.bugPend;
+    if (pend) {
+      const samePz = pz && view.puzzleNumber === pend.puzzleNumber;
+      if (pend.kind === "click") {
+        if (samePz && pz.step === "fix") { state.bugPend = null; state.bugMark = "found"; state.bugPicked = pend.tok; state.bugFocus = "fix"; }
+        else if (samePz && pz.wrong > pend.wrong) { state.bugPend = null; state.bugMark = "wrong-click"; state.bugFocus = "tok"; }
+      } else if (view.fixedCount > pend.fixedCount) { state.bugPend = null; state.bugMark = "fixed"; state.bugFocus = "head"; }
+      else if (samePz && pz.wrong > pend.wrong) { state.bugPend = null; state.bugMark = "wrong-fix"; state.bugFocus = "fix"; }
+    }
     /* A new puzzle (or a skip) clears the highlight of the piece you found on the last one. */
     const key = pz ? view.puzzleNumber + ":" + pz.step : "none";
     if (state.bugKey !== key) {
@@ -81,7 +93,7 @@
 <pre class="bug-error" id="bugError">${esc(pz.error)}</pre>
 ${fixes}
 ${state.bugMsg ? `<div class="err" id="bugMsg">${esc(state.bugMsg)}</div>` : ""}
-<div class="row"><button type="button" class="btn soft" id="bugSkip" ${view.canSkip ? "" : "disabled"}>Skip for now</button>${mark}<span class="hint">${view.canSkip ? "Skip moves this puzzle to the back of your line. It comes back after the others, with your progress kept." : "This is your last puzzle, so it cannot be skipped."}</span></div>
+<div class="row"><button type="button" class="btn soft" id="bugSkip" ${view.canSkip ? "" : "hidden disabled"}>Skip for now</button>${mark}<span class="hint">${view.canSkip ? "Skip moves this puzzle to the back of your line. It comes back after the others, with your progress kept." : "This is your last puzzle, so it cannot be skipped."}</span></div>
 </div>`;
     } else {
       body = `<div class="panel"><p id="bugWait">Waiting for the trial to start.</p></div>`;
@@ -106,6 +118,13 @@ ${notesHTML(view.notes)}`;
           const r = G.bugBashClick(ME, i);
           if (!r.ok) { state.bugMsg = r.reason; opts.onRender(); return; }
           state.bugMsg = "";
+          if (r.pending) {
+            state.bugPend = { kind: "click", tok: i, puzzleNumber: view.puzzleNumber, wrong: pz.wrong, fixedCount: view.fixedCount };
+            state.bugMark = null;
+            opts.onRender();
+            return;
+          }
+          state.bugPend = null;
           state.bugMark = r.found ? "found" : "wrong-click";
           if (r.found) state.bugPicked = i;
           state.bugFocus = r.found ? "fix" : "tok";
@@ -117,6 +136,13 @@ ${notesHTML(view.notes)}`;
           const r = G.bugBashPickFix(ME, +btn.dataset.bugFix);
           if (!r.ok) { state.bugMsg = r.reason; opts.onRender(); return; }
           state.bugMsg = "";
+          if (r.pending) {
+            state.bugPend = { kind: "fix", puzzleNumber: view.puzzleNumber, wrong: pz.wrong, fixedCount: view.fixedCount };
+            state.bugMark = null;
+            opts.onRender();
+            return;
+          }
+          state.bugPend = null;
           state.bugMark = r.fixed ? "fixed" : "wrong-fix";
           state.bugFocus = r.fixed ? "head" : "fix";
           opts.onRender();
@@ -128,6 +154,7 @@ ${notesHTML(view.notes)}`;
         if (!r.ok) { state.bugMsg = r.reason; opts.onRender(); return; }
         state.bugMsg = "";
         state.bugMark = "skipped";
+        state.bugPend = null;
         state.bugPicked = null;
         state.bugFocus = "head";
         opts.onRender();
