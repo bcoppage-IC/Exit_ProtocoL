@@ -62,12 +62,21 @@
     return ui;
   }
 
+  /* One lane: colored circle notes slide left into the empty target circle. Color comes from the rules view. */
   function laneHTML(view, D) {
     const notes = view && Array.isArray(view.notes) ? view.notes : [];
     const bits = notes.map(n => {
-      return `<span class="note ${n.judged ? "j" + n.judged : ""}" data-note-id="${n.id}" data-note-dir="${n.dir}" data-note-zone="${n.zone}" style="left:${n.leftPct}%">${D.arrowGlyphs[n.dir]}</span>`;
+      const color = n.color || D.noteColors[n.dir];
+      // Unclamped position so passed notes keep sliding off the left edge (the lane clips them).
+      const left = typeof n.progress === "number" ? (1 - n.progress) * 100 : n.leftPct;
+      return `<span class="note dnote c-${color} ${n.judged ? "j" + n.judged : ""}" data-note-id="${n.id}" data-note-dir="${n.dir}" data-note-color="${color}" data-note-zone="${n.zone}" style="left:${left}%">${D.arrowGlyphs[n.dir]}</span>`;
     }).join("");
-    return `<span class="hitframe"><b class="perfect"></b></span>${bits}`;
+    return `<span class="dtarget" id="danceTarget" aria-hidden="true"></span><span class="dtrack">${bits}</span>`;
+  }
+
+  /* Legend (top right of the lane): each key and its color. */
+  function legendHTML(D) {
+    return D.arrows.map(d => `<span class="dleg" data-legend-dir="${d}" data-legend-color="${D.noteColors[d]}"><i class="ddot c-${D.noteColors[d]}"></i>${esc(D.keyLabels[d])}</span>`).join("");
   }
 
   /* opts:
@@ -151,7 +160,7 @@ ${setupWrap}`;
     }).join("");
 
     const myHits = myRec.perfects + myRec.goods;
-    const padHTML = D.arrows.map(d => `<button type="button" class="dkey" data-dance="${d}" aria-label="${d} arrow">${D.arrowGlyphs[d]}</button>`).join("");
+    const padHTML = D.arrows.map(d => `<button type="button" class="dkey c-${D.noteColors[d]}" data-dance="${d}" data-key-color="${D.noteColors[d]}" aria-label="${d} arrow, ${D.noteColors[d]}">${D.arrowGlyphs[d]}</button>`).join("");
     const setupHTML = setup && opts.renderSetupFrame ? `<div id="mirrorSetupWrap">${opts.renderSetupFrame(setup)}</div>` : "";
     const msgHTML = `<div class="mmsg" id="mirrorMsg" ${state.msg ? "" : "hidden"}>${state.msg ? "&gt; " + esc(state.msg) : ""}</div>`;
 
@@ -161,7 +170,8 @@ ${setupWrap}`;
     <span class="label">Dance Crew · keep the room alive</span>
     <span class="counter" id="myDanceBoost">+${formatBoost(myRec.boost)} / ${D.boostCap} boost</span>
   </div>
-  <div class="lane" id="lane">${laneHTML(myView, D)}</div>
+  <div class="dlegend" id="danceLegend">${legendHTML(D)}</div>
+  <div class="lane dlane" id="lane">${laneHTML(myView, D)}</div>
   <div class="dpad" id="dancePad">
     ${padHTML}
     <span class="combo" id="comboN">combo ×${myRec.combo}</span>
@@ -173,7 +183,7 @@ ${setupWrap}`;
   </div>
   <div class="dancers" id="danceAvatars">${renderDancerCardsHTML(dance, myView)}</div>
   <div class="dcam" id="danceCam">&gt; ${esc(ui.camMsg || "notes incoming. watch the frame.")}</div>
-  <span class="hint">Notes slide left. Press an arrow key (or tap a pad arrow) as a note crosses the frame: inner band is PERFECT (+${D.perfectBoost}), outer band is good (+${D.goodBoost}). Missed note −${D.missPenalty} attention, off-beat −${D.strayPenalty}. Boost caps at +${D.boostCap} per dancer.</span>
+  <span class="hint">Colored notes slide left. When a note reaches the empty circle, press the key of its color (or tap the matching colored button): dead on is PERFECT (+${D.perfectBoost}), close is good (+${D.goodBoost}). A wrong color or no key is a miss (−${D.missPenalty} attention); a press with no note near the circle is off-beat (−${D.strayPenalty}). Boost caps at +${D.boostCap} per dancer.</span>
 </div>
 <div class="panel" id="mirrorDanceRoster">
   <div class="row" style="justify-content:space-between">
@@ -330,6 +340,9 @@ ${msgHTML}`;
           ? EP.MirrorData.flavor.statusMessages.dancePerfect
           : formatMsg(EP.MirrorData.flavor.statusMessages.danceGood, { move: moves[ui.camCount++ % moves.length] });
         flashKey(dir);
+      } else if (res.ok && res.miss) {
+        ui.lastMisses += 1;
+        ui.camMsg = EP.MirrorData.flavor.statusMessages.danceWrongKey || EP.MirrorData.flavor.statusMessages.danceMiss;
       } else if (res.ok && res.stray) {
         ui.camMsg = EP.MirrorData.flavor.statusMessages.danceStray;
       }

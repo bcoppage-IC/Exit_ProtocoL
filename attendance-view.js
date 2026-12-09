@@ -8,16 +8,16 @@
   /* opts.game(): the Game, or null. opts.me(): your Player, or null. opts.onChange(): redraw after a miss. */
   function mount(opts) {
     const el = document.createElement("div");
-    el.className = "board-ov";
+    el.className = "board-ov att-ov";
     el.hidden = true;
     document.body.appendChild(el);
-    const live = () => { const G = opts.game(), ME = opts.me(); return G && ME && G.round ? { G, ME } : null; };
+    const live = () => { const G = opts.game(), ME = opts.me(); return G && ME ? { G, ME } : null; };
     const input = () => { const l = live(); if (l) l.G.activity(l.ME); };
 
     const api = {
       isOpen: () => !el.hidden,
       kind: () => el.dataset.kind || "",
-      close() { el.hidden = true; el.innerHTML = ""; el.dataset.kind = ""; },
+      close() { el.hidden = true; el.innerHTML = ""; el.dataset.kind = ""; el.dataset.mode = ""; },
       /* Opening clears focus first (for example the footer button), so Space or Enter cannot press anything behind it. */
       show(kind, html) {
         const f = document.activeElement;
@@ -31,16 +31,31 @@
       sync(events) {
         const l = live();
         if (!l || l.G.over) { if (api.kind() === "popup") api.close(); return; }
+        const paused = l.G.attendancePausedFor ? l.G.attendancePausedFor(l.ME) : !!l.ME.attendancePaused;
         const r = Array.isArray(events) ? events.find(x => x.player === l.ME) : null;
         if (!r) { if (api.kind() === "popup") api.close(); return; }
+        const idleOnly = l.G.step === "briefing" || l.G.step === "intermission";
         if (r.state === "popup") {
+          if (paused) { if (api.kind() === "popup") api.close(); return; }
           const secs = Math.ceil(r.msLeft / 1000);
-          const secEl = api.kind() === "popup" ? el.querySelector("#attSec") : null;
+          const mode = idleOnly ? "idle" : "glitch";
+          const secEl = api.kind() === "popup" && el.dataset.mode === mode ? el.querySelector("#attSec") : null;
           if (secEl) secEl.textContent = String(secs);
-          else api.show("popup", `<h2 id="attT">Still there?</h2><p>Press any key, click or tap within <b id="attSec">${secs}</b> seconds, or you take a glitch.</p>`);
+          else {
+            el.dataset.mode = mode;
+            const body = idleOnly
+              ? `<h2 id="attT">Still there?</h2><p>Press any key or click, or you'll be marked idle.</p><p class="hint"><b id="attSec">${secs}</b> seconds left.</p>`
+              : `<h2 id="attT">Still there?</h2><p>Press any key, click or tap within <b id="attSec">${secs}</b> seconds, or you take a glitch.</p>`;
+            api.show("popup", body);
+          }
           return;
         }
-        api.show("missed", `<h2 id="attT">Check-in missed</h2><p>${missedText(r, l.ME)}</p>`);
+        if (r.state !== "missed") return;
+        const wasIdlePopup = api.kind() === "popup" && el.dataset.mode === "idle";
+        el.dataset.mode = "";
+        const maxPerRound = l.G.attendance && l.G.attendance.settings ? l.G.attendance.settings.maxPerRound : 1;
+        const missIdleOnly = idleOnly || (!r.counted && !r.pending && !r.locked && (wasIdlePopup || (maxPerRound > 0 && l.ME.attendanceMissesThisRound < maxPerRound)));
+        api.show("missed", `<h2 id="attT">Check-in missed</h2><p>${missedText(r, l.ME, missIdleOnly)}</p>`);
         if (opts.onChange) opts.onChange();
       },
     };
@@ -77,7 +92,8 @@
   }
 
   /* r comes from Game.checkAttendance: { counted, pending, locked, stuck }. */
-  function missedText(r, ME) {
+  function missedText(r, ME, idleOnly) {
+    if (idleOnly) return "You missed the check-in. You're marked idle until you act. No glitch.";
     if (r.pending) return "You missed the check-in. You are Glitching. A teammate's gift can save you before the gift window closes.";
     if (r.locked) return `You missed the check-in. +1 glitch (${ME.glitches}/2).${r.stuck ? " You are Stuck: you watch the rest of the game." : ""}`;
     if (r.counted) return `You missed the check-in. You already have a glitch this round, so it counts as the same one (${ME.glitches}/2).`;

@@ -1,63 +1,114 @@
 # Exit_ProtocoL
 
-A digital board game about the full i.c.stars Cycle 60 journey: Boot Up → Sprint 1 → The Mirror → Geek Week → Sprint 2 → Sprint 3 → Graduation.
-
-Players are Pixel Interns who wake up on Floor 60 of an office simulation. Each player picks a secret work style (Cooperative, Independent or Contrarian). Then they get through seven reviews, send points to teammates, catch saboteurs, and try to graduate before they glitch. Players who don't make it get "contract renewed."
+Exit_ProtocoL is a multiplayer browser game about the i.c.stars Cycle 60 journey across 7 levels, played by 16 to 24 Pixel Interns split into even teams of 3 to 5 (hidden bots fill empty seats up to 16). Each player picks a secret work style (Cooperative, Independent, or Contrarian), manages 5 attributes and 3 hearts across team trials, gifts, sabotage, and accusations, and works toward Graduation or a secret second path. Players who clear Level 7's Graduation Gauntlet exit the simulation; players who fall short or run out of time get "Contract renewed."
 
 ## Play it
-- **Online:** turn on GitHub Pages for this repo (see below), then open the Pages link.
-- **On your computer:** download the repo and double-click `index.html` (Chrome or Edge). You need internet for the fonts.
-- **Demo sign-in:** any `@icstars.org` email, join code `CYCLE60`.
 
-This prototype is single-player with sample teammates. It covers sign-in, menu, wardrobe, work style, the elevator arrival, the walkable Floor 60, Level 1, Level 2 (Split Brief), and Level 3 (The Mirror: Presentation Day). Real multiplayer (16 to 24 players, host optional) is planned later using the Base44 backend service.
+You can play solo in your browser or online with a group on Base44:
 
-## Level 2: Split Brief
-- **What it is:** Level 2 (*Sprint 1: Back-Plan the Demo*, tests Collaboration, cost 3) deals 5 private brief cards round-robin to each team's active players, with per-game shuffled task letters (`A`–`D`) and card order. Teammates share up to 3 named notes per player (80 characters max), pick and order 2 of 4 backlog tasks on a shared board, and face a *Ghosted Teammate* twist card at 90 seconds before Lock In or the 180-second timer ends. Teams score 0–5 against the post-twist key (plus light Collaboration influence), ties break to earliest Lock In after the twist then random, and Stats Update leads to the *Sprint 1 Complete* screen.
-- **How to reach it in the browser:** Open `index.html`, sign in with any `@icstars.org` email and join code `CYCLE60`, create your character, play through Level 1 (Boot Up) and its Stats Update, and click **Continue** to enter Level 2.
-- **Test commands:** `npm run build` (rebuild `rules/rules.bundle.js`), `npm test` (run all 19 baseline checks), and `npm run test:screens` (run jsdom screen tests including Level 2 and Sprint 1 Complete).
+- **Local / solo:** Open the game's plain site link with no `?room=` code, or download the repo and open `index.html` in Chrome or Edge (internet is needed to load fonts). Solo mode runs in your browser with hidden bots, no server, and no online lobby: the game starts as soon as you click Confirm Stats. Solo demo sign-in accepts any email ending in `@icstars.org` and join code `CYCLE60` (not case-sensitive).
+- **Online / Base44:** Online play uses the game's site link with `?room=CODE` added to the end (sample: `?room=TEST1`). Players get the site link and room code from the game organizer. Then they sign in with Google (a Google account is required, and the room code is saved in `sessionStorage` across the redirect) and enter a display name (2 to 16 characters, letters, numbers, and spaces). Next, they create a character and wait in the 120-second lobby. There is no human host: the first player to join starts the lobby timer, and unfinished characters auto-finish when it ends. Hidden bots fill empty seats up to 16, players are shuffled into even teams of 3 to 5, and the game runs on a Base44 actor (a small server process that hosts one shared game room).
 
-## Level 3: The Mirror (Presentation Day)
-- **What it is:** Level 3 (*The Mirror: Presentation Day*, tests Focus, cost 3; designed by Hannah Ziegler) starts with a 30-second lobby where each active teammate connects with a signal-grab tile (bots connect in 3 to 15 seconds; anyone left out when doors close fails the team with score 0). Active players split by seeded RNG into Setup Crew (half rounded up, max 3) and Dance Crew (the rest), followed by a 1-second Crew Reveal and a 75-second showtime where Audience Attention drains from 100%. Setup Crew runs 5 steps in order (cables, sound check, mic check, grab the deck, rapid-fire Q&A) and clicks Wrap up; Dance Crew plays an arrow rhythm lane to add an averaged boost (cap 45). Teams score 0 to 7 from final attention (`Math.round(attention / 100 * 7)` plus light Focus influence), ties break to higher exact attention then random, and Stats Update leads to the *Presentation Day Complete* screen.
-- **How to reach it in the browser:** Finish Level 2 and click **Start Level 3** on *Sprint 1 Complete*, or press `Ctrl+Shift+3` using the prototype dev jump.
-- **Dev jump (`Ctrl+Shift+1` to `7`):** Enabled in the prototype behind the `DEV_JUMP` flag in `game.js` (backed by `Game.jumpToLevel` in `rules/Game.js` and `Bots.hooks.onFastForward` in `rules/bots.js`). Jumping forward fast-forwards rounds to that level's Briefing; jumping to the current or an earlier level starts a fresh game and fast-forwards. It stays behind `DEV_JUMP`: flag off in the real game, on in a test copy.
-- **Files added for Level 3:**
-  - Rules: `rules/mirrorData.js`, `rules/MirrorParts.js` (`MirrorLobby`, `SetupCrew`, `DanceCrew`, coordinated by `MirrorTrial` in `rules/Trial.js`).
-  - Screens: `mirror-view.js`, `mirror-dance-view.js`.
-  - Tests: `Tests/check_mirror_data.js`, `Tests/check_mirror_lobby.js`, `Tests/check_mirror_setup.js`, `Tests/check_mirror_dance.js`, `Tests/check_mirror_score.js`, `Tests/check_mirror_timing.js`, `Tests/check_mirror_bots.js` (plus matching `Tests/baseline/check_mirror_*.txt` files and Level 3 runs in `Tests/check_screens.js`).
-  - Docs: `docs/level3-progress.md`, `docs/level3-report.md`.
+## How a round works
 
-## What's here
+A new game starts in Intermission (90 s before Level 1; an untimed Ready Check after each completed level, where every active player clicks Ready). Each level opens with an untimed Briefing (Ready Check), then Levels 1 to 6 run these 6 steps in order:
+
+1. **Open Floor (90 s):** Walk Floor 60, send gifts to teammates, switch teams (keeping teams between 3 and 5 members), or sabotage a teammate (Contrarians only).
+2. **Trial (timed per level):** Play the level's trial; the top half of teams win (rounded up), and every non-Stuck player pays the level's attribute cost (hearts cover shortfalls below 0: 1 heart per point in a bonus stat, 2 hearts per point in any other).
+3. **Glitch Report (30 s):** Accuse up to 1 teammate suspected of sabotaging this round, or skip (no answer by the end counts as Skip).
+4. **Gift window (30 s):** Send 1 or 2 points to a teammate using hearts; an accepted gift cancels a teammate's pending glitch before lock-in.
+5. **Lock-in:** Any player still below 0 in a stat, or with an unsaved missed Attendance check-in (60 s with no input plus a 15 s "Still there?" popup), locks in a glitch, reboots glitched stats to 1 with hearts emptied to 0, and triggers Cooperative Empathy; 2 locked glitches make a player Stuck (spectator).
+6. **Stats Update (30 s):** Earn points (4 for a trial win, 2 for a loss, 1 if glitched, plus bonuses for a correct accusation, Skim, or Cash Out), place points into stats (unplaced points auto-place when the timer ends), and refill 1 heart (cap 3).
+
+Level 7 goes straight from Briefing to Graduation (60 s to place 3 final points, then the 600 s Graduation Gauntlet).
+
+## The 7 levels
+
+| Level | Name | Trial | Tested attribute | Cost | Description |
+|---|---|---|---|---|---|
+| 1 | Fallout Shelter | Fallout Shelter | Grit | 2 | Solo 120 s grid puzzle: pack 6 sleeping bags onto the shelter floor and leave out the 1 decoy bag; team score is the member average (0 to 7). |
+| 2 | Sprint 1 | Split Brief | Collaboration | 3 | Team 180 s prioritization trial with a 90 s twist: share up to 3 short notes from private brief cards, pick and order 2 of 4 tasks on a shared board, and Lock In (0 to 5). |
+| 3 | The Mirror | Presentation Day | Focus | 3 | 30 s signal-grab lobby, 1 s crew reveal, and 75 s showtime: Setup Crew runs 5 presentation steps in parallel while Dance Crew plays a colored arrow rhythm lane to keep Audience Attention up (0 to 7). |
+| 4 | Geek Week | Testing challenge | Initiative | 4 | Solo 180 s SQL puzzle run: fill keyword blanks across up to 15 queries in clause order (Skip allowed); team score is the average solved (0 to 15). |
+| 5 | Sprint 2 | Blind Build | Composure | 4 | Team 150 s communication trial with a client change of mind at 90 s: one Client sees target settings and sends distance hints every 2 s while Builders adjust their section sliders blind (0 to 100). |
+| 6 | Sprint 3 | Bug Bash | Focus | 5 | Solo 150 s debugging trial: fix 5 short HTML, CSS, Python, or JavaScript bugs by clicking the broken token and picking 1 of 3 fixes; team score is the member average (0 to 100). |
+| 7 | Graduation | Graduation Gauntlet | All 5 | 0 | Solo 600 s (10:00) floor-wide escape: solve or skip 6 room puzzles in order (paying 1 stat point per room to settle), survive JV and B wild cards, collect the keycard, and press the Conference Room buzzer. |
+
+## Work styles
+
+All 5 attributes (Focus, Collaboration, Initiative, Grit, Composure) start at 1. Each player spends 15 points and gets +2 in their work style's 2 bonus stats (starting total 24; max 10 per stat, penalty stat max 4). Players choose freely with no cap per style.
+
+| Work style | Bonus and incentive | Drawback | Second path |
+|---|---|---|---|
+| Cooperative | +2 Collaboration, +2 Composure. Cheapest gifts (1 heart per point). | Initiative max 4. Empathy: lose 1 heart when a teammate's glitch locks in. | Lifeline: cancel 1 teammate glitch with a gift. |
+| Independent | +2 Focus, +2 Grit. Cash Out: once per game at full hearts, spend 2 hearts for +1 point. | Collaboration max 4. Higher gift cost (2 hearts for 1 point, 3 for 2) and cannot accept gifts (refused and refunded). | Auditor: make 1 own correct accusation. |
+| Contrarian | +2 Initiative, +2 Grit. Can sabotage teammates. Skim: +1 point per uncaught sabotage round (max 2 per game). | Composure max 4. Sabotage costs hearts (1 first, 2 each extra); getting caught blocks sabotage next round on any team and later on the catching team. | Exploit: complete 3 uncaught sabotage rounds. |
+
+## Graduation
+
+- **Final placement (60 s):** Level 7 opens with 60 s to place your final 3 points (unplaced points auto-place when the timer ends or everyone locks in).
+- **Graduation Gauntlet (600 s):** Players run 6 Floor 60 rooms alone in order (All Skate, Reception, Kitchen, Breakout Room, Wellness Room, High Tea), settle each room (pay 1 from a stat you pick; earn 2 points for 0 mistakes or 1 point for 1 or more mistakes; Skip opens after 5 mistakes with no reward), collect the keycard in High Tea, and press the buzzer in the Conference Room.
+- **Win rule:** Pressing the buzzer in time wins if you pass the graduation check (**total attributes at least 23**, **every attribute at least 2**, and **not Stuck**) OR have completed your work style's **second path** (Lifeline, Auditor, or Exploit).
+- **Lose rule:** Timing out, going idle, or pressing the buzzer without meeting either win check results in **Contract renewed** (a completed second path counts only at the buzzer).
+- **Final Results privacy:** Each player sees their own ending ("Graduated", "<path> complete", or "Contract renewed"), while other players show only "Exited" or "Contract renewed" so work styles stay secret.
+
+## For teammates
+
+See `CLAUDE.md` as the source of truth for all rules, file boundaries, and how to work in this repo. On Windows PowerShell 5.1, run commands one at a time (do not use `&&`). Docs-only commits (only `.md` files changed) skip the build and test runs.
+
+- `npm install`: installs dev dependencies (`jsdom`, a browser simulator for Node); run once after cloning before running screen tests.
+- `npm run build`: bundles the `rules/` ES modules (standard JavaScript module files) into `rules/rules.bundle.js` (browser global `EP`); run after any edit in `rules/`.
+- `npm test`: runs all 32 baseline and guard checks listed in `TESTS` in `tools/baseline.js`; run after every code step.
+- `npm run test:screens`: runs `Tests/check_screens.js` in jsdom; run when a step touches screen files.
+- `npm run test:bundle`: runs `Tests/check_bundle_scramble.js` (compares normal vs scrambled class names across a full 7-level game and mid-trial saves); run after any `rules/` or actor build change, before every actor redeploy, and before every PR into `main`.
+- `npm run test:balance`: runs the 3 balance checks (`check_balance`, `check_cheese`, `check_teams`); run at balance checkpoints (before a PR into `main` or after major level changes; results are information only).
+- `npm run build:site`: runs `npm run build` and copies static site files into `dist/`; run before deploying the web site.
+- `npm run build:actor`: runs `npm run build` and copies `rules/rules.bundle.js` into `base44/actors/game/rules.bundle.js`; run before testing or deploying the Base44 actor.
+- `base44 link`: links a fresh clone to the `Exit_ProtocoL` Base44 app (writes local gitignored `base44/.app.jsonc`); run once before deploying.
+- `base44 actors deploy`: deploys the multiplayer actor from `base44/actors/game/` to Base44; run after `npm run build:actor`, passing tests (including `npm run test:bundle`), and a commit, then test online on a new `?room=` code.
+- `base44 site deploy --yes`: deploys `dist/` to the Base44 site; run after `npm run build:site`.
+
+## Project structure
+
 | Path | What it is |
 |---|---|
-| `index.html`, `styles.css`, `game.js`, `pixel-art.js`, `world-map.js` | The playable prototype (split into pixel art, Floor 60 map, and game/screen flow) |
-| `board.js`, `attendance-view.js`, `fullscreen-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `judged-view.js` | Shared screen components and trial views used by `index.html` and `pages/vote-test.html` |
-| `rules/` | OOAD rule classes (ES modules, no screen code) and `rules/rules.bundle.js` for the browser |
-| `tools/` | `build-rules.js` (builds `rules/rules.bundle.js`) and `baseline.js` (runs/checks test baselines) |
-| `Tests/` | Automated rule, balance, cheese, save/load, and screen checks |
-| `pages/character-system.html` | Pixel Intern builder, instructors, tools, cursor, holograms and ghosts |
-| `pages/character-concepts.html` | The six original character directions |
-| `pages/vote-test.html`, `pages/vote-test.js` | Test page for Levels 5–6 submissions and voting |
-| `docs/Game_Index.md` | One-page overview: rounds, design decisions, open items |
-| `docs/class-diagram.md` | Mermaid class diagrams for the `rules/` classes |
-| `docs/design/` | Build notes, Floor 60 room checklist, trial question bank |
-| `docs/research/` | Cycle 60 timeline research, cohort journey interview plan |
+| `rules/` | Pure ES module rules engine (`index.js`, `Game.js`, `Round.js`, `Trial.js`, `Player.js`, `Attributes.js`, `PlayerStatus.js`, `PathTracker.js`, `Wallet.js`, `Hearts.js`, `Team.js`, `Economy.js`, `Timer.js`, `Attendance.js`, `ReadyCheck.js`, `CharacterType.js`, `Sabotage.js`, `Accusation.js`, `Gift.js`, `Vote.js`, `Rng.js`, `bots.js`, `scenarios.js`, `level1Data.js`, `Level1Parts.js`, `mirrorData.js`, `MirrorParts.js`, `level4Data.js`, `Level4Parts.js`, `blindBuildData.js`, `Level5Parts.js`, `bugBashData.js`, `Level6Parts.js`, `gauntletData.js`, `gauntletBanks.js`, `Level7Parts.js`, `Level7Puzzles.js`, `package.json`, and generated `rules.bundle.js`). |
+| `index.html`, `styles.css` | Main browser entry page and shared styles. |
+| `game.js`, `game-content.js`, `trial-registry.js`, `online-state-sig.js` | Core screen flow (`V[0]` to `V[8]`), static text tables, trial mount and end-screen registry, and online redraw signature. |
+| `pixel-art.js`, `world-map.js`, `effects.js`, `sound.js` | Pixel Intern sprites and SVG art, walkable Floor 60 map and minimap, cosmetic code rain and menu glitch effects, and audio playback. |
+| `board.js`, `hud-view.js`, `stats-view.js`, `gift-view.js`, `sabotage-view.js`, `switch-view.js`, `attendance-view.js`, `fullscreen-view.js` | Shared screen components: Progress Board, bottom HUD strip, Stats Update and Graduation screen, gift UI, Breakout Room sabotage UI, team switch UI, Attendance check-in popup, and fullscreen toggle. |
+| `shelter-view.js`, `splitbrief-view.js`, `mirror-view.js`, `mirror-dance-view.js`, `geekweek-view.js`, `blindbuild-view.js`, `bugbash-view.js`, `gauntlet-view.js`, `gauntlet-puzzles-view.js`, `exit-cutscenes.js`, `judged-view.js` | Trial views for Levels 1 to 7, Level 7 ending cutscenes, and the retired judged-trial view. |
+| `net-config.js`, `net-client.js` | Base44 app ID config and multiplayer client proxy for `?room=` games. |
+| `base44/actors/game/`, `base44/config.jsonc` | Base44 multiplayer actor (`entry.ts`, `server.js`, copied `rules.bundle.js`) and Base44 project config. |
+| `Tests/` | Automated checks for rules, trials, save/load, screens, Screen State guards, bundle class scrambling, actor behavior, and balance (`Tests/baseline/` holds snapshots). |
+| `tools/` | Build and test scripts: `build-rules.js`, `build-actor.js`, `build-site.js`, `baseline.js`, `gauntlet-tuning.js`. |
+| `docs/` | Architecture and reference docs: `class-diagram.md`, `net-protocol.md`, `Game_Index.md`, audit/progress/merge reports, `docs/design/`, `docs/research/`, and `docs/archive/`. |
+| `audio/`, `pages/` | Music OSTs, sound effects, and `audio/CREDITS.md`; standalone `character-system.html`, `character-concepts.html`, and retired `vote-test.html` / `vote-test.js`. |
+| `package.json`, `package-lock.json`, `CLAUDE.md`, `AGENTS.md`, `README.md`, `.gitignore`, `.gitattributes` | npm scripts and dev dependency (`jsdom`), source-of-truth rules and agent startup instructions, this README, git ignore patterns, and LF line-ending rules. |
 
-## Running tests
-First install dev dependencies once (`npm install`, needed for `jsdom` in the screen test). On Windows PowerShell 5.1, run commands one at a time (do not use `&&`).
-- `npm run build`: rebuild `rules/rules.bundle.js` after editing any file in `rules/`.
-- `npm test`: run all 19 baseline checks (`tools/baseline.js check`; currently 19/19 passing across rule, team, balance, cheese, bundle, save/load, Split Brief, and Mirror suites).
-- `npm run baseline`: save a new fixed-seed baseline snapshot.
-- `npm run test:screens`: run `Tests/check_screens.js` in jsdom (currently 154 passed across Runs 1 to 12, covering Levels 1 to 3, Presentation Day Complete, mid-trial save/reload, dev jump, Floor 60 map/UI, and `pages/vote-test.html`).
+## How it was built
 
-## Turn on GitHub Pages
-Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)` → Save. The game will be live at `https://<username>.github.io/exit-protocol/`.
+Exit_ProtocoL separates an object-oriented rules engine in `rules/` (pure JavaScript ES modules with no browser DOM code) from a thin browser screen layer and separate level data files. It enforces the Screen State Rule: screens only display read-only views and pass player actions to `Game`, never changing game state directly (verified by automated guard checks). For online multiplayer, a Base44 actor runs the same `rules/` engine over WebSockets (persistent two-way connections between the browser and the server) and broadcasts full `Game.toJSON()` snapshots through `net-client.js`, using a seeded RNG (repeatable random number generator) and deadline timers so games survive actor sleep cleanly. The project was built with AI coding agents (Claude Code and Antigravity) under human direction, one step per session, with baseline tests run on every code commit.
+
+## How the game changed
+
+- Started as a single-player browser prototype (Nov 8, 2026) with sample teammates and Levels 1 to 3 (`Boot Up` coffee SOP mini-game, early Level 2, and a Level 3 prototype).
+- Moved all game rules into an object-oriented `rules/` engine with seeded RNG, deadline timers, save/load, and automated baseline tests, then enforced the Screen State Rule and split views out of `game.js`.
+- Rebuilt Level 3 (*The Mirror: Presentation Day*) into the rules and view layer, and later updated Setup Crew to run all 5 steps in parallel and Dance Crew to use colored arrow notes.
+- Added Levels 4 to 7: *Geek Week* (SQL puzzles), *Sprint 2: Blind Build* (client hints and blind builders), *Sprint 3: Bug Bash* (debugging puzzles), and *Graduation Gauntlet* (6 floor-wide room puzzles, Host Marc, wild cards, buzzer, and ending cutscenes).
+- Replaced Level 1 (*Boot Up* SOP) with *Fallout Shelter* (grid packing with a decoy bag) and removed the `LOOP` anomaly (2 anomalies remain: `ERROR` and `WATCHER`).
+- Retired judged writing and player-vote trials from active levels (kept `JudgedTrial` and `pages/vote-test.html` for reference and old saves) and removed the human host role in favor of automatic timers and Ready Checks.
+- Added Base44 multiplayer with Google sign-in, `?room=` links, a 120-second lobby, hidden bots filling seats to 16, and WebSocket snapshot sync.
+- Replaced backup points with Hearts, updated the graduation total to 23 (every attribute at least 2), and hid other players' work styles and secret paths on Final Results.
 
 ## Credits
-- **Myia Mack:** game concept, UI, art direction, the Pixel Intern character system, instructors, Floor 60, and the playable prototype.
-- **Ben Coppage:** game rules, points economy and balance testing. That includes the Character Proposal (Nov 4), the Economy Fix Proposal (Nov 4) and the Rules and Testing doc (Nov 5), which tuned the game to about 71% graduation (68.3% after rules v2). He also came up with the original title, *Performance_Review: Exit_ProtocoL*, and wrote the first brainstorm.
-- **Hannah Ziegler:** Level 3 (*The Mirror: Presentation Day*) design and original prototype, rebuilt into the OOAD rules and screen structure.
-- **The Cycle 60 board game team:** design reviews and playtesting.
-- All art is original. The story is inspired by *Death Parade* and *Severance*, but nothing is copied from them.
 
-## Contributing
-Collaborators: make a branch for your change and open a pull request into `main`.
+- **Ben Coppage:** original title (*Performance_Review: Exit_ProtocoL*), first brainstorm, core game rules, points economy and balance testing, OOAD rules engine (`rules/`), Level 2 (*Split Brief*), OOAD rebuild of Level 3 (*The Mirror*), Screen State cleanup, Ready Check, team dealing and switching, Base44 multiplayer actor and network client, test suites and baselines, and code splits out of `game.js`.
+- **Hannah Ziegler:** Level 1 (*Fallout Shelter*), Level 3 (*The Mirror: Presentation Day* design and original prototype), Level 4 (*Geek Week*), Level 5 (*Blind Build*), Level 6 (*Bug Bash*), and Level 7 (*Graduation Gauntlet*, Host Marc, room puzzles, and ending cutscenes).
+  - Commits authored as `Kimi <kimi@moonshot.ai>` in the git history are Hannah Ziegler's work, made through her Kimi coding agent.
+- **Myia Mack:** original game concept, UI and art direction, the Pixel Intern character system, instructors, Floor 60 map, and the first playable prototype (`index.html`, `styles.css`, `game.js`, `pages/character-system.html`, `pages/character-concepts.html`).
+- **Kamouyon Vinson (KVeeIC):** original music tracks (OSTs), sound effects, mute button, and `sound.js` audio playback hooks.
+- **The Cycle 60 board game team:** design reviews and playtesting.
+- **Tools:** Claude Code; Antigravity; Base44; Kimi (Moonshot AI), AI coding model used by Hannah Ziegler.
+
+All art is original. Story elements are inspired by *Death Parade* and *Severance*, with nothing copied from them.

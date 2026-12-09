@@ -32,7 +32,7 @@ PASS  same seed, same puzzles for every player
 PASS  another seed, different puzzles
 PASS  each player gets their own draw
 -- B2. All Skate: wrong order is one mistake; incomplete is refused; right order solves
-PASS  view: 4 teams with 2 statements each in plain words  -> We finished ahead of Team D. / Team C finished ahead of us.
+PASS  view: 4 teams with 2 statements each in plain words  -> Team D finished 4th. / We finished ahead of Team D.
 PASS  view never holds the order, raw statements or true/false flags
 PASS  three teams: refused, no mistake
 PASS  wrong order: one mistake
@@ -42,15 +42,15 @@ PASS  view: a 10-letter key card and the badge barcode
 PASS  view never holds the word
 PASS  empty: refused, no mistake
 PASS  wrong word: one mistake
-PASS  the word in small letters with spaces: solved  -> " s n a c k "
+PASS  the word in small letters with spaces: solved  -> " t o a s t "
 -- B4. Kitchen: one word at a time on Game's clock; a wrong try is a mistake and a new set flashes
-PASS  the flash starts when the room opens; each word shows for FLASH_MS, only the current one in the view  -> DATA,WIFI,LAPTOP,SERVER
+PASS  the flash starts when the room opens; each word shows for FLASH_MS, only the current one in the view  -> EMAIL,CODE,KEYBOARD,SCREEN
 PASS  after the flash: no words in the view, type now
-PASS  reload mid-flash: the same word at the same time, same start  -> WIFI
+PASS  reload mid-flash: the same word at the same time, same start  -> CODE
 PASS  reopening never restarts the flash
 PASS  empty: refused, no mistake
 PASS  three of the four words: one mistake, and a new seeded set flashes from now
-PASS  the new set differs from the first  -> FOLDER,BUG,EMAIL,SERVER
+PASS  the new set differs from the first  -> PIXEL,SERVER,NETWORK,SCREEN
 PASS  all four in any order, any capitals, extra spaces: solved
 PASS  once solved, the Watcher (NULL) says: Someone keeps slipping in and out of the Breakout Room.
 -- B5. Breakout Room: every box needs a label; a wrong check is one mistake; the note sharpens

@@ -7,8 +7,8 @@
    still counts). Two locked glitches of any kind = Stuck. An attendance glitch never changes ANOMALIES.
    Rule code only. No screen code, no clock: the caller passes the time (ms) in, so tests can fake it.
    The screen calls activity() on every input and check() about once a second.
-   The timer runs only on screens that need input: the screen calls pause() when the intro, a briefing or
-   an intermission opens, and resume() when it closes. */
+   The timer runs on input screens and for unready players on Briefing/Intermission (countMiss: false sets idle only),
+   and pauses when a paused step opens or a player clicks Ready; resume() starts a fresh idleMs clock. */
 
 // Host dials. Defaults: 60 s idle, 15 s popup, 1 counted miss per player per round.
 const DEFAULTS = { idleMs: 60000, popupMs: 15000, maxPerRound: 1 };
@@ -52,6 +52,20 @@ class Attendance {
     return Math.max(t(p.lastActivity), t(p.attendanceMissAt), t(p.attendanceResumeAt));
   }
 
+  /* Pure read: the next time check(p, t) would open a popup or record a miss, or null.
+     Never mutates player timestamps. */
+  nextDeadline(p, now) {
+    if (p.isStuck()) return null;
+    const { idleMs, popupMs } = this.settings;
+    if (p.attendancePaused) return { at: now + idleMs, reason: "attendanceCheck" };
+    const popupOpen = p.attendancePopupAt != null && !(p.lastActivity != null && p.lastActivity >= p.attendancePopupAt);
+    if (popupOpen) return { at: p.attendancePopupAt + popupMs, reason: "attendancePopup" };
+    const base = (p.lastActivity == null && p.attendanceResumeAt == null)
+      ? Math.max(now, p.attendanceMissAt == null ? -Infinity : p.attendanceMissAt)
+      : this.since(p);
+    return { at: base + idleMs, reason: "attendanceCheck" };
+  }
+
   /* Check one player at time now. Returns one of:
      { state: "off" }                        Stuck players are not checked
      { state: "paused" }                     a no-input screen is showing; nothing happens
@@ -59,15 +73,16 @@ class Attendance {
      { state: "popup", msLeft }              popup open, time left to answer
      { state: "missed", counted }            countdown ran out; timer restarts from now
      A miss only happens popupMs after the popup opened, so the player always sees the full countdown.
-     counted: true if this player was under the per-round max. Game then sends a counted miss down the
-     glitch path (Game.attendanceMiss). This class never changes the glitch count itself. */
-  check(p, now) {
+     counted: true when countMiss is true and this player was under the per-round max (false on Briefing/Intermission,
+     where a miss sets idle only with no glitch). Game then sends a counted miss down the glitch path
+     (Game.attendanceMiss). This class never changes the glitch count itself. */
+  check(p, now, { countMiss = true } = {}) {
     if (p.isStuck()) return { state: "off" };
     if (p.attendancePaused) return { state: "paused" };
     if (p.lastActivity == null && p.attendanceResumeAt == null) p.markActive(now);   // first check starts the clock
     const { idleMs, popupMs, maxPerRound } = this.settings;
     // Input after the popup opened answers it.
-    if (p.attendancePopupAt != null && p.lastActivity > p.attendancePopupAt) p.attendancePopupAt = null;
+    if (p.attendancePopupAt != null && p.lastActivity >= p.attendancePopupAt) p.attendancePopupAt = null;
     if (p.attendancePopupAt == null) {
       const quiet = now - this.since(p);
       if (quiet < idleMs) return { state: "ok", msLeft: idleMs - quiet };
@@ -79,7 +94,7 @@ class Attendance {
     if (left > 0) return { state: "popup", msLeft: left };
     p.attendancePopupAt = null;
     p.attendanceMissAt = now;
-    const counted = p.attendanceMissesThisRound < maxPerRound;
+    const counted = countMiss && p.attendanceMissesThisRound < maxPerRound;
     if (counted) p.attendanceMissesThisRound += 1;
     return { state: "missed", counted };
   }

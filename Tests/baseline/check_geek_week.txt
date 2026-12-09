@@ -24,7 +24,7 @@ PASS  Stale puzzle id is rejected
 PASS  Partly filled attempt is rejected
 PASS  Reusing one tile twice is rejected
 PASS  Accepted alternative (INNER JOIN) counts as correct
-PASS  Team score averages solved across members  -> 3.75
+PASS  Team score averages solved across members  -> 4
 -- 4. Idle and Stuck players cannot act
 PASS  Idle player check is rejected
 PASS  Idle rejection adds no mistake
@@ -52,9 +52,9 @@ PASS  1 s before the deadline: still open
 PASS  At the 180 s deadline the trial closes and ranks
 PASS  tick() reports the geekWeek close  -> geekWeek
 -- 7. Bots play on a seeded pace through hooks only
-PASS  Bots solve puzzles as time passes  -> 0,1,0,2,0,1,1,1,2,0,2,1,2,2,1
+PASS  Bots solve puzzles as time passes  -> 1,2,2,1,1,1,2,1,0,1,1,1,2,1,2
 PASS  Bot play costs zero Rng draws
-PASS  Bots make some mistakes  -> 4,4,3,2,3,2,2,3,1,4,0,0,1,0,2
+PASS  Bots make some mistakes  -> 0,1,2,4,2,2,2,2,3,1,2,1,2,3,2
 PASS  Humans are never auto-played
 PASS  Without hooks, bots stay at 0 solved
 PASS  Without hooks, the timer still closes and ranks the trial

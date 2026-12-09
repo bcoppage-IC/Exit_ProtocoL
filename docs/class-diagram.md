@@ -33,18 +33,19 @@ classDiagram
     +step  current step, read-only
     +over  results ran, read-only
     +timer, running  from Timer
-    +start(), tick(now), closeTimer(), secondsLeft(), timerView()
+    +start(), tick(now), closeTimer(), secondsLeft(), timerView(), nextWakeAt(now)
     tick(now) runs timers and the Level 5 and 6 clocks to now, capped at the trial deadline
     +startNextRound(), advance(), finishRound(), jumpToLevel(targetLevel)
     +activity(), checkAttendance(), pollAttendance()
     +sabotage(), gift(), answerGift(), switchTeam()
-    +setSopBoard(), canSubmitSop(p), submitSop(), sopOrder(), closeSop(), splitBrief(), closeSplitBrief()
+    +splitBrief(), closeSplitBrief()
     +splitBriefPostNote(), splitBriefSetBoard(), splitBriefLockIn(), splitBriefView()
     +mirror(), closeMirrorLobby(), startMirrorShowtime(), closeMirror(), mirrorConnect(), mirrorMiss()
     +mirrorNextCable(), mirrorReturnCable(), mirrorCableHit()..mirrorWrapUp(), mirrorNextSoundSpike(), mirrorNextSoundJitter(), mirrorSoundAdjust(), mirrorDancePress(), mirrorDanceHit()..mirrorDanceStray()
     +mirrorPhase(), mirrorAttention(), mirrorScore(), mirrorLobbyTeam(), mirrorLobbyCursorStart(), mirrorCrew(), mirrorSetupSlots(), mirrorRole(), mirrorFailReason(), mirrorSetupTeam(), mirrorSetupView(), mirrorDanceTeam(), mirrorDanceView()
-    +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+targets after close), closeBlindBuild()  Level 5
+    +blindBuildSetSlider(), blindBuildSendHint(), blindBuildView() (+twistAt for builders, +targets after close), closeBlindBuild()  Level 5
     +bugBashClick(), bugBashPickFix(), bugBashSkip(), bugBashView(), closeBugBash()  Level 6
+    +shelterPlace(), shelterPickUp(), shelterView(), closeShelter()  Level 1 Fallout Shelter
     +gauntlet(), gauntletOpenRoom(), gauntletAnswer(), gauntletSettle(), gauntletSkip(), gauntletPressBuzzer(), gauntletClosePopup(), gauntletApplyCoin(), gauntletGhostRoom(), gauntletView(), closeGauntlet()  Level 7 (starts on Graduation once everyone has locked in)
     +startWriting(), submit(), closeWriting(), startVote(), castVote(), judgedView(), runTrial(), trialRanking(), trialResultView(), teamTrialResults(), teamStandings(), statTieOrderLabel(), statTieOrderLabel()$
     +payTrialCosts(), accuse(), skipAccusation(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
@@ -205,7 +206,7 @@ classDiagram
     +attr, int cost, bool isFinal, int stepIndex
     +completed, trial
     +sabotages[], accusations[], gifts[]
-    +sopBoards, sopResults, mirrorResults, trialPayments, bool sopTimedOut, earnings, quietHearts, gritBonus
+    +mirrorResults, trialPayments, earnings, quietHearts, gritBonus
     +steps, step, LEVELS$, STEPS$
     +nextStep(), saboteurs(), drainOn(p), caughtOn(team, except)
     +sabotage(), gift(), answerGift(), declinePendingFor(player), accuse(), endGlitchReport(), closeGlitchReport(), closeGiftWindow()
@@ -215,7 +216,7 @@ classDiagram
   class Attendance {
     +settings  idleMs 60000, popupMs 15000, maxPerRound 1
     +DEFAULTS$
-    +set(settings), activity(p, now), pause(p, now), resume(p, now), check(p, now)
+    +set(settings), activity(p, now), pause(p, now), resume(p, now), check(p, now, opts), nextDeadline(p, now)
   }
 
   class Rng {
@@ -308,24 +309,12 @@ classDiagram
   class Trial {
     <<abstract>>
     +rng, ranking  best first
-    +kind  sop, splitBrief, mirror, geekWeek, blindBuild, bugBash, auto, judged
+    +kind  shelter, splitBrief, mirror, geekWeek, blindBuild, bugBash, gauntlet, auto, judged
     +run(round, teams), runTrial(round, teams)
     +rank(round, teams)*
     +influence(round, teams)$ Levels 1 to 6
-    +winners(nTeams)$, forRound(round, rng)$
+    +winners(nTeams)$, forRound(round, rng)$, register(kind, C, name)$
     +toJSON(), fromJSON(data)$
-  }
-  class SopTrial {
-    Level 1
-    -int #pileSeed
-    +pileSeed  read-only
-    +scores  per team, 0 to 7
-    +int MAX_SCORE = 7$, STEPS$, ENDLESS$
-    +score(built, steps, endless)$, canSubmit(built)$
-    +pileOrder(roundN)
-    +setScore(team, score), scoreSop(...)
-    +sopBoard(round, team), setSopBoard(...), closeSop(round, teams)
-    +rank(round, teams) board score plus influence
   }
   class AutoTrial {
     fallback, placeholder for levels without a mini-game
@@ -356,7 +345,8 @@ classDiagram
     +endsAt  trial deadline, start + 150 s (Game caps its clock here)
     +teamScore(team)  average slider score
     +roleOf(player), sectionOf(player), valuesFor(team), targetsFor(team)
-    +feedFor(team), twistFlag(team), cooldownLeft(team, now)
+    +feedFor(team), twistFlag(team), twistAtFor(team), cooldownLeft(team, now)
+    +nextBotHint(team)  bot client takes turns: oldest-hinted slider not yet correct, seeded tie order, from feed and seed
     +botDueAt(player), botAct(player, at)
     +rank(round, teams) slider score plus influence
     +toJSON(), fromJSON(data, opts)$  maps old "font" saves to "align"
@@ -366,7 +356,25 @@ classDiagram
     +BLIND_BUILD  all constants: seconds, twist, sliders, hint words,
     cooldown, scoring, sections, settings, bot pacing
     +SETTINGS  color, align, size
-    +HINT_WORDS  correct within 3; scoring full within 3, zero at 50
+    +HINT_WORDS  correct within 5; scoring full within 3, zero at 50
+  }
+  class FalloutShelterTrial {
+    Level 1 (Level1Parts.js)
+    -int #seed
+    -Map #state  per player: shelter (bank index), tray order, placed bags (turn, row, col)
+    +int TRIAL_SECONDS = 120$, MAX_SCORE = 7$
+    +pickFor(seed, playerId)$  shelter and tray from a pure hash (zero Rng draws)
+    +turnCells(cells, turn)$  quarter turns, never a flip
+    +start(teams, now), endsAt
+    +place(player, bag, turn, row, col, now)  place or move, refused if off grid, blocked or covered
+    +pickUp(player, bag, now)
+    +playerScore(player)  floor((real + 0.5 x decoy cells) / free x 6) + 1 if no decoy and 1+ bag, max 7
+    +teamScore(team)  average of all members
+    +viewFor(player, opts)  own floor only; decoy, solution and score only after close
+    +rank(round, teams) team score plus Grit influence
+    +botProfileFor(seed, playerId)$  good, gaps or decoy from a pure hash (zero Rng draws)
+    +botProfile(player), botDueAt(player), botNextMove(player)  fixed plan from SHELTER.BOT_PLANS, seeded order and times
+    +toJSON(), fromJSON(data, opts)$
   }
   class BugBashTrial {
     Level 6
@@ -388,12 +396,13 @@ classDiagram
     Level 7 Graduation Gauntlet (Level7Parts.js)
     -int #seed
     -Map #state  per player: current room, room statuses and mistakes, 6 puzzles, keycard, pop-ups, scatter, coin, outcome, ghost room, bot due times
-    +int LEVEL_SECONDS = 510$
+    +int LEVEL_SECONDS = 600$
     +reward(mistakes)$  REWARD_BASE - REWARD_PER_MISTAKE per mistake, never below ROOM_COST
     +registerPuzzle(kind, Class)$  puzzle plug-in: create(rng, opts)$, view(), answer(input, now), botSolve(), tick(now), solved, toJSON(), fromJSON(d)$
     +start(teams, now)  draws every player's puzzles and wild-card picks once (seeded Rng)
     +openRoom(), answer(), settle(payStat, rewardStat), skip(payStat) after 5 mistakes, pressBuzzer()
-    +fireWild(at)  JV pop-ups at 180 s, B scatter and coin at 360 s, once each
+    +fireWild(at)  JV pop-ups at 270 s, B scatter and coin at 450 s, once each
+    +nextPuzzleDeadline(now)
     +closePopup(), applyCoin(), ghostRoom(), close(now)
     +outcomeFor(), finished(), byBuzzer(), ghosts()  crown or halo
     +viewFor(player, now)  own run only, no answers, no trap; notes of solved rooms
@@ -426,7 +435,7 @@ classDiagram
     Kitchen
     -int #setSeed, #setIndex
     -int #flashStart  Game clock, saved
-    +wordsFor(seed, k)$
+    +wordsFor(seed, k)$, nextDeadline(now)
   }
   class WipedBoardPuzzle {
     Breakout Room
@@ -452,6 +461,10 @@ classDiagram
   class GauntletData {
     <<data, gauntletData.js>>
     +GAUNTLET  LEVEL_SECONDS, FLASH_MS, ROOM_COST, REWARD_BASE, REWARD_PER_MISTAKE, SKIP_AFTER_MISTAKES, JV_AT_SECONDS, B_AT_SECONDS, COIN_POINTS, POPUPS, ROOMS, BOT_PROFILES
+  }
+  class ShelterData {
+    <<data, level1Data.js>>
+    +SHELTER  grid, timer, scoring, 9 shapes, 3 shelters with bags, decoy and solution, BOT timing, BOT_PLANS per shelter and profile
   }
   class BugBashData {
     <<data, bugBashData.js>>
@@ -493,8 +506,8 @@ classDiagram
     +int MAX_SCORE = 7$, LOBBY_SECONDS = 30$, REVEAL_SECONDS = 1$, SHOWTIME_SECONDS = 75$
     +score(attention)$, setupCrewSize(n)$
     +startLobby(teams), connect(id), miss(id), lobbyCursorStart(id), closeDoors(), startShowtime(opts)
-    +nextCable(), returnCable(), cableHit(), cableMiss(), nextSoundSpike(), nextSoundJitter(), soundAdjust(), soundHeld(), soundFeedback(), micTap(), pickFile(), reshuffleDeck(), answerQa(), timeoutQa(), wrapUp()
-    +nextSetupDeadline(), tickSetup(), nextShowtimeEventAt(), setupViewFor()
+    +nextCable(team, player), returnCable(team, port, player), cableHit(), cableMiss(), nextSoundSpike(team, player), nextSoundJitter(team, player), soundAdjust(), soundHeld(), soundFeedback(), micTap(), pickFile(), reshuffleDeck(team, opts, player), answerQa(), timeoutQa(), wrapUp()
+    +nextSetupDeadline(), peekSetupDeadline(), tickSetup(), nextShowtimeEventAt(), setupViewFor(team, now, player), setupStep(team, player), isSetupAllDone(team), botSetupDueAt()
     +dancePress(), nextDanceDeadline(), tickDance(), danceViewFor(), danceHit(), danceMiss(), danceStray(), advanceBotSetup(), advanceBotDance()
     +attentionFor(), scoreFor(), checkAttention(), finishTeam(), closeMirror(round, teams)
     +crewFor(), roleOf(), lobbyTeamState(), setupTeamState(), danceTeamState(), failReasonOf()
@@ -511,27 +524,28 @@ classDiagram
   class SetupCrew {
     <<MirrorParts.js>>
     -rng, -seedRng, bool #started, #showtimeStartAt, #teams, #playerIndex
-    +crewSize(n)$, splitSteps(slots)$, botStepDuration(step)$
+    #teams per team: slots, danceIds, wrappedUp, allDoneAt, runs = one own copy of the 5 steps per Setup player
+    +crewSize(n)$, botStepDuration(step)$
     +beginShowtime(now), start(entries), nextCable(), returnCable(), cableHit(), cableMiss(), nextSoundSpike(), nextSoundJitter(), soundAdjust(), soundHeld(), soundFeedback()
     +micTap(), pickFile(), reshuffleDeck(), answerQa(), timeoutQa(), wrapUp()
-    +nextDeadline(), tickDeadlines(), setupViewFor()
-    +completeBotStep(), advanceBotSetup(), botStepDueAt()
-    +currentStep(), currentPlayerId(), penaltiesFor(), teamState()
+    +nextDeadline(), peekDeadline(), tickDeadlines(), setupViewFor(team, now, player) own run plus crew progress
+    +completeBotStep(), advanceBotSetup(), botStepDueAt() each Setup run in parallel, bot wrap up 6 s after all are done
+    +currentStep(team, player), currentPlayerId(), isAllDone(team), penaltiesFor() average of runs, teamState()
     +toJSON(), fromJSON(data, opts)$
   }
   class DanceCrew {
     <<MirrorParts.js>>
     -rng, -seedRng, bool #started, #showtimeStartAt, #teams, #playerIndex
-    +beginShowtime(now), start(setupCrew, opts), press(id, dir, opts), noteHit(), noteMiss(), strayPress()
-    +nextDeadline(), tickDeadlines(), danceViewFor()
+    +beginShowtime(now), start(setupCrew, opts), press(id, dir, opts) right color hit, wrong color in window miss, else stray, noteHit(), noteMiss(), strayPress()
+    +nextDeadline(), tickDeadlines(), danceViewFor() notes carry color from their arrow
     +applyBotBoost(), advanceBotDance(), avgBoostFor(), avgPenaltiesFor()
     +dancersFor(), dancerState(), teamState()
     +toJSON(), fromJSON(data, opts)$
   }
   class MirrorData {
     <<data, mirrorData.js>>
-    +ports, files, qaItems, setupSteps, setupSplits
-    +timers, scoring, lobby, cables, sound, mic, deck, qa, dance, bots, flavor
+    +ports, files, qaItems, setupSteps
+    +timers, scoring, lobby, cables, sound, mic, deck, qa, dance (noteColors, keyLabels), bots, flavor
   }
   class JudgedTrial {
     no level now (kept for later and old saves)
@@ -557,11 +571,11 @@ classDiagram
   class CharacterType
 
   Round "1" o-- "0..1" Trial : levels 1 to 6, set by Game
-  Trial <|-- SopTrial
   Trial <|-- AutoTrial
   Trial <|-- GeekWeekTrial
   Trial <|-- BlindBuildTrial
   Trial <|-- BugBashTrial
+  Trial <|-- FalloutShelterTrial
   Trial <|-- GauntletTrial
   Trial <|-- SplitBriefTrial
   Trial <|-- MirrorTrial
@@ -569,6 +583,7 @@ classDiagram
   GeekWeekTrial ..> Level4Data : reads puzzle data
   BlindBuildTrial ..> BlindBuildData : reads constants
   BugBashTrial ..> BugBashData : reads constants and puzzles
+  FalloutShelterTrial ..> ShelterData : reads constants and shelters
   GauntletTrial ..> GauntletData : reads constants and rooms
   GauntletTrial *-- PlaceholderPuzzle : older saves
   GauntletTrial ..> GauntletPuzzles : one real puzzle per room (plug-in)
@@ -600,7 +615,7 @@ classDiagram
   Game ..> Attributes : reads TIE_ORDER and ABILITY
   Bots ..> Sabotage : cost
   Bots ..> Gift : cost, pending
-  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, BugBashTrial, GauntletTrial, JudgedTrial
+  Bots ..> Trial : SplitBriefTrial, MirrorTrial, GeekWeekTrial, BlindBuildTrial, BugBashTrial, FalloutShelterTrial, GauntletTrial, JudgedTrial
   Bots ..> MirrorData : boostCap
 
   Round ..> Sabotage : apply
@@ -616,5 +631,5 @@ classDiagram
   Gift ..> CharacterType : cost, refusal, Lifeline
 ```
 
-Made from the rules code on branch `team-count` (branched from `main` commit `2464ada`).
+Made from the rules code on branch `base44-setup` (updated from commit `8b870d2`).
 Update this diagram whenever a class in `rules/` changes.

@@ -13,7 +13,7 @@ PASS  a different seed deals differently
 PASS  the deal uses the whole bank across 16 players  -> 14 of 14
 -- 3. Find and fix: wrong clicks and wrong picks each count
 PASS  the view starts on puzzle 1, step find, no fix choices yet
-PASS  clicking a blank (whitespace) token is refused and costs nothing  -> Click a piece of the code.
+PASS  clicking a blank (whitespace) token is refused and costs nothing  -> this puzzle has no blank token
 PASS  an index outside the code is refused and costs nothing  -> Click a piece of the code.
 PASS  a wrong click is a wrong attempt  -> {"ok":true,"found":false,"wrong":1}
 PASS  picking a fix before finding the bug is refused  -> Find the bug first.
@@ -62,13 +62,13 @@ PASS  after close every action is refused  -> The trial is closed.
 -- 7. Bots follow their schedule and stop at the deadline
 PASS  every bot fix lands inside its difficulty's time window  -> 58 bot fixes
 PASS  bots make at most 2 wrong attempts per puzzle
-PASS  some bot puzzles carry wrong attempts (the 25 percent chance happens)  -> 27 of 58
-PASS  no bot fix after the deadline  -> last at +145.669 s
+PASS  some bot puzzles carry wrong attempts (the 25 percent chance happens)  -> 23 of 58
+PASS  no bot fix after the deadline  -> last at +142.578 s
 PASS  bot play costs zero Rng draws (checked before the close)
 PASS  bots stop at the deadline with puzzles left (they run out of time)  -> 15 of 15 bots unfinished
 PASS  the human is never auto-played
 PASS  the trial closed at the deadline
-PASS  no bot action after the deadline in any of the three runs  -> ticked 56, slept 56, late close 56
+PASS  no bot action after the deadline in any of the three runs  -> ticked 58, slept 58, late close 58
 PASS  ticked, slept and late-closed games end with identical puzzles
 PASS  ticked, slept and late-closed games end with an identical ranking
 PASS  after a 400 s sleep, the bot hook never gets a time past the deadline  -> 1 calls, max +150 s

@@ -3,7 +3,7 @@
    1. Every step: two copies of the same seeded game play side by side. Copy B is saved to JSON text and
       loaded back after every single action. After every action both copies must hold the same state,
       and the final endings must match. Players include 2 humans (who idle, get Attendance misses,
-      edit the SOP board, gift, accuse, vote and pick points) and 14 bots. Timers run on a fake clock.
+      place and pick up shelter bags, gift, accuse, vote and pick points) and 14 bots. Timers run on a fake clock.
    2. Passed deadline: a save taken while a timer runs is loaded after its deadline. Loading must close it
       at once (and any later ones that also passed), exactly like a game that never stopped and ticked
       every second. The next timer starts from the missed deadline.
@@ -65,15 +65,15 @@ function act(g, T, d) {
   }
   if (s === "trial") {
     const t = g.round.trial;
-    if (t instanceof Trial.SopTrial && !g.didRun("runTrial")) {
-      if (r < 0.5) {
-        const all = [...Trial.SopTrial.STEPS, Trial.SopTrial.ENDLESS];
-        const board = all.filter(() => d() < 0.6);
-        // Fisher-Yates: a fixed number of draws on every Node version (a random sort comparator is not).
-        for (let k = board.length - 1; k > 0; k--) { const j = Math.floor(d() * (k + 1)); [board[k], board[j]] = [board[j], board[k]]; }
-        return "board " + g.setSopBoard(h, board).ok;
+    if (Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial && !g.didRun("runTrial")) {
+      const v = g.shelterView(h);
+      if (r < 0.45 && v && v.tray && v.tray.length) {
+        const b = v.tray[Math.floor(d() * v.tray.length)];
+        const turn = Math.floor(d() * 4), row = Math.floor(d() * v.rows), col = Math.floor(d() * v.cols);
+        return "place " + g.shelterPlace(h, b.id, turn, row, col).ok;
       }
-      if (r < 0.6) return "submit " + g.closeTimer(T.now);
+      if (r < 0.55 && v && v.placed && v.placed.length) return "pickUp " + g.shelterPickUp(h, v.placed[0].bag).ok;
+      if (r < 0.6) return "close " + g.closeTimer(T.now);
       return "wait";
     }
     if (t instanceof Trial.SplitBriefTrial && !g.didRun("runTrial")) {
@@ -108,8 +108,9 @@ function act(g, T, d) {
         const role = t.roleOf(h.id);
         if (role === "setup") {
           if (t.isSetupTurn(h.id)) {
-            const st = t.setupTeamState(team);
-            const step = t.setupStep(team);
+            const tst = t.setupTeamState(team);
+            const st = tst ? tst.runs.find(x => x.playerId === h.id) : null; // this player's own copy of the steps
+            const step = t.setupStep(team, h.id);
             if (step === "cables" && st) {
               const rem = EP.MirrorData.ports.filter(p => !st.cables.connected.includes(p));
               if (rem.length) {
@@ -126,12 +127,12 @@ function act(g, T, d) {
               return "mirrorMic " + g.mirrorMicTap(h.id, tap).ok;
             } else if (step === "deck") {
               const wrongFiles = EP.MirrorData.files.map((f, i) => ({ f, i })).filter(x => !x.f.correct && !(st && st.deck.filesTried.includes(x.i)));
-              const res = r < 0.2 ? g.mirrorReshuffleDeck(team)
+              const res = r < 0.2 ? g.mirrorReshuffleDeck(team, {}, h.id)
                 : (r < 0.4 && wrongFiles.length) ? g.mirrorPickFile(h.id, wrongFiles[0].f.name)
                 : g.mirrorPickFile(h.id, EP.MirrorData.files.find(f => f.correct).name);
               return "mirrorDeck " + res.ok;
             } else if (step === "qa") {
-              const qa = t.currentQaFor(team);
+              const qa = t.currentQaFor(team, h.id);
               if (qa) {
                 const res = r < 0.2 ? g.mirrorTimeoutQa(h.id)
                   : r < 0.4 ? g.mirrorAnswerQa(h.id, (qa.correctIndex + 1) % qa.options.length)
@@ -278,7 +279,8 @@ ok("final endings match the game that never reloaded", sameEndings);
 const ALL_STEPS = ["intermission", "briefing", "openFloor", "trial", "glitchReport", "giftWindow", "lockIn", "statsUpdate", "graduation"];
 ok("saved and loaded at every round step", ALL_STEPS.every(s => stepsSaved.has(s)), [...stepsSaved].join(", "));
 /* The writing timer belongs to judged trials; no level is judged now (Level 6 is Bug Bash), so it cannot run. */
-const ALL_TIMERS = Object.keys(Game.TIMER_SECONDS).filter(n => n !== "writing" || EP.Round.LEVELS.some(l => l.trialKind === "judged"));
+const ALL_TIMERS = Object.keys(Game.TIMER_SECONDS)
+  .filter(n => n !== "writing" || EP.Round.LEVELS.some(l => l.trialKind === "judged"));
 ok("saved and loaded while every timer was running", ALL_TIMERS.every(s => timersSaved.has(s)), [...timersSaved].join(", "));
 
 /* ----- 2. passed deadlines ----- */
@@ -467,7 +469,8 @@ console.log("-- 5. Mid-Q&A, mid-Sound-hold, and mid-Mic-flash reload");
 
   // (c) Mid-Q&A save & reload
   const { g: gQaA, T: TQaA, team: tQa } = findSetupHumanGame(740, { team0Humans: true });
-  const curPid = () => gQaA.round.trial.setupCurrentPlayerId(tQa);
+  const qaPid = gQaA.mirrorSetupSlots(tQa)[0].playerId; // plays their own copy of the steps
+  const curPid = () => qaPid;
   for (const port of EP.MirrorData.ports) gQaA.mirrorCableHit(curPid(), port);
   gQaA.mirrorSoundHeld(curPid());
   for (let r = 0; r < EP.MirrorData.mic.roundLengths.length; r++) {
@@ -476,7 +479,7 @@ console.log("-- 5. Mid-Q&A, mid-Sound-hold, and mid-Mic-flash reload");
       TQaA.now = mv.mic.hideAt;
       gQaA.tick(TQaA.now);
     }
-    for (const n of gQaA.round.trial.micSequenceFor(tQa)) gQaA.mirrorMicTap(curPid(), n);
+    for (const n of gQaA.round.trial.micSequenceFor(tQa, qaPid)) gQaA.mirrorMicTap(curPid(), n);
   }
   gQaA.mirrorPickFile(curPid(), EP.MirrorData.files.find(f => f.correct).name);
   const qaOwnerId = curPid();
@@ -583,23 +586,14 @@ console.log("-- 7. Mid-round save/reload preserves round details and anomalies (
 
   g.startNextRound(); // Level 1 briefing
   g.advance();        // openFloor
-  g.advance();        // trial (SOP)
-
-  const rngBeforeOrder = g.rng.getState();
-  const sopOrderBefore = g.sopOrder();
-  const rngUnchangedByOrder = g.rng.getState() === rngBeforeOrder;
-  const expectedSopSet = [...Trial.SopTrial.STEPS, Trial.SopTrial.ENDLESS].sort();
-  const sopOrderValid = sopOrderBefore.length === expectedSopSet.length &&
-    JSON.stringify([...sopOrderBefore].sort()) === JSON.stringify(expectedSopSet);
+  g.advance();        // trial (Level 1 Fallout Shelter)
 
   const addL1 = g.recordAnomaly(me, "L");
   const addL2 = g.recordAnomaly(me, "L");
   const addId = g.recordAnomaly(me, "id");
   const addBad = g.recordAnomaly(me, "bogus");
 
-  // Leave endless step out without calling submitSop, so closeSop sets sopTimedOut=true and records "loop" for team 0
-  g.setSopBoard(me, Trial.SopTrial.STEPS);
-  g.closeSop();
+  g.closeShelter();
   g.endTrial(); // pays trial costs -> glitchReport
 
   me.setAttrsForTest({ focus: 10 }); // guarantees wrong accusation is safe via Focus
@@ -608,36 +602,32 @@ console.log("-- 7. Mid-round save/reload preserves round details and anomalies (
   const snap = save(g);
   const parsed = JSON.parse(snap);
   const g2 = load(snap, T, { hooks: {}, tick: false });
-  const rng2BeforeOrder = g2.rng.getState();
-  const sopOrderAfter = g2.sopOrder();
-  const sopOrderMatchesAfterReload = rngUnchangedByOrder && sopOrderValid &&
-    g2.rng.getState() === rng2BeforeOrder &&
-    JSON.stringify(sopOrderAfter) === JSON.stringify(sopOrderBefore) &&
-    JSON.stringify(g.sopOrder()) === JSON.stringify(sopOrderBefore);
   const me2 = g2.players.find(p => p.id === me.id);
   const mate2 = g2.players.find(p => p.id === mate.id);
 
   const listCopy = g2.anomaliesFor(me2);
-  listCopy.push("loop"); // mutating returned copy must not affect saved state
+  listCopy.push("extra"); // mutating returned copy must not affect saved state
   const acc1 = g.round.accusations[0];
   const acc2 = g2.round.accusations[0];
 
   const oldParsed = JSON.parse(snap);
   for (const p of oldParsed.players) delete p.anomalies;
-  if (oldParsed.round && oldParsed.round.trialState) delete oldParsed.round.trialState.pileSeed;
   const gOld = Game.fromJSON(oldParsed, { clock: () => T.now, hooks: {}, tick: false });
+  // A save from before LOOP was removed: the old "loop" id is dropped on load.
+  const loopParsed = JSON.parse(snap);
+  loopParsed.players[0].anomalies = ["L", "loop"];
+  const gLoop = Game.fromJSON(loopParsed, { clock: () => T.now, hooks: {}, tick: false });
 
   ok(
-    "mid-round save/reload keeps trialPayments, accusations[].safe, sopTimedOut, and anomalies (old saves default to [])",
+    "mid-round save/reload keeps trialPayments, accusations[].safe, and anomalies (old saves default to [], old LOOP dropped)",
     addL1 === true && addL2 === false && addId === true && addBad === false &&
-      sopOrderMatchesAfterReload &&
-      gOld.sopOrder().length === expectedSopSet.length &&
-      g.round.sopTimedOut === true && g2.round.sopTimedOut === true &&
       Object.keys(g.round.trialPayments).length > 0 &&
       JSON.stringify(g2.round.trialPayments) === JSON.stringify(g.round.trialPayments) &&
       !!acc1 && !!acc2 && acc1.safe === true && acc2.safe === true &&
-      JSON.stringify(g2.anomaliesFor(me2)) === '["L","id","loop"]' &&
-      JSON.stringify(g2.anomaliesFor(mate2)) === '["loop"]' &&
+      JSON.stringify(g2.anomaliesFor(me2)) === '["L","id"]' &&
+      JSON.stringify(g2.anomaliesFor(mate2)) === "[]" &&
+      g.recordAnomaly(me, "loop") === false &&
+      JSON.stringify(gLoop.anomaliesFor(gLoop.players[0])) === '["L"]' &&
       !JSON.stringify(g2.board()).includes("anomalies") &&
       gOld.players.every(p => JSON.stringify(gOld.anomaliesFor(p)) === "[]") &&
       !plainProblem(parsed) && save(g) === save(g2)

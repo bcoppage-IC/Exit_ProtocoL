@@ -511,7 +511,7 @@ const PathTracker = (() => {
 /* PathTracker: second path progress, graduation checks, and locked ending (Step 10).
    Rule code only. No screen code. */
 
-const GRAD_TOTAL = 26, GRAD_MIN = 2;
+const GRAD_TOTAL = 23, GRAD_MIN = 2;
 
 class PathTracker {
   #player;
@@ -609,7 +609,7 @@ const STATUS_KEYS = ["glitches", "idle", "attendancePending"];
 const PATH_KEYS = ["pathProgress", "pathDone", "locked"];
 const WALLET_KEYS = ["earned", "draft", "placedThisRound", "skimUsed", "cashOutUsed", "cashedOutThisRound"];
 const PART_KEYS = ["attrs", ...STATUS_KEYS, ...PATH_KEYS, ...WALLET_KEYS, "anomalies", "look"];
-const ANOMALIES = Object.freeze(["L", "id", "loop"]);
+const ANOMALIES = Object.freeze(["L", "id"]);
 const LOOK_LIMITS = Object.freeze({
   body: 2, skin: 10, hair: 12, hairC: 10,
   top: 10, topS: 5, bot: 6, botS: 3,
@@ -1190,7 +1190,7 @@ const Round = (() => {
 
 // Package A order. Trial activities stay in their original levels.
 const LEVELS = [
-  { n: 1, name: "Boot Up",    trialName: "SOP mini-game",                attr: "grit",       cost: 2, judged: false, trialKind: "sop" },
+  { n: 1, name: "Fallout Shelter", trialName: "Fallout Shelter",         attr: "grit",       cost: 2, judged: false, trialKind: "shelter" },
   { n: 2, name: "Sprint 1",   trialName: "Prioritize against a timer",   attr: "collab",     cost: 3, judged: false, trialKind: "splitBrief" },
   { n: 3, name: "The Mirror", trialName: "Presentation Day",             attr: "focus",      cost: 3, judged: false, trialKind: "mirror" },
   { n: 4, name: "Geek Week",  trialName: "Geek Week",                    attr: "initiative", cost: 4, judged: false, trialKind: "geekWeek" },
@@ -1215,10 +1215,7 @@ class Round {
     this.accusations = [];  // { accuser, target, correct, safe }
     this.gifts = [];        // { giver, receiver, pts, cost, refused, cancelled }
     this.completed = new Set();   // one-time Game actions already run this round
-    this.sopBoards = {};
-    this.sopResults = {};
     this.trialPayments = {};
-    this.sopTimedOut = false;
     this.earnings = {};
     this.quietHearts = [];
     this.gritBonus = [];
@@ -1279,7 +1276,7 @@ class Round {
     if (this.trial && typeof this.trial === "object") out.trialState = this.trial.toJSON();
     if (this.quietHearts) out.quietHearts = this.quietHearts.map(id);
     if (this.gritBonus) out.gritBonus = this.gritBonus.map(id);
-    for (const k of ["sopBoards", "sopResults", "mirrorResults", "trialPayments", "sopTimedOut", "earnings", "done"]) if (this[k] !== undefined) out[k] = JSON.parse(JSON.stringify(this[k]));
+    for (const k of ["mirrorResults", "trialPayments", "earnings", "done"]) if (this[k] !== undefined) out[k] = JSON.parse(JSON.stringify(this[k]));
     return out;
   }
   /* Load. trialFromJSON rebuilds the trial (passed in so Round does not need to know the Trial class). */
@@ -1295,7 +1292,7 @@ class Round {
     if (ts) r.trial = trialFromJSON(ts);
     if (data.quietHearts) r.quietHearts = data.quietHearts.map(P);
     if (data.gritBonus) r.gritBonus = data.gritBonus.map(P);
-    for (const k of ["sopBoards", "sopResults", "mirrorResults", "trialPayments", "sopTimedOut", "earnings", "done"]) if (data[k] !== undefined) r[k] = JSON.parse(JSON.stringify(data[k]));
+    for (const k of ["mirrorResults", "trialPayments", "earnings", "done"]) if (data[k] !== undefined) r[k] = JSON.parse(JSON.stringify(data[k]));
     return r;
   }
 }
@@ -1500,15 +1497,8 @@ const MirrorData = {
     },
   ],
 
-  // Canonical order of the 5 sequential Setup Crew steps.
+  // Order of the 5 Setup Crew steps. Every Setup player does all 5 on their own copy, at the same time.
   setupSteps: ["cables", "sound", "mic", "deck", "qa"],
-
-  // Sequential step split by Setup Crew player count (1 to 3 slots).
-  setupSplits: {
-    1: [["cables", "sound", "mic", "deck", "qa"]],
-    2: [["cables", "sound", "mic"], ["deck", "qa"]],
-    3: [["cables", "sound"], ["mic", "deck"], ["qa"]],
-  },
 
   timers: {
     tickMs: 250,          // screen update interval in milliseconds (4 ticks per second)
@@ -1592,6 +1582,8 @@ const MirrorData = {
   dance: {
     arrows: ["left", "up", "right", "down"],                                   // four rhythm lane arrow directions
     arrowGlyphs: { left: "\u2190", up: "\u2191", right: "\u2192", down: "\u2193" }, // glyphs for rhythm notes and pad buttons
+    noteColors: { left: "red", up: "blue", right: "green", down: "yellow" },      // note color comes from its seeded arrow (no extra Rng, nothing new saved)
+    keyLabels: { left: "\u2190 Left", up: "\u2191 Up", right: "\u2192 Right", down: "\u2193 Down" }, // legend and touch button labels
     boostCap: 45,            // maximum attention boost per dancer
     travelTicks: 10,         // ticks a note slides across the lane toward the hit frame (2.5s)
     perfectWindowTicks: 1,   // inner hit tolerance (+/- 1 tick) for PERFECT
@@ -1654,6 +1646,7 @@ const MirrorData = {
       danceGood: "good. {move}",
       danceStray: "off beat. the crowd winces (attention \u22121)",
       danceMiss: "a missed note. the crowd dips (attention \u22122)",
+      danceWrongKey: "wrong color. counts as a miss (attention \u22122)",
       danceBotMove: "{name} {move}",
       botSetupStep: "setup crew: {label}",
       botSetupHiccup: "setup crew: {label}, after a hiccup (attention \u22123)",
@@ -1977,15 +1970,121 @@ class MirrorLobby {
   }
 }
 
-/* Setup Crew state for Presentation Day: seeded slot order, 1/2/3 player step splits,
-   sequential step turns, results-based step actions, seeded content picks, penalties/recovery,
-   bot setup schedule/hiccups, and wrap-up. Outside code calls MirrorTrial only. */
+/* One Setup player's own copy of the 5 setup steps (progress, step state, and penalties). */
+function makeSetupRun(playerId) {
+  return {
+    playerId,
+    stepIndex: 0,
+    penalties: 0,
+    penaltiesAdded: 0,
+    qaRecovered: 0,
+    stepStartedAt: 0,
+    botHiccups: 0,
+    completedSteps: [],
+    cables: { connected: [], sparks: 0, bag: [] },
+    sound: {
+      locked: false,
+      feedbacks: 0,
+      spikesRolled: 0,
+      level: MirrorData.sound.start,
+      holdTicks: 0,
+      nextTickAt: null,
+      spikeAt: null,
+      spikeBoost: 0,
+      spikesTriggered: 0,
+      lockedLevel: null,
+    },
+    mic: { round: 0, index: 0, sequence: null, done: false, wrongs: 0, hideAt: null, flashing: false },
+    deck: { fileOrder: null, filesTried: [], grabbed: false, reshuffles: 0, nextReshuffleAt: null },
+    qa: { order: null, index: 0, right: 0, wrong: 0, timeouts: 0, done: false, itemDeadlineAt: null },
+  };
+}
+
+/* Plain-data copy of a run (runs hold only numbers, booleans, strings, null, and arrays). */
+function copySetupRun(r) {
+  return JSON.parse(JSON.stringify(r));
+}
+
+/* Load a run from saved data with safe defaults. Old saves (one shared team copy) load through here too. */
+function loadSetupRun(d, playerId) {
+  const src = d && typeof d === "object" ? d : {};
+  const num = (v, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+  const numOrNull = v => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const c = src.cables || {};
+  const s = src.sound || {};
+  const m = src.mic || {};
+  const k = src.deck || {};
+  const q = src.qa || {};
+  return {
+    playerId,
+    stepIndex: Math.min(MirrorData.setupSteps.length, num(src.stepIndex)),
+    penalties: num(src.penalties),
+    penaltiesAdded: num(src.penaltiesAdded),
+    qaRecovered: num(src.qaRecovered),
+    stepStartedAt: num(src.stepStartedAt),
+    botHiccups: num(src.botHiccups),
+    completedSteps: Array.isArray(src.completedSteps) ? src.completedSteps.slice() : [],
+    cables: {
+      connected: Array.isArray(c.connected) ? c.connected.slice() : [],
+      sparks: num(c.sparks),
+      bag: Array.isArray(c.bag) ? c.bag.slice() : [],
+    },
+    sound: {
+      locked: !!s.locked,
+      feedbacks: num(s.feedbacks),
+      spikesRolled: num(s.spikesRolled),
+      level: num(s.level, MirrorData.sound.start),
+      holdTicks: num(s.holdTicks),
+      nextTickAt: numOrNull(s.nextTickAt),
+      spikeAt: numOrNull(s.spikeAt),
+      spikeBoost: num(s.spikeBoost),
+      spikesTriggered: num(s.spikesTriggered),
+      lockedLevel: numOrNull(s.lockedLevel),
+    },
+    mic: {
+      round: num(m.round),
+      index: num(m.index),
+      sequence: Array.isArray(m.sequence) ? m.sequence.slice() : null,
+      done: !!m.done,
+      wrongs: num(m.wrongs),
+      hideAt: numOrNull(m.hideAt),
+      flashing: !!m.flashing,
+    },
+    deck: {
+      fileOrder: Array.isArray(k.fileOrder) ? k.fileOrder.slice() : null,
+      filesTried: Array.isArray(k.filesTried) ? k.filesTried.slice() : [],
+      grabbed: !!k.grabbed,
+      reshuffles: num(k.reshuffles),
+      nextReshuffleAt: numOrNull(k.nextReshuffleAt),
+    },
+    qa: {
+      order: Array.isArray(q.order) ? q.order.slice() : null,
+      index: num(q.index),
+      right: num(q.right),
+      wrong: num(q.wrong),
+      timeouts: num(q.timeouts),
+      done: !!q.done,
+      itemDeadlineAt: numOrNull(q.itemDeadlineAt),
+    },
+  };
+}
+
+function idInList(list, id) {
+  if (list === null || list === undefined) return false;
+  if (list instanceof Set) return list.has(id);
+  return Array.isArray(list) && list.includes(id);
+}
+
+/* Setup Crew state for Presentation Day: seeded slot order; every Setup player runs all 5 steps
+   (cables, sound, mic, deck, qa) on their own copy, all at the same time from showtime; results-based
+   step actions, seeded content picks, per-player penalties/recovery averaged into the team penalty,
+   bot setup schedule/hiccups, and wrap-up once every Setup player is done. Outside code calls MirrorTrial only. */
 class SetupCrew {
   #rng;
   #seedRng;
   #started = false;
   #showtimeStartAt = null;
-  #teams = new Map();       // teamId -> team setup state
+  #teams = new Map();       // teamId -> { teamId, slots, danceIds, wrappedUp, allDoneAt, runs }
   #playerIndex = new Map(); // playerId -> { teamId, slotIndex, name, isBot }
 
   constructor(rng, entries = null, options = {}) {
@@ -2024,11 +2123,6 @@ class SetupCrew {
     return Math.min(MirrorData.scoring.maxSetupCrew, Math.ceil(activeCount / 2));
   }
 
-  static splitSteps(slotCount) {
-    const groups = MirrorData.setupSplits[slotCount];
-    return groups ? groups.map(g => g.slice()) : [];
-  }
-
   static botStepDuration(step) {
     const ms = MirrorData.bots.setupMilestones;
     const idx = ms.findIndex(m => m.step === step);
@@ -2056,21 +2150,80 @@ class SetupCrew {
     return this.#playerIndex.get(id) || null;
   }
 
-  #currentStep(ts) {
-    if (ts.wrappedUp) return null;
-    if (ts.stepIndex < MirrorData.setupSteps.length) return MirrorData.setupSteps[ts.stepIndex];
-    return "wrapUp";
+  #runOf(ts, playerOrId) {
+    const id = idOf(playerOrId);
+    if (!ts || id === null || id === undefined) return null;
+    return ts.runs.find(r => r.playerId === id) || null;
   }
 
-  #ownerSlot(ts, step) {
-    if (!step) return null;
-    if (step === "wrapUp") return ts.slots[ts.slots.length - 1] || null;
-    return ts.slots.find(s => s.steps.includes(step)) || null;
+  #slotOfRun(ts, r) {
+    return r ? ts.slots.find(s => s.playerId === r.playerId) || null : null;
+  }
+
+  #isBotRun(ts, r) {
+    const slot = this.#slotOfRun(ts, r);
+    return !!(slot && slot.isBot);
+  }
+
+  #runDone(r) {
+    return r.stepIndex >= MirrorData.setupSteps.length;
+  }
+
+  #allDone(ts) {
+    return !!ts && ts.runs.length > 0 && ts.runs.every(r => this.#runDone(r));
+  }
+
+  /* A run's step: one of the 5 steps, "waiting" (own steps done, crew still working), "wrapUp", or null once wrapped. */
+  #runStep(ts, r) {
+    if (!ts || !r || ts.wrappedUp) return null;
+    if (!this.#runDone(r)) return MirrorData.setupSteps[r.stepIndex];
+    return this.#allDone(ts) ? "wrapUp" : "waiting";
+  }
+
+  /* The least advanced run (first in slot order on ties); the first run once all are done. */
+  #leadRun(ts) {
+    if (!ts || !ts.runs.length) return null;
+    let lead = ts.runs[0];
+    for (const r of ts.runs) if (r.stepIndex < lead.stepIndex) lead = r;
+    return lead;
+  }
+
+  /* Team summary step: null once wrapped, "wrapUp" when every run is done, else the lead run's step. */
+  #currentStep(ts) {
+    if (!ts || ts.wrappedUp) return null;
+    return this.#runStep(ts, this.#leadRun(ts));
   }
 
   #currentPlayerId(ts) {
-    const slot = this.#ownerSlot(ts, this.#currentStep(ts));
-    return slot ? slot.playerId : null;
+    if (!ts || ts.wrappedUp) return null;
+    const lead = this.#leadRun(ts);
+    return lead ? lead.playerId : null;
+  }
+
+  #avg(ts, key) {
+    if (!ts || !ts.runs.length) return 0;
+    return ts.runs.reduce((sum, r) => sum + r[key], 0) / ts.runs.length;
+  }
+
+  /* Team setup penalty: the average across Setup players; 0 Setup players means 0 penalty. */
+  #teamPenalties(ts) {
+    return this.#avg(ts, "penalties");
+  }
+
+  #crewProgress(ts) {
+    const total = MirrorData.setupSteps.length;
+    return ts.runs.map(r => {
+      const slot = this.#slotOfRun(ts, r);
+      return {
+        playerId: r.playerId,
+        name: slot ? slot.name : String(r.playerId),
+        slotIndex: slot ? slot.slotIndex : null,
+        done: Math.min(total, r.stepIndex),
+        total,
+        finished: this.#runDone(r),
+        currentStep: this.#runStep(ts, r),
+      };
+    });
   }
 
   #makeMicSequence(length) {
@@ -2085,15 +2238,15 @@ class SetupCrew {
     return this.#shuffle(MirrorData.qaItems.map((_, i) => i));
   }
 
-  #rollSoundSpike(ts) {
+  #rollSoundSpike(r) {
     const S = MirrorData.sound;
-    const initial = ts.sound.spikesRolled === 0;
+    const initial = r.sound.spikesRolled === 0;
     const delayTicks = initial
       ? S.spikeInitialMinTicks + Math.floor(this.#seedRng() * S.spikeInitialRangeTicks)
       : S.spikeIntervalMinTicks + Math.floor(this.#seedRng() * S.spikeIntervalRangeTicks);
     const boost = S.spikeBoostMin + Math.floor(this.#seedRng() * S.spikeBoostRange);
-    ts.sound.spikesRolled += 1;
-    return { initial, delayTicks, boost, spikesRolled: ts.sound.spikesRolled };
+    r.sound.spikesRolled += 1;
+    return { initial, delayTicks, boost, spikesRolled: r.sound.spikesRolled };
   }
 
   #rollSoundJitter() {
@@ -2102,106 +2255,106 @@ class SetupCrew {
     return raw === 0 ? 0 : raw;
   }
 
-  #clearStepDeadlines(ts) {
-    ts.sound.nextTickAt = null;
-    ts.sound.spikeAt = null;
-    ts.mic.hideAt = null;
-    ts.mic.flashing = false;
-    ts.deck.nextReshuffleAt = null;
-    ts.qa.itemDeadlineAt = null;
+  #clearStepDeadlines(r) {
+    r.sound.nextTickAt = null;
+    r.sound.spikeAt = null;
+    r.mic.hideAt = null;
+    r.mic.flashing = false;
+    r.deck.nextReshuffleAt = null;
+    r.qa.itemDeadlineAt = null;
   }
 
-  #armSound(ts, now) {
+  #armSound(ts, r, now) {
     const S = MirrorData.sound;
     const tickMs = MirrorData.timers.tickMs;
-    ts.sound.level = S.start;
-    ts.sound.holdTicks = 0;
-    ts.sound.lockedLevel = null;
-    ts.sound.spikesTriggered = 0;
-    const slot = this.#ownerSlot(ts, "sound");
-    if (typeof now === "number" && Number.isFinite(now) && slot && !slot.isBot) {
-      ts.sound.nextTickAt = now + tickMs;
-      const sp = this.#rollSoundSpike(ts);
-      ts.sound.spikeAt = now + sp.delayTicks * tickMs;
-      ts.sound.spikeBoost = sp.boost;
+    r.sound.level = S.start;
+    r.sound.holdTicks = 0;
+    r.sound.lockedLevel = null;
+    r.sound.spikesTriggered = 0;
+    if (typeof now === "number" && Number.isFinite(now) && !this.#isBotRun(ts, r)) {
+      r.sound.nextTickAt = now + tickMs;
+      const sp = this.#rollSoundSpike(r);
+      r.sound.spikeAt = now + sp.delayTicks * tickMs;
+      r.sound.spikeBoost = sp.boost;
     } else {
-      ts.sound.nextTickAt = null;
-      ts.sound.spikeAt = null;
-      ts.sound.spikeBoost = 0;
+      r.sound.nextTickAt = null;
+      r.sound.spikeAt = null;
+      r.sound.spikeBoost = 0;
     }
   }
 
-  #armMicFlash(ts, now, { isFirstRound = false } = {}) {
+  #armMicFlash(ts, r, now, { isFirstRound = false } = {}) {
     const M = MirrorData.mic;
     const tickMs = MirrorData.timers.tickMs;
-    const slot = this.#ownerSlot(ts, "mic");
-    if (typeof now === "number" && Number.isFinite(now) && slot && !slot.isBot && ts.mic.sequence) {
-      const durTicks = isFirstRound ? M.flashRound1Ticks : (M.flashBaseTicks + ts.mic.sequence.length);
-      ts.mic.hideAt = now + durTicks * tickMs;
-      ts.mic.flashing = true;
+    if (typeof now === "number" && Number.isFinite(now) && !this.#isBotRun(ts, r) && r.mic.sequence) {
+      const durTicks = isFirstRound ? M.flashRound1Ticks : (M.flashBaseTicks + r.mic.sequence.length);
+      r.mic.hideAt = now + durTicks * tickMs;
+      r.mic.flashing = true;
     } else {
-      ts.mic.hideAt = null;
-      ts.mic.flashing = false;
+      r.mic.hideAt = null;
+      r.mic.flashing = false;
     }
   }
 
-  #armDeck(ts, now) {
-    const D = MirrorData.deck;
+  #armDeck(ts, r, now) {
     const tickMs = MirrorData.timers.tickMs;
-    const slot = this.#ownerSlot(ts, "deck");
-    if (typeof now === "number" && Number.isFinite(now) && slot && !slot.isBot) {
-      ts.deck.nextReshuffleAt = now + D.reshuffleTicks * tickMs;
+    if (typeof now === "number" && Number.isFinite(now) && !this.#isBotRun(ts, r)) {
+      r.deck.nextReshuffleAt = now + MirrorData.deck.reshuffleTicks * tickMs;
     } else {
-      ts.deck.nextReshuffleAt = null;
+      r.deck.nextReshuffleAt = null;
     }
   }
 
-  #armQaItem(ts, now) {
-    const Q = MirrorData.qa;
+  #armQaItem(ts, r, now) {
     const tickMs = MirrorData.timers.tickMs;
-    const slot = this.#ownerSlot(ts, "qa");
-    if (typeof now === "number" && Number.isFinite(now) && slot && !slot.isBot) {
-      ts.qa.itemDeadlineAt = now + Q.countdownTicks * tickMs;
+    if (typeof now === "number" && Number.isFinite(now) && !this.#isBotRun(ts, r)) {
+      r.qa.itemDeadlineAt = now + MirrorData.qa.countdownTicks * tickMs;
     } else {
-      ts.qa.itemDeadlineAt = null;
+      r.qa.itemDeadlineAt = null;
     }
   }
 
-  #enterStep(ts, step, now = null) {
-    this.#clearStepDeadlines(ts);
+  #enterStep(ts, r, step, now = null) {
+    this.#clearStepDeadlines(r);
     if (step === "sound") {
-      this.#armSound(ts, now);
+      this.#armSound(ts, r, now);
     } else if (step === "mic") {
-      ts.mic.round = 0;
-      ts.mic.index = 0;
-      ts.mic.done = false;
-      ts.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[0]);
-      this.#armMicFlash(ts, now, { isFirstRound: true });
+      r.mic.round = 0;
+      r.mic.index = 0;
+      r.mic.done = false;
+      r.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[0]);
+      this.#armMicFlash(ts, r, now, { isFirstRound: true });
     } else if (step === "deck") {
-      ts.deck.fileOrder = this.#makeFileOrder();
-      ts.deck.filesTried = [];
-      ts.deck.grabbed = false;
-      ts.deck.reshuffles = 0;
-      this.#armDeck(ts, now);
+      r.deck.fileOrder = this.#makeFileOrder();
+      r.deck.filesTried = [];
+      r.deck.grabbed = false;
+      r.deck.reshuffles = 0;
+      this.#armDeck(ts, r, now);
     } else if (step === "qa") {
-      ts.qa.order = this.#makeQaOrder();
-      ts.qa.index = 0;
-      ts.qa.done = false;
-      this.#armQaItem(ts, now);
+      r.qa.order = this.#makeQaOrder();
+      r.qa.index = 0;
+      r.qa.done = false;
+      this.#armQaItem(ts, r, now);
     }
   }
 
-  #advanceStep(ts, elapsedSeconds = null, now = null) {
-    if (ts.stepIndex < MirrorData.setupSteps.length) {
-      ts.completedSteps.push(MirrorData.setupSteps[ts.stepIndex]);
-    }
-    ts.stepIndex += 1;
-    if (typeof elapsedSeconds === "number" && Number.isFinite(elapsedSeconds)) {
-      ts.stepStartedAt = elapsedSeconds;
-    }
-    const next = this.#currentStep(ts);
+  #advanceStep(ts, r, elapsedSeconds = null, now = null) {
+    const steps = MirrorData.setupSteps;
+    if (r.stepIndex < steps.length) r.completedSteps.push(steps[r.stepIndex]);
+    r.stepIndex += 1;
+    const el = (typeof elapsedSeconds === "number" && Number.isFinite(elapsedSeconds))
+      ? elapsedSeconds
+      : this.#elapsedFromMs(now);
+    if (el !== null) r.stepStartedAt = el;
     const stepNow = this.#msFromElapsed(elapsedSeconds, now);
-    if (next) this.#enterStep(ts, next, stepNow);
+    if (!this.#runDone(r)) {
+      this.#enterStep(ts, r, steps[r.stepIndex], stepNow);
+      return;
+    }
+    this.#clearStepDeadlines(r);
+    if (ts.allDoneAt === null && this.#allDone(ts)) {
+      ts.allDoneAt = el !== null ? el : Math.max(...ts.runs.map(x => x.stepStartedAt));
+    }
   }
 
   #inactivePlayerWhy(playerOrId, opts) {
@@ -2226,14 +2379,33 @@ class SetupCrew {
     }
     const ts = this.#teams.get(entry.teamId);
     if (ts.wrappedUp) return { ok: false, reason: "Setup is already wrapped up." };
-    const curStep = this.#currentStep(ts);
+    const r = this.#runOf(ts, entry.playerId);
+    const curStep = this.#runStep(ts, r);
     if (curStep !== expectedStep) {
+      if (expectedStep === "wrapUp" && curStep === "waiting") {
+        return { ok: false, reason: "Wait until every Setup player is done." };
+      }
       return { ok: false, reason: "Current step is " + curStep + ", not " + expectedStep + "." };
     }
-    if (this.#currentPlayerId(ts) !== entry.playerId) {
-      return { ok: false, reason: "It is not your turn." };
-    }
-    return { ok: true, ts, entry };
+    return { ok: true, ts, entry, r };
+  }
+
+  #stepResult(ts, r, extra) {
+    return {
+      ok: true,
+      teamId: ts.teamId,
+      playerId: r.playerId,
+      ...extra,
+      penalties: r.penalties,
+      teamPenalties: this.#teamPenalties(ts),
+      nextStep: this.#runStep(ts, r),
+      allDone: this.#allDone(ts),
+    };
+  }
+
+  #addPenalty(r, amount) {
+    r.penalties += amount;
+    r.penaltiesAdded += amount;
   }
 
   /* Initialize Setup Crew from Team objects (active players only) or { teamId, players, danceIds } deals. */
@@ -2264,42 +2436,20 @@ class SetupCrew {
         danceIds = (item.danceIds || []).slice();
       }
 
-      const split = SetupCrew.splitSteps(setupPlayers.length);
       const slots = setupPlayers.map((p, slotIndex) => {
         const playerId = p.playerId !== undefined ? p.playerId : p.id;
         const name = p.name !== undefined ? p.name : String(playerId);
         const isBot = !!p.isBot;
-        return { slotIndex, playerId, name, isBot, steps: split[slotIndex] };
+        return { slotIndex, playerId, name, isBot, steps: MirrorData.setupSteps.slice() };
       });
 
       const ts = {
         teamId,
         slots,
         danceIds,
-        stepIndex: 0,
         wrappedUp: false,
-        penalties: 0,
-        penaltiesAdded: 0,
-        qaRecovered: 0,
-        stepStartedAt: 0,
-        botHiccups: 0,
-        completedSteps: [],
-        cables: { connected: [], sparks: 0, bag: [] },
-        sound: {
-          locked: false,
-          feedbacks: 0,
-          spikesRolled: 0,
-          level: MirrorData.sound.start,
-          holdTicks: 0,
-          nextTickAt: null,
-          spikeAt: null,
-          spikeBoost: 0,
-          spikesTriggered: 0,
-          lockedLevel: null,
-        },
-        mic: { round: 0, index: 0, sequence: null, done: false, wrongs: 0, hideAt: null, flashing: false },
-        deck: { fileOrder: null, filesTried: [], grabbed: false, reshuffles: 0, nextReshuffleAt: null },
-        qa: { order: null, index: 0, right: 0, wrong: 0, timeouts: 0, done: false, itemDeadlineAt: null },
+        allDoneAt: null,
+        runs: slots.map(s => makeSetupRun(s.playerId)),
       };
 
       this.#teams.set(teamId, ts);
@@ -2321,57 +2471,44 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "cables", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, r } = chk;
     if (!MirrorData.ports.includes(port)) return { ok: false, reason: "Unknown cable port." };
-    if (ts.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
-    ts.cables.connected.push(port);
-    const remaining = MirrorData.ports.length - ts.cables.connected.length;
+    if (r.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
+    r.cables.connected.push(port);
+    const remaining = MirrorData.ports.length - r.cables.connected.length;
     const stepDone = remaining === 0;
-    if (stepDone) this.#advanceStep(ts, elapsedSeconds, now);
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    if (stepDone) this.#advanceStep(ts, r, elapsedSeconds, now);
+    return this.#stepResult(ts, r, {
       step: "cables",
       hit: true,
       port,
-      connected: ts.cables.connected.slice(),
+      connected: r.cables.connected.slice(),
       remaining,
       stepDone,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
-      penalties: ts.penalties,
-    };
+    });
   }
 
   /* Step 1 (cables): record a wrong cable click (spark) costing 3 attention. */
   cableMiss(playerOrId, port = null, opts = {}) {
     const chk = this.#checkTurn(playerOrId, "cables", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, r } = chk;
     if (port !== null && port !== undefined) {
       if (!MirrorData.ports.includes(port)) return { ok: false, reason: "Unknown cable port." };
-      if (ts.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
+      if (r.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
     }
-    ts.cables.sparks += 1;
+    r.cables.sparks += 1;
     const penaltyAdded = MirrorData.cables.wrongPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    this.#addPenalty(r, penaltyAdded);
+    return this.#stepResult(ts, r, {
       step: "cables",
       hit: false,
       spark: true,
       port: port ?? null,
       penaltyAdded,
-      penalties: ts.penalties,
-      remaining: MirrorData.ports.length - ts.cables.connected.length,
+      remaining: MirrorData.ports.length - r.cables.connected.length,
       stepDone: false,
-      nextStep: "cables",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 2 (sound): apply a mixer gain button (-10, +5, +10); feedback at 100 resets to 45 (-4 attention). */
@@ -2379,58 +2516,45 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "sound", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, entry, r } = chk;
     const S = MirrorData.sound;
     if (!S.controls.includes(delta)) return { ok: false, reason: "Invalid sound control." };
     const at = this.#msFromElapsed(elapsedSeconds, now);
     if (at !== null && !entry.isBot) {
       const tickMs = MirrorData.timers.tickMs;
-      if (ts.sound.nextTickAt === null) ts.sound.nextTickAt = at + tickMs;
-      if (ts.sound.spikeAt === null) {
-        const sp = this.#rollSoundSpike(ts);
-        ts.sound.spikeAt = at + sp.delayTicks * tickMs;
-        ts.sound.spikeBoost = sp.boost;
+      if (r.sound.nextTickAt === null) r.sound.nextTickAt = at + tickMs;
+      if (r.sound.spikeAt === null) {
+        const sp = this.#rollSoundSpike(r);
+        r.sound.spikeAt = at + sp.delayTicks * tickMs;
+        r.sound.spikeBoost = sp.boost;
       }
     }
-    ts.sound.level = Math.max(S.min, Math.min(S.max, ts.sound.level + delta));
-    if (ts.sound.level >= S.feedbackAt) {
-      ts.sound.feedbacks += 1;
+    r.sound.level = Math.max(S.min, Math.min(S.max, r.sound.level + delta));
+    if (r.sound.level >= S.feedbackAt) {
+      r.sound.feedbacks += 1;
       const penaltyAdded = S.feedbackPenalty;
-      ts.penalties += penaltyAdded;
-      ts.penaltiesAdded += penaltyAdded;
-      ts.sound.level = S.start;
-      ts.sound.holdTicks = 0;
-      return {
-        ok: true,
-        teamId: ts.teamId,
-        playerId: entry.playerId,
+      this.#addPenalty(r, penaltyAdded);
+      r.sound.level = S.start;
+      r.sound.holdTicks = 0;
+      return this.#stepResult(ts, r, {
         step: "sound",
         delta,
-        level: ts.sound.level,
+        level: r.sound.level,
         holdTicks: 0,
         feedback: true,
         penaltyAdded,
-        penalties: ts.penalties,
         stepDone: false,
-        nextStep: "sound",
-        nextPlayerId: this.#currentPlayerId(ts),
-      };
+      });
     }
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    return this.#stepResult(ts, r, {
       step: "sound",
       delta,
-      level: ts.sound.level,
-      holdTicks: ts.sound.holdTicks,
+      level: r.sound.level,
+      holdTicks: r.sound.holdTicks,
       feedback: false,
       penaltyAdded: 0,
-      penalties: ts.penalties,
       stepDone: false,
-      nextStep: "sound",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 2 (sound): record that sound held steady in the green zone for 3 seconds. */
@@ -2438,109 +2562,119 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "sound", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
-    ts.sound.locked = true;
-    ts.sound.lockedLevel = ts.sound.level;
-    ts.sound.nextTickAt = null;
-    ts.sound.spikeAt = null;
-    this.#advanceStep(ts, elapsedSeconds, now);
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    const { ts, r } = chk;
+    r.sound.locked = true;
+    r.sound.lockedLevel = r.sound.level;
+    r.sound.nextTickAt = null;
+    r.sound.spikeAt = null;
+    this.#advanceStep(ts, r, elapsedSeconds, now);
+    return this.#stepResult(ts, r, {
       step: "sound",
       hit: true,
       locked: true,
-      level: ts.sound.lockedLevel,
+      level: r.sound.lockedLevel,
       stepDone: true,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
-      micSequence: ts.mic.sequence ? ts.mic.sequence.slice() : null,
-      penalties: ts.penalties,
-    };
+      micSequence: r.mic.sequence ? r.mic.sequence.slice() : null,
+    });
   }
 
   /* Step 2 (sound): record feedback overshoot costing 4 attention. */
   soundFeedback(playerOrId, opts = {}) {
     const chk = this.#checkTurn(playerOrId, "sound", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
-    ts.sound.feedbacks += 1;
-    ts.sound.level = MirrorData.sound.start;
-    ts.sound.holdTicks = 0;
+    const { ts, r } = chk;
+    r.sound.feedbacks += 1;
+    r.sound.level = MirrorData.sound.start;
+    r.sound.holdTicks = 0;
     const penaltyAdded = MirrorData.sound.feedbackPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    this.#addPenalty(r, penaltyAdded);
+    return this.#stepResult(ts, r, {
       step: "sound",
       hit: false,
       feedback: true,
       penaltyAdded,
-      penalties: ts.penalties,
       stepDone: false,
-      nextStep: "sound",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
+  }
+
+  /* The given player's run when it is on `step`; with no player, the first run (slot order) on `step`. */
+  #pickRun(ts, playerOrId, step) {
+    if (!ts) return null;
+    if (playerOrId !== null && playerOrId !== undefined) {
+      const r = this.#runOf(ts, playerOrId);
+      return r && this.#runStep(ts, r) === step ? r : null;
+    }
+    return ts.runs.find(r => this.#runStep(ts, r) === step) || null;
+  }
+
+  /* The given player's run, or the lead run when no player (or a non-Setup player) is given. */
+  #viewRun(ts, playerOrId) {
+    if (!ts) return null;
+    const own = playerOrId !== null && playerOrId !== undefined ? this.#runOf(ts, playerOrId) : null;
+    return own || this.#leadRun(ts);
   }
 
   /* Step 1 (cables): draw the next needed port from the seeded spawn bag (refilling lazily). */
-  nextCable(teamOrId) {
+  nextCable(teamOrId, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "cables") return { ok: false, reason: "Cables step is not active." };
-    const needed = MirrorData.ports.filter(p => !ts.cables.connected.includes(p));
+    const r = this.#pickRun(ts, playerOrId, "cables");
+    if (!r) return { ok: false, reason: "Cables step is not active." };
+    const needed = MirrorData.ports.filter(p => !r.cables.connected.includes(p));
     if (!needed.length) return { ok: false, reason: "All cables are already connected." };
-    if (!ts.cables.bag.length) ts.cables.bag = this.#shuffle(needed.concat(needed), this.#seedRng);
+    if (!r.cables.bag.length) r.cables.bag = this.#shuffle(needed.concat(needed), this.#seedRng);
     let chosen = null;
-    while (ts.cables.bag.length) {
-      const candidate = ts.cables.bag.pop();
+    while (r.cables.bag.length) {
+      const candidate = r.cables.bag.pop();
       if (needed.includes(candidate)) { chosen = candidate; break; }
     }
     if (!chosen) {
-      ts.cables.bag = this.#shuffle(needed.concat(needed), this.#seedRng);
-      chosen = ts.cables.bag.pop() || needed[0];
+      r.cables.bag = this.#shuffle(needed.concat(needed), this.#seedRng);
+      chosen = r.cables.bag.pop() || needed[0];
     }
     return {
       ok: true,
       teamId: ts.teamId,
+      playerId: r.playerId,
       port: chosen,
-      remainingInBag: ts.cables.bag.length,
+      remainingInBag: r.cables.bag.length,
     };
   }
 
   /* Step 1 (cables): push a missed cable port back into the spawn bag. */
-  returnCable(teamOrId, port) {
+  returnCable(teamOrId, port, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "cables") return { ok: false, reason: "Cables step is not active." };
+    const r = this.#pickRun(ts, playerOrId, "cables");
+    if (!r) return { ok: false, reason: "Cables step is not active." };
     if (!MirrorData.ports.includes(port)) return { ok: false, reason: "Unknown cable port." };
-    if (ts.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
-    ts.cables.bag.push(port);
+    if (r.cables.connected.includes(port)) return { ok: false, reason: "Port is already connected." };
+    r.cables.bag.push(port);
     return {
       ok: true,
       teamId: ts.teamId,
+      playerId: r.playerId,
       port,
-      remainingInBag: ts.cables.bag.length,
+      remainingInBag: r.cables.bag.length,
     };
   }
 
   /* Step 2 (sound): roll the next crowd spike delay (in ticks) and boost (+8 to +17). */
-  nextSoundSpike(teamOrId) {
+  nextSoundSpike(teamOrId, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "sound") return { ok: false, reason: "Sound step is not active." };
-    return { ok: true, teamId: ts.teamId, ...this.#rollSoundSpike(ts) };
+    const r = this.#pickRun(ts, playerOrId, "sound");
+    if (!r) return { ok: false, reason: "Sound step is not active." };
+    return { ok: true, teamId: ts.teamId, playerId: r.playerId, ...this.#rollSoundSpike(r) };
   }
 
   /* Step 2 (sound): roll one per-tick sound meter jitter from seeded Rng. */
-  nextSoundJitter(teamOrId) {
+  nextSoundJitter(teamOrId, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "sound") return { ok: false, reason: "Sound step is not active." };
-    return { ok: true, teamId: ts.teamId, jitter: this.#rollSoundJitter() };
+    const r = this.#pickRun(ts, playerOrId, "sound");
+    if (!r) return { ok: false, reason: "Sound step is not active." };
+    return { ok: true, teamId: ts.teamId, playerId: r.playerId, jitter: this.#rollSoundJitter() };
   }
 
   /* Step 3 (mic): record a mic tap against the seeded sequence across rounds of lengths 3, 4, 5. */
@@ -2548,107 +2682,83 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "mic", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, r } = chk;
     if (!Number.isInteger(micNumber) || micNumber < 1 || micNumber > MirrorData.mic.count) {
       return { ok: false, reason: "Invalid mic number." };
     }
     const at = this.#msFromElapsed(elapsedSeconds, now);
-    if (ts.mic.flashing) {
-      if (at !== null && ts.mic.hideAt !== null && at >= ts.mic.hideAt) {
-        ts.mic.flashing = false;
-        ts.mic.hideAt = null;
+    if (r.mic.flashing) {
+      if (at !== null && r.mic.hideAt !== null && at >= r.mic.hideAt) {
+        r.mic.flashing = false;
+        r.mic.hideAt = null;
       } else {
         return { ok: false, reason: "Watch the sequence before tapping." };
       }
     }
-    const expected = ts.mic.sequence[ts.mic.index];
+    const expected = r.mic.sequence[r.mic.index];
     if (micNumber === expected) {
-      ts.mic.index += 1;
-      if (ts.mic.index === ts.mic.sequence.length) {
-        if (ts.mic.round >= MirrorData.mic.roundLengths.length - 1) {
-          ts.mic.done = true;
-          ts.mic.flashing = false;
-          ts.mic.hideAt = null;
-          this.#advanceStep(ts, elapsedSeconds, now);
-          return {
-            ok: true,
-            teamId: ts.teamId,
-            playerId: entry.playerId,
+      r.mic.index += 1;
+      if (r.mic.index === r.mic.sequence.length) {
+        if (r.mic.round >= MirrorData.mic.roundLengths.length - 1) {
+          r.mic.done = true;
+          r.mic.flashing = false;
+          r.mic.hideAt = null;
+          const round = r.mic.round;
+          this.#advanceStep(ts, r, elapsedSeconds, now);
+          return this.#stepResult(ts, r, {
             step: "mic",
             hit: true,
             micNumber,
-            round: ts.mic.round,
+            round,
             roundDone: true,
             stepDone: true,
-            nextStep: this.#currentStep(ts),
-            nextPlayerId: this.#currentPlayerId(ts),
-            fileOrder: ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null,
-            penalties: ts.penalties,
-          };
+            fileOrder: r.deck.fileOrder ? r.deck.fileOrder.slice() : null,
+          });
         }
-        ts.mic.round += 1;
-        ts.mic.index = 0;
-        ts.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[ts.mic.round]);
-        this.#armMicFlash(ts, at, { isFirstRound: false });
-        return {
-          ok: true,
-          teamId: ts.teamId,
-          playerId: entry.playerId,
+        r.mic.round += 1;
+        r.mic.index = 0;
+        r.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[r.mic.round]);
+        this.#armMicFlash(ts, r, at, { isFirstRound: false });
+        return this.#stepResult(ts, r, {
           step: "mic",
           hit: true,
           micNumber,
-          round: ts.mic.round,
+          round: r.mic.round,
           index: 0,
-          sequence: ts.mic.sequence.slice(),
+          sequence: r.mic.sequence.slice(),
           roundDone: true,
           stepDone: false,
-          nextStep: "mic",
-          nextPlayerId: this.#currentPlayerId(ts),
-          penalties: ts.penalties,
-        };
+        });
       }
-      return {
-        ok: true,
-        teamId: ts.teamId,
-        playerId: entry.playerId,
+      return this.#stepResult(ts, r, {
         step: "mic",
         hit: true,
         micNumber,
-        round: ts.mic.round,
-        index: ts.mic.index,
-        remaining: ts.mic.sequence.length - ts.mic.index,
+        round: r.mic.round,
+        index: r.mic.index,
+        remaining: r.mic.sequence.length - r.mic.index,
         roundDone: false,
         stepDone: false,
-        nextStep: "mic",
-        nextPlayerId: this.#currentPlayerId(ts),
-        penalties: ts.penalties,
-      };
+      });
     }
 
-    ts.mic.wrongs += 1;
-    ts.mic.index = 0;
+    r.mic.wrongs += 1;
+    r.mic.index = 0;
     const penaltyAdded = MirrorData.mic.wrongPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
-    ts.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[ts.mic.round]);
-    this.#armMicFlash(ts, at, { isFirstRound: false });
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    this.#addPenalty(r, penaltyAdded);
+    r.mic.sequence = this.#makeMicSequence(MirrorData.mic.roundLengths[r.mic.round]);
+    this.#armMicFlash(ts, r, at, { isFirstRound: false });
+    return this.#stepResult(ts, r, {
       step: "mic",
       hit: false,
       micNumber,
-      round: ts.mic.round,
+      round: r.mic.round,
       index: 0,
-      sequence: ts.mic.sequence.slice(),
+      sequence: r.mic.sequence.slice(),
       penaltyAdded,
-      penalties: ts.penalties,
       roundDone: false,
       stepDone: false,
-      nextStep: "mic",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 4 (deck): record a file click by index or name. Wrong file costs 6 attention. */
@@ -2656,7 +2766,7 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "deck", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
+    const { ts, entry, r } = chk;
     let idx = -1;
     if (typeof fileIndexOrName === "string") {
       idx = MirrorData.files.findIndex(f => f.name === fileIndexOrName);
@@ -2664,81 +2774,69 @@ class SetupCrew {
       idx = fileIndexOrName;
     }
     if (idx < 0) return { ok: false, reason: "Unknown deck file." };
-    if (ts.deck.filesTried.includes(idx)) return { ok: false, reason: "File was already tried." };
+    if (r.deck.filesTried.includes(idx)) return { ok: false, reason: "File was already tried." };
 
     const file = MirrorData.files[idx];
     if (file.correct) {
-      ts.deck.grabbed = true;
-      ts.deck.nextReshuffleAt = null;
-      this.#advanceStep(ts, elapsedSeconds, now);
-      return {
-        ok: true,
-        teamId: ts.teamId,
-        playerId: entry.playerId,
+      r.deck.grabbed = true;
+      r.deck.nextReshuffleAt = null;
+      this.#advanceStep(ts, r, elapsedSeconds, now);
+      return this.#stepResult(ts, r, {
         step: "deck",
         hit: true,
         fileIndex: idx,
         fileName: file.name,
         stepDone: true,
-        nextStep: this.#currentStep(ts),
-        nextPlayerId: this.#currentPlayerId(ts),
-        qaOrder: ts.qa.order ? ts.qa.order.slice() : null,
-        penalties: ts.penalties,
-      };
+        qaOrder: r.qa.order ? r.qa.order.slice() : null,
+      });
     }
 
-    ts.deck.filesTried.push(idx);
+    r.deck.filesTried.push(idx);
     const penaltyAdded = MirrorData.deck.wrongPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
+    this.#addPenalty(r, penaltyAdded);
     const at = this.#msFromElapsed(elapsedSeconds, now);
     if (at !== null && !entry.isBot) {
-      ts.deck.nextReshuffleAt = at + MirrorData.deck.wrongReshuffleTicks * MirrorData.timers.tickMs;
+      r.deck.nextReshuffleAt = at + MirrorData.deck.wrongReshuffleTicks * MirrorData.timers.tickMs;
     }
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    return this.#stepResult(ts, r, {
       step: "deck",
       hit: false,
       fileIndex: idx,
       fileName: file.name,
       penaltyAdded,
-      penalties: ts.penalties,
       reshuffleRequested: true,
       stepDone: false,
-      nextStep: "deck",
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 4 (deck): generate a seeded reshuffle of the 6 deck files. */
-  reshuffleDeck(teamOrId, { elapsedSeconds = null, now = null } = {}) {
+  reshuffleDeck(teamOrId, { elapsedSeconds = null, now = null } = {}, playerOrId = null) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "deck") return { ok: false, reason: "Deck step is not active." };
-    ts.deck.fileOrder = this.#makeFileOrder();
-    ts.deck.reshuffles += 1;
+    const r = this.#pickRun(ts, playerOrId, "deck");
+    if (!r) return { ok: false, reason: "Deck step is not active." };
+    r.deck.fileOrder = this.#makeFileOrder();
+    r.deck.reshuffles += 1;
     const at = this.#msFromElapsed(elapsedSeconds, now);
-    const slot = this.#ownerSlot(ts, "deck");
-    if (at !== null && slot && !slot.isBot) {
-      ts.deck.nextReshuffleAt = at + MirrorData.deck.reshuffleTicks * MirrorData.timers.tickMs;
+    if (at !== null && !this.#isBotRun(ts, r)) {
+      r.deck.nextReshuffleAt = at + MirrorData.deck.reshuffleTicks * MirrorData.timers.tickMs;
     }
     return {
       ok: true,
       teamId: ts.teamId,
-      fileOrder: ts.deck.fileOrder.slice(),
-      reshuffles: ts.deck.reshuffles,
+      playerId: r.playerId,
+      fileOrder: r.deck.fileOrder.slice(),
+      reshuffles: r.deck.reshuffles,
     };
   }
 
-  /* Step 5 (qa): record a multiple-choice answer. Right restores up to 5 penalty points; wrong costs 5. */
+  /* Step 5 (qa): record a multiple-choice answer. Right restores up to 5 of this player's penalty points; wrong costs 5. */
   answerQa(playerOrId, answerIndex, opts = {}) {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "qa", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
-    const itemIndex = ts.qa.order[ts.qa.index];
+    const { ts, r } = chk;
+    const itemIndex = r.qa.order[r.qa.index];
     const item = MirrorData.qaItems[itemIndex];
     if (!Number.isInteger(answerIndex) || answerIndex < 0 || answerIndex >= item.options.length) {
       return { ok: false, reason: "Invalid Q&A option." };
@@ -2747,29 +2845,25 @@ class SetupCrew {
     let penaltyAdded = 0;
     let recovered = 0;
     if (correct) {
-      ts.qa.right += 1;
-      recovered = Math.min(ts.penalties, MirrorData.qa.rightRecover);
-      ts.penalties -= recovered;
-      ts.qaRecovered += recovered;
+      r.qa.right += 1;
+      recovered = Math.min(r.penalties, MirrorData.qa.rightRecover);
+      r.penalties -= recovered;
+      r.qaRecovered += recovered;
     } else {
-      ts.qa.wrong += 1;
+      r.qa.wrong += 1;
       penaltyAdded = MirrorData.qa.wrongPenalty;
-      ts.penalties += penaltyAdded;
-      ts.penaltiesAdded += penaltyAdded;
+      this.#addPenalty(r, penaltyAdded);
     }
-    ts.qa.index += 1;
-    const stepDone = ts.qa.index >= ts.qa.order.length;
+    r.qa.index += 1;
+    const stepDone = r.qa.index >= r.qa.order.length;
     if (stepDone) {
-      ts.qa.done = true;
-      ts.qa.itemDeadlineAt = null;
-      this.#advanceStep(ts, elapsedSeconds, now);
+      r.qa.done = true;
+      r.qa.itemDeadlineAt = null;
+      this.#advanceStep(ts, r, elapsedSeconds, now);
     } else {
-      this.#armQaItem(ts, this.#msFromElapsed(elapsedSeconds, now));
+      this.#armQaItem(ts, r, this.#msFromElapsed(elapsedSeconds, now));
     }
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    return this.#stepResult(ts, r, {
       step: "qa",
       hit: correct,
       correct,
@@ -2778,13 +2872,10 @@ class SetupCrew {
       why: item.why,
       recovered,
       penaltyAdded,
-      penalties: ts.penalties,
-      qaIndex: ts.qa.index,
-      remaining: ts.qa.order.length - ts.qa.index,
+      qaIndex: r.qa.index,
+      remaining: r.qa.order.length - r.qa.index,
       stepDone,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
   /* Step 5 (qa): record a question timeout costing 5 attention. */
@@ -2792,80 +2883,73 @@ class SetupCrew {
     const { elapsedSeconds = null, now = null } = opts;
     const chk = this.#checkTurn(playerOrId, "qa", opts);
     if (!chk.ok) return chk;
-    const { ts, entry } = chk;
-    const itemIndex = ts.qa.order[ts.qa.index];
-    ts.qa.timeouts += 1;
+    const { ts, r } = chk;
+    const itemIndex = r.qa.order[r.qa.index];
+    r.qa.timeouts += 1;
     const penaltyAdded = MirrorData.qa.wrongPenalty;
-    ts.penalties += penaltyAdded;
-    ts.penaltiesAdded += penaltyAdded;
-    ts.qa.index += 1;
-    const stepDone = ts.qa.index >= ts.qa.order.length;
+    this.#addPenalty(r, penaltyAdded);
+    r.qa.index += 1;
+    const stepDone = r.qa.index >= r.qa.order.length;
     if (stepDone) {
-      ts.qa.done = true;
-      ts.qa.itemDeadlineAt = null;
-      this.#advanceStep(ts, elapsedSeconds, now);
+      r.qa.done = true;
+      r.qa.itemDeadlineAt = null;
+      this.#advanceStep(ts, r, elapsedSeconds, now);
     } else {
-      this.#armQaItem(ts, this.#msFromElapsed(elapsedSeconds, now));
+      this.#armQaItem(ts, r, this.#msFromElapsed(elapsedSeconds, now));
     }
-    return {
-      ok: true,
-      teamId: ts.teamId,
-      playerId: entry.playerId,
+    return this.#stepResult(ts, r, {
       step: "qa",
       hit: false,
       timeout: true,
       itemIndex,
       recovered: 0,
       penaltyAdded,
-      penalties: ts.penalties,
-      qaIndex: ts.qa.index,
-      remaining: ts.qa.order.length - ts.qa.index,
+      qaIndex: r.qa.index,
+      remaining: r.qa.order.length - r.qa.index,
       stepDone,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
-    };
+    });
   }
 
-  /* Last Setup slot wraps up the presentation after Q&A completes. */
+  /* Any Setup player may wrap up once every Setup player has finished all 5 steps; the first press ends setup. */
   wrapUp(playerOrId, opts = {}) {
     const chk = this.#checkTurn(playerOrId, "wrapUp", opts);
     if (!chk.ok) return chk;
     const { ts, entry } = chk;
     ts.wrappedUp = true;
-    ts.stepIndex = MirrorData.setupSteps.length + 1;
     return {
       ok: true,
       teamId: ts.teamId,
       playerId: entry.playerId,
       step: "wrapUp",
       wrappedUp: true,
-      penalties: ts.penalties,
-      penaltiesAdded: ts.penaltiesAdded,
-      qaRecovered: ts.qaRecovered,
+      penalties: this.#teamPenalties(ts),
+      penaltiesAdded: this.#avg(ts, "penaltiesAdded"),
+      qaRecovered: this.#avg(ts, "qaRecovered"),
     };
   }
 
-  /* Bot or autoPilot human completes the current setup step with a seeded 30% hiccup (-3 attention). */
+  /* Bot or autoPilot human completes their own current setup step with a seeded 30% hiccup (-3 attention),
+     or wraps up once every Setup player is done. */
   completeBotStep(playerOrId, { elapsedSeconds = null, autoPilot = false } = {}) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const entry = this.#lookupPlayer(playerOrId);
     if (!entry) return { ok: false, reason: "Player is not on the Setup Crew." };
     const ts = this.#teams.get(entry.teamId);
     if (ts.wrappedUp) return { ok: false, reason: "Setup is already wrapped up." };
-    if (this.#currentPlayerId(ts) !== entry.playerId) return { ok: false, reason: "It is not your turn." };
     if (!entry.isBot && !autoPilot) return { ok: false, reason: "Player is not a bot." };
+    const r = this.#runOf(ts, entry.playerId);
+    const step = this.#runStep(ts, r);
+    if (step === "waiting") return { ok: false, reason: "Wait until every Setup player is done." };
 
-    const step = this.#currentStep(ts);
     const duration = SetupCrew.botStepDuration(step);
+    const base = step === "wrapUp" && ts.allDoneAt !== null ? ts.allDoneAt : r.stepStartedAt;
     const finishedAt = (typeof elapsedSeconds === "number" && Number.isFinite(elapsedSeconds))
       ? elapsedSeconds
-      : ts.stepStartedAt + duration;
+      : base + duration;
     const label = SetupCrew.botMilestoneLabel(step);
 
     if (step === "wrapUp") {
       ts.wrappedUp = true;
-      ts.stepIndex = MirrorData.setupSteps.length + 1;
-      ts.stepStartedAt = finishedAt;
       return {
         ok: true,
         teamId: ts.teamId,
@@ -2874,10 +2958,11 @@ class SetupCrew {
         label,
         hiccup: false,
         penaltyAdded: 0,
-        penalties: ts.penalties,
+        penalties: r.penalties,
+        teamPenalties: this.#teamPenalties(ts),
         finishedAt,
         nextStep: null,
-        nextPlayerId: null,
+        allDone: true,
         wrappedUp: true,
       };
     }
@@ -2885,23 +2970,21 @@ class SetupCrew {
     const hiccup = this.#rng() < MirrorData.bots.setupHiccupChance;
     const penaltyAdded = hiccup ? MirrorData.bots.setupHiccupPenalty : 0;
     if (hiccup) {
-      ts.botHiccups += 1;
-      ts.penalties += penaltyAdded;
-      ts.penaltiesAdded += penaltyAdded;
+      r.botHiccups += 1;
+      this.#addPenalty(r, penaltyAdded);
     }
 
-    this.#clearStepDeadlines(ts);
-    if (step === "cables") ts.cables.connected = MirrorData.ports.slice();
-    else if (step === "sound") ts.sound.locked = true;
-    else if (step === "mic") ts.mic.done = true;
-    else if (step === "deck") ts.deck.grabbed = true;
+    this.#clearStepDeadlines(r);
+    if (step === "cables") r.cables.connected = MirrorData.ports.slice();
+    else if (step === "sound") r.sound.locked = true;
+    else if (step === "mic") r.mic.done = true;
+    else if (step === "deck") r.deck.grabbed = true;
     else if (step === "qa") {
-      ts.qa.index = ts.qa.order ? ts.qa.order.length : MirrorData.qaItems.length;
-      ts.qa.done = true;
+      r.qa.index = r.qa.order ? r.qa.order.length : MirrorData.qaItems.length;
+      r.qa.done = true;
     }
 
-    const stepNow = this.#msFromElapsed(finishedAt, null);
-    this.#advanceStep(ts, finishedAt, stepNow);
+    this.#advanceStep(ts, r, finishedAt, this.#msFromElapsed(finishedAt, null));
     return {
       ok: true,
       teamId: ts.teamId,
@@ -2910,15 +2993,48 @@ class SetupCrew {
       label,
       hiccup,
       penaltyAdded,
-      penalties: ts.penalties,
+      penalties: r.penalties,
+      teamPenalties: this.#teamPenalties(ts),
       finishedAt,
-      nextStep: this.#currentStep(ts),
-      nextPlayerId: this.#currentPlayerId(ts),
+      nextStep: this.#runStep(ts, r),
+      allDone: this.#allDone(ts),
       wrappedUp: false,
     };
   }
 
-  /* Advance any due bot (or autoPilot human) setup steps up to elapsedSeconds. */
+  /* The next bot (or autoPilot human) setup action: the earliest due step across runs (slot order on ties),
+     or, once every run is done, the first bot/autoPilot slot's wrap-up 6 s after the last run finished. */
+  #nextBotAction(ts, isAuto) {
+    if (!ts || ts.wrappedUp) return null;
+    let best = null;
+    for (const r of ts.runs) {
+      const slot = this.#slotOfRun(ts, r);
+      if (!slot) continue;
+      const auto = !slot.isBot && isAuto(r.playerId);
+      if (!slot.isBot && !auto) continue;
+      if (this.#runDone(r)) continue;
+      const step = MirrorData.setupSteps[r.stepIndex];
+      const dueAt = r.stepStartedAt + SetupCrew.botStepDuration(step);
+      if (!best || dueAt < best.dueAt) best = { dueAt, playerId: r.playerId, step, auto };
+    }
+    if (best || !this.#allDone(ts)) return best;
+    for (const r of ts.runs) {
+      const slot = this.#slotOfRun(ts, r);
+      if (!slot) continue;
+      const auto = !slot.isBot && isAuto(r.playerId);
+      if (!slot.isBot && !auto) continue;
+      const doneAt = ts.allDoneAt !== null ? ts.allDoneAt : r.stepStartedAt;
+      return { dueAt: doneAt + SetupCrew.botStepDuration("wrapUp"), playerId: r.playerId, step: "wrapUp", auto };
+    }
+    return null;
+  }
+
+  #autoTest(autoPilot, autoPilotIds) {
+    if (autoPilotIds !== null && autoPilotIds !== undefined) return id => idInList(autoPilotIds, id);
+    return () => !!autoPilot;
+  }
+
+  /* Advance every due bot (or autoPilot human) setup step up to elapsedSeconds, in time order. */
   advanceBotSetup(teamOrId, elapsedSeconds, { autoPilotIds = null } = {}) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
@@ -2926,20 +3042,14 @@ class SetupCrew {
     if (typeof elapsedSeconds !== "number" || !Number.isFinite(elapsedSeconds)) {
       return { ok: false, reason: "Invalid elapsedSeconds." };
     }
-    const isAuto = id => !!(autoPilotIds && (autoPilotIds instanceof Set
-      ? autoPilotIds.has(id)
-      : Array.isArray(autoPilotIds) && autoPilotIds.includes(id)));
-
+    const isAuto = this.#autoTest(false, autoPilotIds);
     const events = [];
+    let guard = 0;
     while (!ts.wrappedUp) {
-      const step = this.#currentStep(ts);
-      const slot = this.#ownerSlot(ts, step);
-      if (!slot) break;
-      const auto = isAuto(slot.playerId);
-      if (!slot.isBot && !auto) break;
-      const dueAt = ts.stepStartedAt + SetupCrew.botStepDuration(step);
-      if (elapsedSeconds < dueAt) break;
-      const ev = this.completeBotStep(slot.playerId, { elapsedSeconds: dueAt, autoPilot: auto });
+      if (++guard > 1000) throw new Error("Setup bot loop.");
+      const next = this.#nextBotAction(ts, isAuto);
+      if (!next || elapsedSeconds < next.dueAt) break;
+      const ev = this.completeBotStep(next.playerId, { elapsedSeconds: next.dueAt, autoPilot: next.auto });
       if (!ev.ok) break;
       events.push(ev);
     }
@@ -2950,8 +3060,9 @@ class SetupCrew {
       events,
       currentStep: this.#currentStep(ts),
       currentPlayerId: this.#currentPlayerId(ts),
+      allDone: this.#allDone(ts),
       wrappedUp: ts.wrappedUp,
-      penalties: ts.penalties,
+      penalties: this.#teamPenalties(ts),
     };
   }
 
@@ -2976,9 +3087,12 @@ class SetupCrew {
     return slot ? { teamId: entry.teamId, ...slot, steps: slot.steps.slice() } : null;
   }
 
-  currentStep(teamOrId) {
+  /* With a player: that player's own step. Without: the team summary step (see #currentStep). */
+  currentStep(teamOrId, playerOrId = null) {
     const ts = this.#teams.get(idOf(teamOrId));
-    return ts ? this.#currentStep(ts) : null;
+    if (!ts) return null;
+    if (playerOrId !== null && playerOrId !== undefined) return this.#runStep(ts, this.#runOf(ts, playerOrId));
+    return this.#currentStep(ts);
   }
 
   currentPlayerId(teamOrId) {
@@ -2986,11 +3100,13 @@ class SetupCrew {
     return ts ? this.#currentPlayerId(ts) : null;
   }
 
+  /* True when the player has a step to act on now (one of their 5 steps, or wrap-up once everyone is done). */
   isPlayersTurn(playerOrId) {
     const entry = this.#lookupPlayer(playerOrId);
     if (!entry) return false;
     const ts = this.#teams.get(entry.teamId);
-    return !!ts && !ts.wrappedUp && this.#currentPlayerId(ts) === entry.playerId;
+    const step = this.#runStep(ts, this.#runOf(ts, entry.playerId));
+    return step !== null && step !== "waiting";
   }
 
   isWrappedUp(teamOrId) {
@@ -2998,36 +3114,39 @@ class SetupCrew {
     return !!ts && ts.wrappedUp;
   }
 
+  isAllDone(teamOrId) {
+    return this.#allDone(this.#teams.get(idOf(teamOrId)));
+  }
+
   penaltiesFor(teamOrId) {
     const ts = this.#teams.get(idOf(teamOrId));
-    return ts ? ts.penalties : 0;
+    return ts ? this.#teamPenalties(ts) : 0;
   }
 
-  micSequenceFor(teamOrId) {
-    const ts = this.#teams.get(idOf(teamOrId));
-    return ts && ts.mic.sequence ? ts.mic.sequence.slice() : null;
+  micSequenceFor(teamOrId, playerOrId = null) {
+    const r = this.#viewRun(this.#teams.get(idOf(teamOrId)), playerOrId);
+    return r && r.mic.sequence ? r.mic.sequence.slice() : null;
   }
 
-  deckOrderFor(teamOrId) {
-    const ts = this.#teams.get(idOf(teamOrId));
-    return ts && ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null;
+  deckOrderFor(teamOrId, playerOrId = null) {
+    const r = this.#viewRun(this.#teams.get(idOf(teamOrId)), playerOrId);
+    return r && r.deck.fileOrder ? r.deck.fileOrder.slice() : null;
   }
 
-  qaOrderFor(teamOrId) {
-    const ts = this.#teams.get(idOf(teamOrId));
-    return ts && ts.qa.order ? ts.qa.order.slice() : null;
+  qaOrderFor(teamOrId, playerOrId = null) {
+    const r = this.#viewRun(this.#teams.get(idOf(teamOrId)), playerOrId);
+    return r && r.qa.order ? r.qa.order.slice() : null;
   }
 
-  currentQaFor(teamOrId) {
+  currentQaFor(teamOrId, playerOrId = null) {
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || this.#currentStep(ts) !== "qa" || !ts.qa.order || ts.qa.index >= ts.qa.order.length) {
-      return null;
-    }
-    const itemIndex = ts.qa.order[ts.qa.index];
+    const r = this.#pickRun(ts, playerOrId, "qa");
+    if (!r || !r.qa.order || r.qa.index >= r.qa.order.length) return null;
+    const itemIndex = r.qa.order[r.qa.index];
     const item = MirrorData.qaItems[itemIndex];
     return {
-      index: ts.qa.index,
-      total: ts.qa.order.length,
+      index: r.qa.index,
+      total: r.qa.order.length,
       itemIndex,
       question: item.question,
       options: item.options.slice(),
@@ -3036,73 +3155,107 @@ class SetupCrew {
     };
   }
 
-  botStepDueAt(teamOrId, { autoPilot = false } = {}) {
+  /* Seconds after showtime start when the next bot (or autoPilot human) setup action is due, or null.
+     autoPilotIds lists humans on autopilot; autoPilot: true (no list) treats every human as autopilot. */
+  botStepDueAt(teamOrId, { autoPilot = false, autoPilotIds = null } = {}) {
     const ts = this.#teams.get(idOf(teamOrId));
-    if (!ts || ts.wrappedUp) return null;
-    const step = this.#currentStep(ts);
-    const slot = this.#ownerSlot(ts, step);
-    if (!slot || (!slot.isBot && !autoPilot)) return null;
-    return ts.stepStartedAt + SetupCrew.botStepDuration(step);
+    const next = this.#nextBotAction(ts, this.#autoTest(autoPilot, autoPilotIds));
+    return next ? next.dueAt : null;
   }
 
-  #isActiveHumanTurn(ts, activeHumanIds) {
-    if (!ts || ts.wrappedUp) return false;
-    const step = this.#currentStep(ts);
-    const slot = this.#ownerSlot(ts, step);
-    if (!slot || slot.isBot || slot.playerId === null || slot.playerId === undefined) return false;
+  #isActiveHumanRun(ts, r, activeHumanIds) {
+    if (!ts || !r || ts.wrappedUp || this.#runDone(r)) return false;
+    const slot = this.#slotOfRun(ts, r);
+    if (!slot || slot.isBot || r.playerId === null || r.playerId === undefined) return false;
     if (activeHumanIds === null || activeHumanIds === undefined) return true;
-    return activeHumanIds instanceof Set
-      ? activeHumanIds.has(slot.playerId)
-      : Array.isArray(activeHumanIds) && activeHumanIds.includes(slot.playerId);
+    return idInList(activeHumanIds, r.playerId);
   }
 
-  /* Next rules deadline (ms) for a non-idle human on Sound, Mic, Deck, or Q&A, or null. */
-  nextDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
-    if (!this.#started) return null;
-    const ts = this.#teams.get(idOf(teamOrId));
-    if (!this.#isActiveHumanTurn(ts, activeHumanIds)) return null;
-    const step = this.#currentStep(ts);
+  /* Arm a human run's missing step deadline from now (draws #seedRng for a first sound spike). */
+  #armMissingDeadline(r, now) {
+    if (typeof now !== "number" || !Number.isFinite(now)) return;
+    const step = MirrorData.setupSteps[r.stepIndex];
+    const tickMs = MirrorData.timers.tickMs;
+    if (step === "sound" && r.sound.nextTickAt === null) {
+      r.sound.nextTickAt = now + tickMs;
+      if (r.sound.spikeAt === null) {
+        const sp = this.#rollSoundSpike(r);
+        r.sound.spikeAt = now + sp.delayTicks * tickMs;
+        r.sound.spikeBoost = sp.boost;
+      }
+    } else if (step === "deck" && r.deck.nextReshuffleAt === null) {
+      r.deck.nextReshuffleAt = now + MirrorData.deck.reshuffleTicks * tickMs;
+    } else if (step === "qa" && r.qa.itemDeadlineAt === null) {
+      r.qa.itemDeadlineAt = now + MirrorData.qa.countdownTicks * tickMs;
+    }
+  }
+
+  /* Pure read of one human run's next deadline { at, reason }, or null. */
+  #peekRunDeadline(r, now) {
+    const step = MirrorData.setupSteps[r.stepIndex];
     const tickMs = MirrorData.timers.tickMs;
     const hasNow = typeof now === "number" && Number.isFinite(now);
     if (step === "sound") {
-      if (ts.sound.nextTickAt === null && hasNow) {
-        ts.sound.nextTickAt = now + tickMs;
-        if (ts.sound.spikeAt === null) {
-          const sp = this.#rollSoundSpike(ts);
-          ts.sound.spikeAt = now + sp.delayTicks * tickMs;
-          ts.sound.spikeBoost = sp.boost;
-        }
-      }
-      return ts.sound.nextTickAt;
+      const at = r.sound.nextTickAt !== null ? r.sound.nextTickAt : (hasNow ? now + tickMs : null);
+      return at !== null ? { at, reason: "mirrorSoundTick" } : null;
     }
     if (step === "mic") {
-      return ts.mic.flashing ? ts.mic.hideAt : null;
+      return r.mic.flashing && r.mic.hideAt !== null ? { at: r.mic.hideAt, reason: "mirrorMicHide" } : null;
     }
     if (step === "deck") {
-      if (ts.deck.nextReshuffleAt === null && hasNow) {
-        ts.deck.nextReshuffleAt = now + MirrorData.deck.reshuffleTicks * tickMs;
-      }
-      return ts.deck.nextReshuffleAt;
+      const at = r.deck.nextReshuffleAt !== null ? r.deck.nextReshuffleAt : (hasNow ? now + MirrorData.deck.reshuffleTicks * tickMs : null);
+      return at !== null ? { at, reason: "mirrorDeckReshuffle" } : null;
     }
     if (step === "qa") {
-      if (ts.qa.itemDeadlineAt === null && hasNow) {
-        ts.qa.itemDeadlineAt = now + MirrorData.qa.countdownTicks * tickMs;
-      }
-      return ts.qa.itemDeadlineAt;
+      const at = r.qa.itemDeadlineAt !== null ? r.qa.itemDeadlineAt : (hasNow ? now + MirrorData.qa.countdownTicks * tickMs : null);
+      return at !== null ? { at, reason: "mirrorQaTimeout" } : null;
     }
     return null;
   }
 
-  /* Advance all passed SetupCrew deadlines up to now for a non-idle human turn. */
+  /* Earliest armed deadline across active human runs: { at, run } (slot order on ties), or null. */
+  #earliestHumanDeadline(ts, activeHumanIds, now) {
+    let best = null;
+    for (const r of ts.runs) {
+      if (!this.#isActiveHumanRun(ts, r, activeHumanIds)) continue;
+      this.#armMissingDeadline(r, now);
+      const d = this.#peekRunDeadline(r, now);
+      if (d && (!best || d.at < best.at)) best = { at: d.at, run: r };
+    }
+    return best;
+  }
+
+  /* Next rules deadline (ms) across every non-idle human's own Sound, Mic, Deck, or Q&A step, or null. */
+  nextDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
+    if (!this.#started) return null;
+    const ts = this.#teams.get(idOf(teamOrId));
+    if (!ts || ts.wrappedUp) return null;
+    const best = this.#earliestHumanDeadline(ts, activeHumanIds, now);
+    return best ? best.at : null;
+  }
+
+  /* Pure read: next rules deadline { at, reason } across non-idle humans' own steps, or null.
+     Never mutates state or draws from #seedRng. */
+  peekDeadline(teamOrId, { activeHumanIds = null, now = null } = {}) {
+    if (!this.#started) return null;
+    const ts = this.#teams.get(idOf(teamOrId));
+    if (!ts || ts.wrappedUp) return null;
+    let best = null;
+    for (const r of ts.runs) {
+      if (!this.#isActiveHumanRun(ts, r, activeHumanIds)) continue;
+      const d = this.#peekRunDeadline(r, now);
+      if (d && (!best || d.at < best.at)) best = d;
+    }
+    return best;
+  }
+
+  /* Advance all passed SetupCrew deadlines up to now for every non-idle human run, in time order. */
   tickDeadlines(teamOrId, now, { activeHumanIds = null, elapsedSeconds = null } = {}) {
     if (!this.#started) return { ok: false, reason: "Setup has not started." };
     const ts = this.#teams.get(idOf(teamOrId));
     if (!ts) return { ok: false, reason: "Team is not in Setup Crew." };
     if (typeof now !== "number" || !Number.isFinite(now)) {
       return { ok: false, reason: "Invalid timestamp." };
-    }
-    if (!this.#isActiveHumanTurn(ts, activeHumanIds)) {
-      return { ok: true, teamId: ts.teamId, events: [] };
     }
 
     const events = [];
@@ -3111,79 +3264,80 @@ class SetupCrew {
     const D = MirrorData.deck;
     let guard = 0;
 
-    while (!ts.wrappedUp && this.#isActiveHumanTurn(ts, activeHumanIds)) {
-      if (++guard > 2000) throw new Error("Setup deadline loop.");
-      const dueAt = this.nextDeadline(ts.teamId, { activeHumanIds, now });
-      if (dueAt === null || dueAt > now) break;
-      const step = this.#currentStep(ts);
-      const pid = this.#currentPlayerId(ts);
+    while (!ts.wrappedUp) {
+      if (++guard > 6000) throw new Error("Setup deadline loop.");
+      const best = this.#earliestHumanDeadline(ts, activeHumanIds, now);
+      if (!best || best.at > now) break;
+      const dueAt = best.at;
+      const r = best.run;
+      const step = MirrorData.setupSteps[r.stepIndex];
+      const pid = r.playerId;
       const elAt = this.#elapsedFromMs(dueAt);
       const el = elAt !== null ? elAt : elapsedSeconds;
 
       if (step === "sound") {
-        ts.sound.nextTickAt = dueAt + tickMs;
-        if (ts.sound.spikeAt !== null && dueAt >= ts.sound.spikeAt) {
-          ts.sound.level = Math.min(S.max, ts.sound.level + ts.sound.spikeBoost);
-          ts.sound.spikesTriggered += 1;
-          const sp = this.#rollSoundSpike(ts);
-          ts.sound.spikeAt = dueAt + sp.delayTicks * tickMs;
-          ts.sound.spikeBoost = sp.boost;
-          events.push({ kind: "soundSpike", at: dueAt, teamId: ts.teamId, playerId: pid, level: ts.sound.level });
+        r.sound.nextTickAt = dueAt + tickMs;
+        if (r.sound.spikeAt !== null && dueAt >= r.sound.spikeAt) {
+          r.sound.level = Math.min(S.max, r.sound.level + r.sound.spikeBoost);
+          r.sound.spikesTriggered += 1;
+          const sp = this.#rollSoundSpike(r);
+          r.sound.spikeAt = dueAt + sp.delayTicks * tickMs;
+          r.sound.spikeBoost = sp.boost;
+          events.push({ kind: "soundSpike", at: dueAt, teamId: ts.teamId, playerId: pid, level: r.sound.level });
         }
-        const drift = ts.sound.level > S.start ? -S.driftStep : ts.sound.level < S.start ? S.driftStep : 0;
+        const drift = r.sound.level > S.start ? -S.driftStep : r.sound.level < S.start ? S.driftStep : 0;
         const jitter = this.#rollSoundJitter();
-        ts.sound.level = Math.max(S.min, Math.min(S.max, ts.sound.level + drift + jitter));
-        if (ts.sound.level >= S.feedbackAt) {
-          ts.sound.feedbacks += 1;
+        r.sound.level = Math.max(S.min, Math.min(S.max, r.sound.level + drift + jitter));
+        if (r.sound.level >= S.feedbackAt) {
+          r.sound.feedbacks += 1;
           const penaltyAdded = S.feedbackPenalty;
-          ts.penalties += penaltyAdded;
-          ts.penaltiesAdded += penaltyAdded;
-          ts.sound.level = S.start;
-          ts.sound.holdTicks = 0;
+          this.#addPenalty(r, penaltyAdded);
+          r.sound.level = S.start;
+          r.sound.holdTicks = 0;
           events.push({
             kind: "soundFeedback",
             at: dueAt,
             teamId: ts.teamId,
             playerId: pid,
             penaltyAdded,
-            penalties: ts.penalties,
+            penalties: r.penalties,
+            teamPenalties: this.#teamPenalties(ts),
           });
-        } else if (ts.sound.level >= S.greenMin && ts.sound.level <= S.greenMax) {
-          ts.sound.holdTicks += 1;
-          if (ts.sound.holdTicks >= S.holdTicks) {
-            ts.sound.locked = true;
-            ts.sound.lockedLevel = ts.sound.level;
-            ts.sound.nextTickAt = null;
-            ts.sound.spikeAt = null;
-            this.#advanceStep(ts, el, dueAt);
+        } else if (r.sound.level >= S.greenMin && r.sound.level <= S.greenMax) {
+          r.sound.holdTicks += 1;
+          if (r.sound.holdTicks >= S.holdTicks) {
+            r.sound.locked = true;
+            r.sound.lockedLevel = r.sound.level;
+            r.sound.nextTickAt = null;
+            r.sound.spikeAt = null;
+            this.#advanceStep(ts, r, el, dueAt);
             events.push({
               kind: "soundHeld",
               at: dueAt,
               teamId: ts.teamId,
               playerId: pid,
-              level: ts.sound.lockedLevel,
-              nextStep: this.#currentStep(ts),
-              nextPlayerId: this.#currentPlayerId(ts),
+              level: r.sound.lockedLevel,
+              nextStep: this.#runStep(ts, r),
             });
           }
         } else {
-          ts.sound.holdTicks = 0;
+          r.sound.holdTicks = 0;
         }
       } else if (step === "mic") {
-        ts.mic.flashing = false;
-        ts.mic.hideAt = null;
+        r.mic.flashing = false;
+        r.mic.hideAt = null;
         events.push({ kind: "micHide", at: dueAt, teamId: ts.teamId, playerId: pid });
       } else if (step === "deck") {
-        ts.deck.fileOrder = this.#shuffle(MirrorData.files.map((_, i) => i), this.#seedRng);
-        ts.deck.reshuffles += 1;
-        ts.deck.nextReshuffleAt = dueAt + D.reshuffleTicks * tickMs;
+        r.deck.fileOrder = this.#shuffle(MirrorData.files.map((_, i) => i), this.#seedRng);
+        r.deck.reshuffles += 1;
+        r.deck.nextReshuffleAt = dueAt + D.reshuffleTicks * tickMs;
         events.push({
           kind: "deckReshuffle",
           at: dueAt,
           teamId: ts.teamId,
           playerId: pid,
-          fileOrder: ts.deck.fileOrder.slice(),
-          reshuffles: ts.deck.reshuffles,
+          fileOrder: r.deck.fileOrder.slice(),
+          reshuffles: r.deck.reshuffles,
         });
       } else if (step === "qa") {
         const res = this.timeoutQa(pid, { elapsedSeconds: el, now: dueAt });
@@ -3194,9 +3348,9 @@ class SetupCrew {
           playerId: pid,
           penaltyAdded: res.penaltyAdded,
           penalties: res.penalties,
+          teamPenalties: res.teamPenalties,
           stepDone: res.stepDone,
           nextStep: res.nextStep,
-          nextPlayerId: res.nextPlayerId,
         });
       } else {
         break;
@@ -3206,74 +3360,87 @@ class SetupCrew {
     return { ok: true, teamId: ts.teamId, events };
   }
 
-  /* Read-only snapshot of Setup step state for screen rendering. */
-  setupViewFor(teamOrId, now = null) {
+  /* Read-only snapshot of one Setup player's own steps (the lead run for a non-Setup viewer), plus crew progress. */
+  setupViewFor(teamOrId, now = null, playerOrId = null) {
     const ts = this.#teams.get(idOf(teamOrId));
     if (!ts) return null;
+    const r = this.#viewRun(ts, playerOrId);
+    if (!r) return null;
     const tickMs = MirrorData.timers.tickMs;
     const S = MirrorData.sound;
     const Q = MirrorData.qa;
     const hasNow = typeof now === "number" && Number.isFinite(now);
 
     const isFlashing = Boolean(
-      ts.mic.flashing && (ts.mic.hideAt === null || !hasNow || now < ts.mic.hideAt)
+      r.mic.flashing && (r.mic.hideAt === null || !hasNow || now < r.mic.hideAt)
     );
-    const micSeqLen = ts.mic.sequence ? ts.mic.sequence.length : 0;
-    const micSecsLeft = isFlashing && ts.mic.hideAt !== null && hasNow
-      ? Math.max(0, (ts.mic.hideAt - now) / 1000)
+    const micSeqLen = r.mic.sequence ? r.mic.sequence.length : 0;
+    const micSecsLeft = isFlashing && r.mic.hideAt !== null && hasNow
+      ? Math.max(0, (r.mic.hideAt - now) / 1000)
       : 0;
 
     const totalQaMs = Q.countdownTicks * tickMs;
-    const qaMsLeft = ts.qa.itemDeadlineAt !== null && hasNow
-      ? Math.max(0, Math.min(totalQaMs, ts.qa.itemDeadlineAt - now))
+    const qaMsLeft = r.qa.itemDeadlineAt !== null && hasNow
+      ? Math.max(0, Math.min(totalQaMs, r.qa.itemDeadlineAt - now))
       : totalQaMs;
     const qaTicksLeft = Math.max(0, Math.min(Q.countdownTicks, Math.ceil(qaMsLeft / tickMs)));
+    const isOwn = playerOrId !== null && playerOrId !== undefined && this.#runOf(ts, playerOrId) === r;
 
     return {
       teamId: ts.teamId,
-      currentStep: this.#currentStep(ts),
-      currentPlayerId: this.#currentPlayerId(ts),
+      playerId: r.playerId,
+      isOwnRun: isOwn,
+      currentStep: this.#runStep(ts, r),
+      currentPlayerId: r.playerId,
+      stepIndex: r.stepIndex,
+      completedSteps: r.completedSteps.slice(),
+      penalties: r.penalties,
+      teamPenalties: this.#teamPenalties(ts),
+      allDone: this.#allDone(ts),
       wrappedUp: ts.wrappedUp,
+      crew: this.#crewProgress(ts),
+      cables: { connected: r.cables.connected.slice(), sparks: r.cables.sparks },
       sound: {
-        level: ts.sound.level,
-        holdTicks: ts.sound.holdTicks,
-        holdSeconds: (ts.sound.holdTicks * tickMs) / 1000,
+        level: r.sound.level,
+        holdTicks: r.sound.holdTicks,
+        holdSeconds: (r.sound.holdTicks * tickMs) / 1000,
         holdTargetSeconds: S.holdSeconds,
-        holdProgress: Math.min(1, ts.sound.holdTicks / S.holdTicks),
-        inZone: ts.sound.level >= S.greenMin && ts.sound.level <= S.greenMax,
-        locked: ts.sound.locked,
-        lockedLevel: ts.sound.lockedLevel,
-        feedbacks: ts.sound.feedbacks,
-        spikesTriggered: ts.sound.spikesTriggered,
+        holdProgress: Math.min(1, r.sound.holdTicks / S.holdTicks),
+        inZone: r.sound.level >= S.greenMin && r.sound.level <= S.greenMax,
+        locked: r.sound.locked,
+        lockedLevel: r.sound.lockedLevel,
+        feedbacks: r.sound.feedbacks,
+        spikesTriggered: r.sound.spikesTriggered,
       },
       mic: {
-        round: ts.mic.round,
-        index: ts.mic.index,
+        round: r.mic.round,
+        index: r.mic.index,
         length: micSeqLen,
         flashing: isFlashing,
-        sequence: isFlashing && ts.mic.sequence ? ts.mic.sequence.slice() : null,
-        tappedMics: ts.mic.sequence ? ts.mic.sequence.slice(0, ts.mic.index) : [],
-        done: ts.mic.done,
-        wrongs: ts.mic.wrongs,
-        hideAt: ts.mic.hideAt,
+        sequence: isFlashing && r.mic.sequence ? r.mic.sequence.slice() : null,
+        tappedMics: r.mic.sequence ? r.mic.sequence.slice(0, r.mic.index) : [],
+        done: r.mic.done,
+        wrongs: r.mic.wrongs,
+        hideAt: r.mic.hideAt,
         secondsLeft: micSecsLeft,
       },
       deck: {
-        fileOrder: ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null,
-        filesTried: ts.deck.filesTried.slice(),
-        grabbed: ts.deck.grabbed,
-        reshuffles: ts.deck.reshuffles,
-        nextReshuffleAt: ts.deck.nextReshuffleAt,
+        fileOrder: r.deck.fileOrder ? r.deck.fileOrder.slice() : null,
+        filesTried: r.deck.filesTried.slice(),
+        grabbed: r.deck.grabbed,
+        reshuffles: r.deck.reshuffles,
+        nextReshuffleAt: r.deck.nextReshuffleAt,
       },
       qa: {
-        index: ts.qa.index,
-        total: ts.qa.order ? ts.qa.order.length : 0,
-        itemIndex: (ts.qa.order && ts.qa.index < ts.qa.order.length) ? ts.qa.order[ts.qa.index] : null,
-        right: ts.qa.right,
-        wrong: ts.qa.wrong,
-        timeouts: ts.qa.timeouts,
-        done: ts.qa.done,
-        itemDeadlineAt: ts.qa.itemDeadlineAt,
+        order: r.qa.order ? r.qa.order.slice() : null,
+        index: r.qa.index,
+        total: r.qa.order ? r.qa.order.length : 0,
+        itemIndex: (r.qa.order && r.qa.index < r.qa.order.length) ? r.qa.order[r.qa.index] : null,
+        right: r.qa.right,
+        wrong: r.qa.wrong,
+        timeouts: r.qa.timeouts,
+        done: r.qa.done,
+        itemDeadlineAt: r.qa.itemDeadlineAt,
         secondsLeft: qaMsLeft / 1000,
         ticksLeft: qaTicksLeft,
         lowWarning: qaMsLeft <= Q.lowWarningTicks * tickMs,
@@ -3282,61 +3449,27 @@ class SetupCrew {
     };
   }
 
+  /* Team summary: crew progress, every run, averaged penalties, and steps every Setup player has finished. */
   teamState(teamOrId) {
     const ts = this.#teams.get(idOf(teamOrId));
     if (!ts) return null;
+    const steps = MirrorData.setupSteps;
     return {
       teamId: ts.teamId,
       currentStep: this.#currentStep(ts),
       currentPlayerId: this.#currentPlayerId(ts),
       slots: ts.slots.map(s => ({ ...s, steps: s.steps.slice() })),
       danceIds: ts.danceIds.slice(),
-      stepIndex: ts.stepIndex,
       wrappedUp: ts.wrappedUp,
-      penalties: ts.penalties,
-      penaltiesAdded: ts.penaltiesAdded,
-      qaRecovered: ts.qaRecovered,
-      stepStartedAt: ts.stepStartedAt,
-      botHiccups: ts.botHiccups,
-      completedSteps: ts.completedSteps.slice(),
-      cables: { connected: ts.cables.connected.slice(), sparks: ts.cables.sparks, bag: ts.cables.bag.slice() },
-      sound: {
-        locked: ts.sound.locked,
-        feedbacks: ts.sound.feedbacks,
-        spikesRolled: ts.sound.spikesRolled,
-        level: ts.sound.level,
-        holdTicks: ts.sound.holdTicks,
-        nextTickAt: ts.sound.nextTickAt,
-        spikeAt: ts.sound.spikeAt,
-        spikeBoost: ts.sound.spikeBoost,
-        spikesTriggered: ts.sound.spikesTriggered,
-        lockedLevel: ts.sound.lockedLevel,
-      },
-      mic: {
-        round: ts.mic.round,
-        index: ts.mic.index,
-        sequence: ts.mic.sequence ? ts.mic.sequence.slice() : null,
-        done: ts.mic.done,
-        wrongs: ts.mic.wrongs,
-        hideAt: ts.mic.hideAt,
-        flashing: ts.mic.flashing,
-      },
-      deck: {
-        fileOrder: ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null,
-        filesTried: ts.deck.filesTried.slice(),
-        grabbed: ts.deck.grabbed,
-        reshuffles: ts.deck.reshuffles,
-        nextReshuffleAt: ts.deck.nextReshuffleAt,
-      },
-      qa: {
-        order: ts.qa.order ? ts.qa.order.slice() : null,
-        index: ts.qa.index,
-        right: ts.qa.right,
-        wrong: ts.qa.wrong,
-        timeouts: ts.qa.timeouts,
-        done: ts.qa.done,
-        itemDeadlineAt: ts.qa.itemDeadlineAt,
-      },
+      allDone: this.#allDone(ts),
+      allDoneAt: ts.allDoneAt,
+      penalties: this.#teamPenalties(ts),
+      penaltiesAdded: this.#avg(ts, "penaltiesAdded"),
+      qaRecovered: this.#avg(ts, "qaRecovered"),
+      botHiccups: ts.runs.reduce((sum, r) => sum + r.botHiccups, 0),
+      completedSteps: steps.filter(step => ts.runs.length > 0 && ts.runs.every(r => r.completedSteps.includes(step))),
+      crew: this.#crewProgress(ts),
+      runs: ts.runs.map(copySetupRun),
     };
   }
 
@@ -3356,52 +3489,9 @@ class SetupCrew {
         teamId: ts.teamId,
         slots: ts.slots.map(s => ({ ...s, steps: s.steps.slice() })),
         danceIds: ts.danceIds.slice(),
-        stepIndex: ts.stepIndex,
         wrappedUp: ts.wrappedUp,
-        penalties: ts.penalties,
-        penaltiesAdded: ts.penaltiesAdded,
-        qaRecovered: ts.qaRecovered,
-        stepStartedAt: ts.stepStartedAt,
-        botHiccups: ts.botHiccups,
-        completedSteps: ts.completedSteps.slice(),
-        cables: { connected: ts.cables.connected.slice(), sparks: ts.cables.sparks, bag: ts.cables.bag.slice() },
-        sound: {
-          locked: ts.sound.locked,
-          feedbacks: ts.sound.feedbacks,
-          spikesRolled: ts.sound.spikesRolled,
-          level: ts.sound.level,
-          holdTicks: ts.sound.holdTicks,
-          nextTickAt: ts.sound.nextTickAt,
-          spikeAt: ts.sound.spikeAt,
-          spikeBoost: ts.sound.spikeBoost,
-          spikesTriggered: ts.sound.spikesTriggered,
-          lockedLevel: ts.sound.lockedLevel,
-        },
-        mic: {
-          round: ts.mic.round,
-          index: ts.mic.index,
-          sequence: ts.mic.sequence ? ts.mic.sequence.slice() : null,
-          done: ts.mic.done,
-          wrongs: ts.mic.wrongs,
-          hideAt: ts.mic.hideAt,
-          flashing: ts.mic.flashing,
-        },
-        deck: {
-          fileOrder: ts.deck.fileOrder ? ts.deck.fileOrder.slice() : null,
-          filesTried: ts.deck.filesTried.slice(),
-          grabbed: ts.deck.grabbed,
-          reshuffles: ts.deck.reshuffles,
-          nextReshuffleAt: ts.deck.nextReshuffleAt,
-        },
-        qa: {
-          order: ts.qa.order ? ts.qa.order.slice() : null,
-          index: ts.qa.index,
-          right: ts.qa.right,
-          wrong: ts.qa.wrong,
-          timeouts: ts.qa.timeouts,
-          done: ts.qa.done,
-          itemDeadlineAt: ts.qa.itemDeadlineAt,
-        },
+        allDoneAt: ts.allDoneAt,
+        runs: ts.runs.map(copySetupRun),
       })),
     };
   }
@@ -3417,67 +3507,30 @@ class SetupCrew {
     sc.#started = !!data.started;
     sc.#showtimeStartAt = typeof data.showtimeStartAt === "number" ? data.showtimeStartAt : null;
     for (const td of (data.teams || [])) {
+      const slots = (td.slots || []).map(s => ({
+        slotIndex: s.slotIndex,
+        playerId: s.playerId,
+        name: s.name,
+        isBot: !!s.isBot,
+        steps: MirrorData.setupSteps.slice(),
+      }));
+      // New saves hold one run per Setup player; old saves hold one shared team copy, given to every slot.
+      const runs = Array.isArray(td.runs)
+        ? slots.map(s => loadSetupRun(td.runs.find(x => x && x.playerId === s.playerId), s.playerId))
+        : slots.map(s => loadSetupRun(td, s.playerId));
       const ts = {
         teamId: td.teamId,
-        slots: (td.slots || []).map(s => ({
-          slotIndex: s.slotIndex,
-          playerId: s.playerId,
-          name: s.name,
-          isBot: !!s.isBot,
-          steps: (s.steps || []).slice(),
-        })),
+        slots,
         danceIds: (td.danceIds || []).slice(),
-        stepIndex: td.stepIndex || 0,
         wrappedUp: !!td.wrappedUp,
-        penalties: td.penalties || 0,
-        penaltiesAdded: td.penaltiesAdded || 0,
-        qaRecovered: td.qaRecovered || 0,
-        stepStartedAt: td.stepStartedAt || 0,
-        botHiccups: td.botHiccups || 0,
-        completedSteps: (td.completedSteps || []).slice(),
-        cables: {
-          connected: ((td.cables && td.cables.connected) || []).slice(),
-          sparks: (td.cables && td.cables.sparks) || 0,
-          bag: ((td.cables && td.cables.bag) || []).slice(),
-        },
-        sound: {
-          locked: !!(td.sound && td.sound.locked),
-          feedbacks: (td.sound && td.sound.feedbacks) || 0,
-          spikesRolled: (td.sound && td.sound.spikesRolled) || 0,
-          level: (td.sound && typeof td.sound.level === "number") ? td.sound.level : MirrorData.sound.start,
-          holdTicks: (td.sound && td.sound.holdTicks) || 0,
-          nextTickAt: (td.sound && typeof td.sound.nextTickAt === "number") ? td.sound.nextTickAt : null,
-          spikeAt: (td.sound && typeof td.sound.spikeAt === "number") ? td.sound.spikeAt : null,
-          spikeBoost: (td.sound && td.sound.spikeBoost) || 0,
-          spikesTriggered: (td.sound && td.sound.spikesTriggered) || 0,
-          lockedLevel: (td.sound && typeof td.sound.lockedLevel === "number") ? td.sound.lockedLevel : null,
-        },
-        mic: {
-          round: (td.mic && td.mic.round) || 0,
-          index: (td.mic && td.mic.index) || 0,
-          sequence: td.mic && Array.isArray(td.mic.sequence) ? td.mic.sequence.slice() : null,
-          done: !!(td.mic && td.mic.done),
-          wrongs: (td.mic && td.mic.wrongs) || 0,
-          hideAt: (td.mic && typeof td.mic.hideAt === "number") ? td.mic.hideAt : null,
-          flashing: !!(td.mic && td.mic.flashing),
-        },
-        deck: {
-          fileOrder: td.deck && Array.isArray(td.deck.fileOrder) ? td.deck.fileOrder.slice() : null,
-          filesTried: ((td.deck && td.deck.filesTried) || []).slice(),
-          grabbed: !!(td.deck && td.deck.grabbed),
-          reshuffles: (td.deck && td.deck.reshuffles) || 0,
-          nextReshuffleAt: (td.deck && typeof td.deck.nextReshuffleAt === "number") ? td.deck.nextReshuffleAt : null,
-        },
-        qa: {
-          order: td.qa && Array.isArray(td.qa.order) ? td.qa.order.slice() : null,
-          index: (td.qa && td.qa.index) || 0,
-          right: (td.qa && td.qa.right) || 0,
-          wrong: (td.qa && td.qa.wrong) || 0,
-          timeouts: (td.qa && td.qa.timeouts) || 0,
-          done: !!(td.qa && td.qa.done),
-          itemDeadlineAt: (td.qa && typeof td.qa.itemDeadlineAt === "number") ? td.qa.itemDeadlineAt : null,
-        },
+        allDoneAt: null,
+        runs,
       };
+      if (typeof td.allDoneAt === "number" && Number.isFinite(td.allDoneAt)) {
+        ts.allDoneAt = td.allDoneAt;
+      } else if (runs.length && runs.every(r => r.stepIndex >= MirrorData.setupSteps.length)) {
+        ts.allDoneAt = Math.max(...runs.map(r => r.stepStartedAt));
+      }
       sc.#teams.set(ts.teamId, ts);
       for (const slot of ts.slots) {
         sc.#playerIndex.set(slot.playerId, {
@@ -3782,6 +3835,26 @@ class DanceCrew {
       return { ...res, hit: true, stray: false, dir, noteId: best.id };
     }
 
+    // Wrong color: a note of another color is in the hit window. It counts exactly like a miss (-2) and is used up.
+    let other = null;
+    let od = Infinity;
+    for (const n of rec.chart.notes) {
+      if (n.judged || n.dir === dir) continue;
+      const d = Math.abs(atTick - (n.t0 + D.travelTicks));
+      if (d < od) {
+        od = d;
+        other = n;
+      }
+    }
+    if (other && od <= D.goodWindowTicks) {
+      other.judged = "miss";
+      other.judgedAt = atTick;
+      rec.stumbleUntilTick = atTick + D.stumbleTicks;
+      this.#pruneJudged(rec.chart, atTick);
+      const res = this.noteMiss(playerOrId, { elapsedSeconds: elSec });
+      return { ...res, hit: false, stray: false, miss: true, wrongKey: true, dir, noteId: other.id };
+    }
+
     rec.stumbleUntilTick = atTick + D.stumbleTicks;
     this.#pruneJudged(rec.chart, atTick);
     const res = this.strayPress(playerOrId, { elapsedSeconds: elSec });
@@ -4084,6 +4157,7 @@ class DanceCrew {
       visibleNotes.push({
         id: n.id,
         dir: n.dir,
+        color: D.noteColors[n.dir],
         t0: n.t0,
         judged: n.judged,
         judgedAt: n.judgedAt,
@@ -4316,7 +4390,6 @@ const Trial = (() => {
    Every trial takes the round and the teams and returns a ranked list (best first).
    Winners = half the teams, rounded up: 4 teams -> 2, 5 teams -> 3, 7 teams -> 4.
    Subclasses only decide the order:
-     SopTrial        Level 1     SOP score (steps in the right place + 1 if the endless step is left out) + influence, ties random
      SplitBriefTrial Level 2     Split Brief score (0 to 5) + influence, ties by post-twist lock-in order then random
      MirrorTrial     Level 3     Presentation Day coordinator (lobby, setup crew, dance crew), attention score 0 to 7 + influence
      GeekWeekTrial   Level 4     fill-in-the-keyword SQL puzzles (rules/Level4Parts.js), puzzles solved + influence, ties on fewer team mistakes
@@ -4398,12 +4471,11 @@ class Trial {
     return this.sortBy(entries, [e => e.score, ...extraKeys]);
   }
 
-  /* A random whole number from 0 to 7 (same range as the SOP score). */
+  /* A random whole number from 0 to 7. */
   randomBase() { return Math.floor(this.rng() * (Trial.MAX_BASE + 1)); }
 
   /* The right trial for a round's level. */
   static forRound(round, rng) {
-    if (round.trialKind === "sop") return new SopTrial(rng);
     if (round.trialKind === "splitBrief") return new SplitBriefTrial(rng);
     if (round.trialKind === "mirror") return new MirrorTrial(rng);
     if (round.trialKind === "judged") return new JudgedTrial(rng, round.n);
@@ -4413,10 +4485,11 @@ class Trial {
   }
 
   /* Trial subclasses that live in their own files (Level4Parts, ...) register here so Trial.js
-     never imports them (they extend Trial, which would be a circular import). */
-  static register(kind, C) {
+     never imports them (they extend Trial, which would be a circular import).
+     Pass the explicit class name string so bundlers/minifiers renaming C.name never break Trial.<ClassName>. */
+  static register(kind, C, name = C.name) {
     Trial.kinds[kind] = C;
-    Trial[C.name] = C;
+    if (name) Trial[name] = C;
   }
 
   /* Save (Part 13): plain data, teams and players by id. */
@@ -4428,10 +4501,7 @@ class Trial {
   static fromJSON(data, { rng, teams, byId }) {
     const teamById = new Map(teams.map(t => [t.id, t]));
     let t;
-    if (data.kind === "sop") {
-      t = new SopTrial(rng, { pileSeed: Number.isInteger(data.pileSeed) ? (data.pileSeed >>> 0) : 0 });
-      t.scores = new Map(data.scores.map(([id, s]) => [teamById.get(id), s]));
-    } else if (data.kind === "splitBrief") {
+    if (data.kind === "splitBrief") {
       t = SplitBriefTrial.fromJSON(data, { rng, teams, byId });
     } else if (data.kind === "mirror") {
       t = MirrorTrial.fromJSON(data, { rng, teams, byId });
@@ -4453,111 +4523,6 @@ class Trial {
     return t;
   }
 }
-
-/* Pure 32-bit FNV-1a + Murmur3 mix for deterministic SOP pile display order (no Math.random, no Rng draws). */
-function sopHashInt(str) {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b) >>> 0;
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35) >>> 0;
-  h ^= h >>> 16;
-  return h >>> 0;
-}
-
-/* Level 1: the coffee SOP. */
-class SopTrial extends Trial {
-  #pileSeed;
-  constructor(rng, { pileSeed = null } = {}) {
-    super(rng);
-    this.scores = new Map();
-    this.#pileSeed = Number.isInteger(pileSeed) ? (pileSeed >>> 0) : (Rng.canSave(rng) ? (rng.getState() >>> 0) : 0);
-  }
-
-  get pileSeed() { return this.#pileSeed; }
-
-  /* Deterministic display order for SOP cards from round number and saved pileSeed (0 Rng draws). */
-  pileOrder(roundN = 1) {
-    const out = [...SopTrial.STEPS, SopTrial.ENDLESS];
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = sopHashInt(roundN + "|" + this.#pileSeed + "|" + i) % (i + 1);
-      [out[i], out[j]] = [out[j], out[i]];
-    }
-    return out;
-  }
-
-  static get MAX_SCORE() { return 7; }
-  /* built: the team's steps in order. correct: the right order. endless: the step that should be left out.
-     Placing nothing does not count as leaving the endless step out. */
-  static score(built, correct, endless) {
-    const right = correct.filter((t, i) => built[i] === t).length;
-    const endlessOut = built.length > 0 && !built.includes(endless);
-    return { right, endlessOut, score: right + (endlessOut ? 1 : 0) };
-  }
-  static canSubmit(built) { return Array.isArray(built) && built.length > 0; }
-
-  setScore(team, score) {
-    if (this.ranking) throw new Error("The trial already ran.");
-    this.scores.set(team, score);
-  }
-  setSopScore(team, score) { this.setScore(team, score); }
-
-  /* Level 1 in one call: score the team's SOP board, then rank every team.
-     built = the steps in board order. Returns { right, endlessOut, score, rank }. */
-  scoreSop(team, built, steps, endless, round, teams) {
-    const r = SopTrial.score(built, steps, endless);
-    this.setSopScore(team, r.score);
-    return { ...r, rank: this.runTrial(round, teams) };
-  }
-
-  /* The team's shared SOP board (Level 1): the steps in board order. Any active teammate can edit it. */
-  static sopBoard(round, team) { return ((round && round.sopBoards) || {})[team.id] || []; }
-  sopBoard(round, team) { return SopTrial.sopBoard(round, team); }
-
-  setSopBoard(round, p, team, built) {
-    const all = [...SopTrial.STEPS, SopTrial.ENDLESS];
-    const closed = !!this.ranking || !!(round && round.completed && round.completed.has("runTrial"));
-    const why = (closed ? "The SOP is closed." : null) ||
-      (p.isStuck() ? "You are Stuck." : null) ||
-      (!Array.isArray(built) || built.some(s => !all.includes(s)) || new Set(built).size !== built.length ? "Not a valid board." : null);
-    if (why) return { ok: false, reason: why };
-    round.sopBoards[team.id] = built.slice();
-    return { ok: true };
-  }
-
-  /* The SOP timer ended (or the team submitted): every team with a player on it scores its board as it
-     stands (placing nothing scores 0); bot-only teams get a random score. Then the trial ranks the teams.
-     Results per team id: { right, endlessOut, score } in round.sopResults. */
-  closeSop(round, teams) {
-    round.sopResults = {};
-    for (const t of teams) {
-      if (!t.members.some(p => !p.isBot)) continue;
-      const r = SopTrial.score(this.sopBoard(round, t), SopTrial.STEPS, SopTrial.ENDLESS);
-      this.setSopScore(t, r.score);
-      round.sopResults[t.id] = r;
-    }
-    return this.runTrial(round, teams);
-  }
-
-  /* Teams with no score yet (bot teams in the prototype) get a random score from 0 to 7. */
-  rank(round, teams) {
-    for (const t of teams) if (!this.scores.has(t)) this.scores.set(t, this.randomBase());
-    return this.rankWithInfluence(round, teams, t => this.scores.get(t));
-  }
-
-  get kind() { return "sop"; }
-  toJSON() { return { ...super.toJSON(), scores: [...this.scores].map(([team, s]) => [team.id, s]), pileSeed: this.#pileSeed }; }
-}
-
-/* The coffee SOP: the steps in the right order, and the endless step that should be left out. */
-SopTrial.STEPS = ["Fill the reservoir with cold water", "Place a paper filter in the basket",
-  "Add 2 tablespoons of ground coffee per cup", "Close the lid and press Start",
-  "Wait until brewing finishes", "Pour into a mug and serve"];
-SopTrial.ENDLESS = "Repeat step 1 until performance is satisfactory";
 
 /* Levels 2-4 for now: random whole number 0 to 7 plus light influence. */
 class AutoTrial extends Trial {
@@ -5128,13 +5093,13 @@ class MirrorTrial extends Trial {
     return { ok: true, phase: this.#phase, setup: this.#setup.state(), dance: this.#dance.state() };
   }
 
-  nextCable(teamOrId) {
+  nextCable(teamOrId, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.nextCable(teamOrId);
+    return why ? { ok: false, reason: why } : this.#setup.nextCable(teamOrId, playerOrId);
   }
-  returnCable(teamOrId, port) {
+  returnCable(teamOrId, port, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.returnCable(teamOrId, port);
+    return why ? { ok: false, reason: why } : this.#setup.returnCable(teamOrId, port, playerOrId);
   }
   cableHit(playerId, port, opts) {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
@@ -5144,13 +5109,13 @@ class MirrorTrial extends Trial {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
     return why ? { ok: false, reason: why } : this.#setup.cableMiss(playerId, port, opts);
   }
-  nextSoundSpike(teamOrId) {
+  nextSoundSpike(teamOrId, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.nextSoundSpike(teamOrId);
+    return why ? { ok: false, reason: why } : this.#setup.nextSoundSpike(teamOrId, playerOrId);
   }
-  nextSoundJitter(teamOrId) {
+  nextSoundJitter(teamOrId, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.nextSoundJitter(teamOrId);
+    return why ? { ok: false, reason: why } : this.#setup.nextSoundJitter(teamOrId, playerOrId);
   }
   soundAdjust(playerId, delta, opts) {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
@@ -5172,14 +5137,19 @@ class MirrorTrial extends Trial {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
     return why ? { ok: false, reason: why } : this.#setup.pickFile(playerId, fileIndexOrName, opts);
   }
-  reshuffleDeck(teamOrId, opts) {
+  reshuffleDeck(teamOrId, opts, playerOrId = null) {
     const why = this.#teamShowtimeWhy(teamOrId);
-    return why ? { ok: false, reason: why } : this.#setup.reshuffleDeck(teamOrId, opts);
+    return why ? { ok: false, reason: why } : this.#setup.reshuffleDeck(teamOrId, opts, playerOrId);
   }
   nextSetupDeadline(teamOrId, opts = {}) {
     const tid = mirrorIdOf(teamOrId);
     if (this.#teamShowtimeWhy(tid) || this.#botOnlyTeams.has(tid)) return null;
     return this.#setup.nextDeadline(tid, opts);
+  }
+  peekSetupDeadline(teamOrId, opts = {}) {
+    const tid = mirrorIdOf(teamOrId);
+    if (this.#teamShowtimeWhy(tid) || this.#botOnlyTeams.has(tid)) return null;
+    return this.#setup.peekDeadline(tid, opts);
   }
   tickSetup(teamOrId, now, opts = {}) {
     const tid = mirrorIdOf(teamOrId);
@@ -5198,8 +5168,7 @@ class MirrorTrial extends Trial {
       const autoSet = autoPilotIds instanceof Set
         ? autoPilotIds
         : new Set(Array.isArray(autoPilotIds) ? autoPilotIds : []);
-      const curPid = this.#setup.currentPlayerId(tid);
-      const botSetupSec = this.#setup.botStepDueAt(tid, { autoPilot: curPid !== null && autoSet.has(curPid) });
+      const botSetupSec = this.#setup.botStepDueAt(tid, { autoPilotIds: autoSet });
       if (botSetupSec !== null) {
         const at = showStart + Math.round(botSetupSec * 1000);
         if (at < earliest) earliest = at;
@@ -5213,8 +5182,8 @@ class MirrorTrial extends Trial {
     }
     return Number.isFinite(earliest) ? earliest : null;
   }
-  setupViewFor(teamOrId, now = null) {
-    return this.#setup.setupViewFor(teamOrId, now);
+  setupViewFor(teamOrId, now = null, playerOrId = null) {
+    return this.#setup.setupViewFor(teamOrId, now, playerOrId);
   }
   answerQa(playerId, answerIndex, opts) {
     const why = this.#teamShowtimeWhy(this.#playerTeamId(playerId));
@@ -5325,15 +5294,16 @@ class MirrorTrial extends Trial {
 
   setupSlots(teamOrId) { return this.#setup.slotsFor(teamOrId); }
   setupSlotOf(playerOrId) { return this.#setup.slotOf(playerOrId); }
-  setupStep(teamOrId) { return this.#setup.currentStep(teamOrId); }
+  setupStep(teamOrId, playerOrId = null) { return this.#setup.currentStep(teamOrId, playerOrId); }
   setupCurrentPlayerId(teamOrId) { return this.#setup.currentPlayerId(teamOrId); }
   isSetupTurn(playerOrId) { return this.#setup.isPlayersTurn(playerOrId); }
   isSetupWrappedUp(teamOrId) { return this.#setup.isWrappedUp(teamOrId); }
+  isSetupAllDone(teamOrId) { return this.#setup.isAllDone(teamOrId); }
   setupPenalties(teamOrId) { return this.#setup.penaltiesFor(teamOrId); }
-  micSequenceFor(teamOrId) { return this.#setup.micSequenceFor(teamOrId); }
-  deckOrderFor(teamOrId) { return this.#setup.deckOrderFor(teamOrId); }
-  qaOrderFor(teamOrId) { return this.#setup.qaOrderFor(teamOrId); }
-  currentQaFor(teamOrId) { return this.#setup.currentQaFor(teamOrId); }
+  micSequenceFor(teamOrId, playerOrId = null) { return this.#setup.micSequenceFor(teamOrId, playerOrId); }
+  deckOrderFor(teamOrId, playerOrId = null) { return this.#setup.deckOrderFor(teamOrId, playerOrId); }
+  qaOrderFor(teamOrId, playerOrId = null) { return this.#setup.qaOrderFor(teamOrId, playerOrId); }
+  currentQaFor(teamOrId, playerOrId = null) { return this.#setup.currentQaFor(teamOrId, playerOrId); }
   botSetupDueAt(teamOrId, opts) { return this.#setup.botStepDueAt(teamOrId, opts); }
   setupTeamState(teamOrId) { return this.#setup.teamState(teamOrId); }
   setupState() { return this.#setup.state(); }
@@ -5751,12 +5721,410 @@ JudgedTrial.MAX_CHARS = 300;          // submission length
 JudgedTrial.MAX_PROMPT_CHARS = 200;   // custom host prompt length
 JudgedTrial.WRITING_SECONDS = 180;    // writing timer: 3 minutes
 JudgedTrial.BOT_ANSWER = "Bot answer";
-Trial.SopTrial = SopTrial;
 Trial.AutoTrial = AutoTrial;
 Trial.SplitBriefTrial = SplitBriefTrial;
 Trial.MirrorTrial = MirrorTrial;
 Trial.JudgedTrial = JudgedTrial;
 return Trial;
+})();
+
+/* ---------- rules/level1Data.js ---------- */
+const SHELTER = (() => {
+/* Level 1 Fallout Shelter data: every constant for the trial and the shelter bank, in one named
+   object (like bugBashData.js). Pure data. No Rng draws, no timers, no DOM (Screen State Rule).
+
+   The floor is a grid of ROWS x COLS cells. Cells are [row, col]: rows 0-4 top to bottom,
+   columns 0-5 left to right. Some cells are blocked.
+
+   SHAPES: base cells of each bag shape. Bags may be rotated, never flipped.
+
+   Shelter shape:
+     id        unique id
+     blocked   cells that cannot hold a bag
+     bags      the 6 real bag shapes; their sizes add up to the free cell count
+     decoy     1 extra shape, the same size as one real bag; it never fits with the other 5
+     solution  one exact fill: { shape, cells } per real bag (proof data for Tests/check_shelter_bank.js)
+
+   Every shelter is proven by Tests/check_shelter_bank.js. */
+
+const SHELTER = {
+  ROWS: 5,
+  COLS: 6,
+  TIMER_MS: 120000,
+  FLOOR_POINTS: 6,
+  DECOY_BONUS: 1,
+  DECOY_CELL_WEIGHT: 0.5,
+
+  SHAPES: {
+    I3: [[0, 0], [0, 1], [0, 2]],
+    I4: [[0, 0], [0, 1], [0, 2], [0, 3]],
+    O4: [[0, 0], [0, 1], [1, 0], [1, 1]],
+    R6: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2]],
+    L4: [[0, 0], [1, 0], [2, 0], [2, 1]],
+    L5: [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1]],
+    V5: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]],
+    T4: [[0, 0], [0, 1], [0, 2], [1, 1]],
+    T5: [[0, 0], [0, 1], [0, 2], [1, 1], [2, 1]],
+  },
+
+  BANK: [
+    {
+      id: "shelter1",
+      blocked: [[0, 4], [3, 0]],
+      bags: ["V5", "I3", "R6", "L4", "T5", "L5"],
+      decoy: "O4",
+      solution: [
+        { shape: "V5", cells: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]] },
+        { shape: "L4", cells: [[0, 1], [0, 2], [0, 3], [1, 1]] },
+        { shape: "L5", cells: [[0, 5], [1, 2], [1, 3], [1, 4], [1, 5]] },
+        { shape: "T5", cells: [[2, 3], [3, 1], [3, 2], [3, 3], [4, 3]] },
+        { shape: "R6", cells: [[2, 4], [2, 5], [3, 4], [3, 5], [4, 4], [4, 5]] },
+        { shape: "I3", cells: [[4, 0], [4, 1], [4, 2]] },
+      ],
+    },
+    {
+      id: "shelter2",
+      blocked: [[0, 1], [0, 2], [4, 3]],
+      bags: ["R6", "I4", "V5", "O4", "T4", "L4"],
+      decoy: "L5",
+      solution: [
+        { shape: "L4", cells: [[0, 0], [1, 0], [2, 0], [2, 1]] },
+        { shape: "V5", cells: [[0, 3], [0, 4], [0, 5], [1, 5], [2, 5]] },
+        { shape: "I4", cells: [[1, 1], [1, 2], [1, 3], [1, 4]] },
+        { shape: "T4", cells: [[2, 2], [2, 3], [2, 4], [3, 3]] },
+        { shape: "R6", cells: [[3, 0], [3, 1], [3, 2], [4, 0], [4, 1], [4, 2]] },
+        { shape: "O4", cells: [[3, 4], [3, 5], [4, 4], [4, 5]] },
+      ],
+    },
+    {
+      id: "shelter3",
+      blocked: [[0, 3], [1, 1], [1, 3], [3, 5]],
+      bags: ["L4", "T4", "V5", "R6", "O4", "I3"],
+      decoy: "T5",
+      solution: [
+        { shape: "V5", cells: [[0, 0], [0, 1], [0, 2], [1, 0], [2, 0]] },
+        { shape: "R6", cells: [[0, 4], [0, 5], [1, 4], [1, 5], [2, 4], [2, 5]] },
+        { shape: "T4", cells: [[1, 2], [2, 1], [2, 2], [2, 3]] },
+        { shape: "O4", cells: [[3, 0], [3, 1], [4, 0], [4, 1]] },
+        { shape: "L4", cells: [[3, 2], [3, 3], [3, 4], [4, 2]] },
+        { shape: "I3", cells: [[4, 3], [4, 4], [4, 5]] },
+      ],
+    },
+  ],
+
+  /* Bots: each bot gets a profile from a pure hash of the saved seed and its id (about a third
+     each). Every plan is fixed: [bag, turn, row, col] per placement, built from the shelter's
+     stored solution. Bots vary only in the order and timing of their placements, never pick a
+     bag up, and finish before the deadline (20 s + 5 x 18 s = 110 s at most).
+       good   all 6 real bags (score 7)
+       gaps   5 real bags, R6 left out, decoy left out (score 5)
+       decoy  the decoy on a valid spot plus 3 real bags that do not overlap it (score 3)
+     Proven by Tests/check_shelter.js. */
+  BOT: {
+    PROFILES: ["good", "gaps", "decoy"],
+    FIRST_MS: [8000, 20000],   // first placement this long after the trial starts
+    GAP_MS: [10000, 18000],    // then one placement every this long
+  },
+  BOT_PLANS: {
+    shelter1: {
+      good: [["V5", 0, 0, 0], ["L4", 1, 0, 1], ["L5", 3, 0, 2], ["T5", 1, 2, 1], ["R6", 1, 2, 4], ["I3", 0, 4, 0]],
+      gaps: [["V5", 0, 0, 0], ["L4", 1, 0, 1], ["L5", 3, 0, 2], ["T5", 1, 2, 1], ["I3", 0, 4, 0]],
+      decoy: [["O4", 0, 2, 4], ["V5", 0, 0, 0], ["L4", 1, 0, 1], ["T5", 1, 2, 1]],
+    },
+    shelter2: {
+      good: [["L4", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2], ["R6", 0, 3, 0], ["O4", 0, 3, 4]],
+      gaps: [["L4", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2], ["O4", 0, 3, 4]],
+      decoy: [["L5", 0, 0, 0], ["V5", 2, 0, 3], ["I4", 0, 1, 1], ["T4", 0, 2, 2]],
+    },
+    shelter3: {
+      good: [["V5", 1, 0, 0], ["R6", 1, 0, 4], ["T4", 2, 1, 1], ["O4", 0, 3, 0], ["L4", 1, 3, 2], ["I3", 0, 4, 3]],
+      gaps: [["V5", 1, 0, 0], ["T4", 2, 1, 1], ["O4", 0, 3, 0], ["L4", 1, 3, 2], ["I3", 0, 4, 3]],
+      decoy: [["T5", 1, 1, 2], ["V5", 1, 0, 0], ["O4", 0, 3, 0], ["I3", 0, 4, 3]],
+    },
+  },
+};
+return SHELTER;
+})();
+
+/* ---------- rules/Level1Parts.js ---------- */
+const FalloutShelterTrial = (() => {
+/* Level 1 Fallout Shelter: each player packs their own shelter
+   floor with bags, solo, in 120 s. Data in rules/level1Data.js (SHELTER).
+   Each player's shelter (1 of 3) and tray order (the 6 real bags and the decoy, shuffled) come
+   from a pure hash of the saved seed and the player id (zero Rng draws, like Geek Week).
+   Place a bag: bag id, turn (0 to 3, 90 degree turns, never a flip), row and col of the turned
+   shape's top-left corner. Valid only if every cell is inside the grid, not blocked, and not
+   covered by another bag. Placing a bag already on the grid moves it. Pick up removes it.
+   Score at close, per player: floor((real bag cells + 0.5 x decoy cells) / free cells x 6), plus
+   1 if the decoy is not on the grid and at least 1 bag is placed (max 7; empty grid 0).
+   Team score = average of all its players (idle, Stuck and bots included). Ranking adds light
+   Grit influence; ties break random. The trial runs the full 120 s and never closes early. No
+   action counts after the deadline. Bots follow a fixed plan per profile (SHELTER.BOT_PLANS) on
+   a seeded schedule (SHELTER.BOT), through Bots.hooks and Game.shelterPlace. Rule code only. No screen code. Works in the browser and in Node. */
+
+/* Pure 32-bit FNV-1a + Murmur3 mix (no Math.random, no Rng draws). */
+function shelterHash(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+const cellKey = (r, c) => r + "," + c;
+/* A shape's cells after `turn` quarter turns (never a flip), moved so the top-left is [0, 0]. */
+function turnCells(cells, turn) {
+  let cur = cells.map(([r, c]) => [r, c]);
+  for (let k = 0; k < turn; k++) cur = cur.map(([r, c]) => [c, -r]);
+  const minR = Math.min(...cur.map(x => x[0]));
+  const minC = Math.min(...cur.map(x => x[1]));
+  return cur.map(([r, c]) => [r - minR, c - minC]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+class FalloutShelterTrial extends Trial {
+  #seed;
+  #started = false;
+  #startNow = 0;
+  #teams = new Map();     // Player -> Team
+  #state = new Map();     // Player -> { shelter: bank index, tray: [bag ids], placed: Map bagId -> { turn, row, col } }
+
+  constructor(rng, { seed = null } = {}) {
+    super(rng);
+    this.#seed = Number.isInteger(seed) ? (seed >>> 0) : (Rng.canSave(rng) ? (rng.getState() >>> 0) : 0);
+  }
+
+  get kind() { return "shelter"; }
+  get seed() { return this.#seed; }
+  get started() { return this.#started; }
+  /* The trial deadline on the game clock (start + 120 s), or null before start. */
+  get endsAt() { return this.#started ? this.#startNow + SHELTER.TIMER_MS : null; }
+  static get TRIAL_SECONDS() { return SHELTER.TIMER_MS / 1000; }
+  static get MAX_SCORE() { return SHELTER.FLOOR_POINTS + SHELTER.DECOY_BONUS; }
+  static turnCells(cells, turn) { return turnCells(cells, turn); }
+
+  /* This player's shelter (bank index) and tray order, from the saved seed. Zero Rng draws. */
+  static pickFor(seed, playerId) {
+    const shelter = shelterHash(seed + "|shelter|" + playerId) % SHELTER.BANK.length;
+    const sh = SHELTER.BANK[shelter];
+    const tray = [...sh.bags, sh.decoy];
+    for (let i = tray.length - 1; i > 0; i--) {
+      const j = shelterHash(seed + "|tray|" + playerId + "|" + i) % (i + 1);
+      [tray[i], tray[j]] = [tray[j], tray[i]];
+    }
+    return { shelter, tray };
+  }
+
+  /* Called by Game when the trial step opens: every player on every team gets a shelter and tray. */
+  start(teams, now = 0) {
+    if (this.#started) throw new Error("Fallout Shelter already started.");
+    this.#started = true;
+    this.#startNow = now;
+    for (const team of teams) {
+      for (const p of team.members) {
+        const { shelter, tray } = FalloutShelterTrial.pickFor(this.#seed, p.id);
+        this.#teams.set(p, team);
+        this.#state.set(p, { shelter, tray, placed: new Map() });
+      }
+    }
+  }
+
+  #mustState(player) {
+    const st = this.#state.get(player);
+    if (!this.#started || !st) throw new Error("Player is not in this trial (start it first).");
+    return st;
+  }
+  #whyNot(player, now) {
+    if (this.ranking) return "The trial is closed.";
+    if (now != null && this.endsAt != null && now > this.endsAt) return "The trial is closed.";
+    if (player.isStuck()) return "Stuck players cannot act.";
+    if (player.idle || !player.isActive()) return "Idle players cannot act.";
+    return null;
+  }
+  #bank(st) { return SHELTER.BANK[st.shelter]; }
+  #cellsOf(bag, spot) {
+    return turnCells(SHELTER.SHAPES[bag], spot.turn).map(([r, c]) => [r + spot.row, c + spot.col]);
+  }
+  #freeCount(st) { return SHELTER.ROWS * SHELTER.COLS - this.#bank(st).blocked.length; }
+
+  /* Place a bag (or move it, if it is already on the grid). */
+  place(player, bag, turn, row, col, now = null) {
+    const st = this.#mustState(player);
+    const why = this.#whyNot(player, now);
+    if (why) return { ok: false, reason: why };
+    if (typeof bag !== "string" || !st.tray.includes(bag)) return { ok: false, reason: "No such bag." };
+    if (!Number.isInteger(turn) || turn < 0 || turn > 3) return { ok: false, reason: "Turn must be 0 to 3." };
+    if (!Number.isInteger(row) || !Number.isInteger(col)) return { ok: false, reason: "Pick a spot on the floor." };
+    const cells = this.#cellsOf(bag, { turn, row, col });
+    if (cells.some(([r, c]) => r < 0 || r >= SHELTER.ROWS || c < 0 || c >= SHELTER.COLS)) return { ok: false, reason: "That bag does not fit inside the floor there." };
+    const blocked = new Set(this.#bank(st).blocked.map(([r, c]) => cellKey(r, c)));
+    if (cells.some(([r, c]) => blocked.has(cellKey(r, c)))) return { ok: false, reason: "That spot is blocked." };
+    const covered = new Set();
+    for (const [other, spot] of st.placed) {
+      if (other === bag) continue;   // a move: the bag's old cells are free for the check
+      for (const [r, c] of this.#cellsOf(other, spot)) covered.add(cellKey(r, c));
+    }
+    if (cells.some(([r, c]) => covered.has(cellKey(r, c)))) return { ok: false, reason: "Another bag is already there." };
+    const moved = st.placed.has(bag);
+    st.placed.set(bag, { turn, row, col });
+    return { ok: true, moved, cells };
+  }
+
+  /* Pick up a placed bag: it leaves the grid and goes back to the tray. */
+  pickUp(player, bag, now = null) {
+    const st = this.#mustState(player);
+    const why = this.#whyNot(player, now);
+    if (why) return { ok: false, reason: why };
+    if (typeof bag !== "string" || !st.tray.includes(bag)) return { ok: false, reason: "No such bag." };
+    if (!st.placed.has(bag)) return { ok: false, reason: "That bag is not on the floor." };
+    st.placed.delete(bag);
+    return { ok: true };
+  }
+
+  /* ----- scores ----- */
+  playerScore(player) {
+    const st = this.#state.get(player);
+    if (!st || !st.placed.size) return 0;
+    const decoy = this.#bank(st).decoy;
+    let real = 0, decoyCells = 0;
+    for (const bag of st.placed.keys()) {
+      if (bag === decoy) decoyCells += SHELTER.SHAPES[bag].length;
+      else real += SHELTER.SHAPES[bag].length;
+    }
+    const floorPts = Math.floor(((real + SHELTER.DECOY_CELL_WEIGHT * decoyCells) * SHELTER.FLOOR_POINTS) / this.#freeCount(st));
+    const bonus = st.placed.has(decoy) ? 0 : SHELTER.DECOY_BONUS;
+    return Math.min(FalloutShelterTrial.MAX_SCORE, floorPts + bonus);
+  }
+  /* Average of every team member's score (idle, bot and Stuck players included). */
+  teamScore(team) {
+    const ms = team.members;
+    return ms.length ? ms.reduce((s, p) => s + this.playerScore(p), 0) / ms.length : 0;
+  }
+  teamOf(player) { return this.#teams.get(player) || null; }
+
+  /* The player's own run. Before close: no decoy and no solution. After close (done): the
+     player's score, the decoy id and the solution layout. */
+  viewFor(player, { done = false } = {}) {
+    const st = this.#state.get(player);
+    if (!st) return null;
+    const sh = this.#bank(st);
+    const placed = [...st.placed].map(([bag, spot]) => ({ bag, turn: spot.turn, row: spot.row, col: spot.col, cells: this.#cellsOf(bag, spot) }));
+    const covered = placed.reduce((n, x) => n + x.cells.length, 0);
+    return {
+      rows: SHELTER.ROWS,
+      cols: SHELTER.COLS,
+      blocked: sh.blocked.map(([r, c]) => [r, c]),
+      tray: st.tray.map(id => ({ id, cells: SHELTER.SHAPES[id].map(([r, c]) => [r, c]), size: SHELTER.SHAPES[id].length })),
+      placed,
+      freeCount: this.#freeCount(st),
+      coveredCount: covered,
+      ...(done ? {
+        score: this.playerScore(player),
+        decoy: sh.decoy,
+        solution: sh.solution.map(x => ({ bag: x.shape, cells: x.cells.map(([r, c]) => [r, c]) })),
+      } : {}),
+    };
+  }
+
+  /* ----- bots (called from Bots.hooks only) -----
+     A bot's profile, plan order and times come from a pure hash of the saved seed and its id
+     (zero Rng draws). Its progress is the number of plan bags on its floor (bots never pick up),
+     so a save holds nothing extra and a loaded game continues with no repeated or skipped moves. */
+
+  /* good, gaps or decoy (SHELTER.BOT.PROFILES), about a third each. */
+  static botProfileFor(seed, playerId) {
+    const ps = SHELTER.BOT.PROFILES;
+    return ps[shelterHash((seed >>> 0) + "|botProfile|" + playerId) % ps.length];
+  }
+  botProfile(player) { return FalloutShelterTrial.botProfileFor(this.#seed, player.id); }
+  #span([lo, hi], h) { return lo + h % (hi - lo + 1); }
+  /* This bot's fixed plan for its shelter and profile, in its seeded order. */
+  #botPlan(player, st) {
+    const plan = SHELTER.BOT_PLANS[this.#bank(st).id][this.botProfile(player)].map(x => x.slice());
+    for (let i = plan.length - 1; i > 0; i--) {
+      const j = shelterHash(this.#seed + "|botOrder|" + player.id + "|" + i) % (i + 1);
+      [plan[i], plan[j]] = [plan[j], plan[i]];
+    }
+    return plan;
+  }
+  /* When placement k (0-based) is due: first 8 to 20 s after start, then every 10 to 18 s. */
+  #botAt(player, k) {
+    let at = this.#startNow + this.#span(SHELTER.BOT.FIRST_MS, shelterHash(this.#seed + "|botFirst|" + player.id));
+    for (let i = 1; i <= k; i++) at += this.#span(SHELTER.BOT.GAP_MS, shelterHash(this.#seed + "|botGap|" + player.id + "|" + i));
+    return at;
+  }
+  #botNext(player, st) {
+    const plan = this.#botPlan(player, st);
+    const k = plan.findIndex(x => !st.placed.has(x[0]));
+    return k < 0 ? null : { k, move: plan[k] };
+  }
+  /* When this bot places its next bag (ms on the game clock), or Infinity. */
+  botDueAt(player) {
+    if (!player.isBot || !this.#started || this.ranking || player.isStuck() || player.idle) return Infinity;
+    const st = this.#state.get(player);
+    const next = st ? this.#botNext(player, st) : null;
+    return next ? this.#botAt(player, next.k) : Infinity;
+  }
+  /* The bot's next placement { bag, turn, row, col } from its plan, or null when it is done.
+     Bots.hooks passes it to Game.shelterPlace, the same method players use. */
+  botNextMove(player) {
+    const st = this.#state.get(player);
+    const next = st && player.isBot ? this.#botNext(player, st) : null;
+    if (!next) return null;
+    const [bag, turn, row, col] = next.move;
+    return { bag, turn, row, col };
+  }
+
+  /* Rank: team average score + light Grit influence; ties break random. */
+  rank(round, teams) {
+    return this.rankWithInfluence(round, teams, t => this.teamScore(t));
+  }
+  /* Timer ran out: rank the teams as the floors stand. The trial never closes early. */
+  close(round, teams) {
+    return this.runTrial(round, teams);
+  }
+
+  toJSON() {
+    return {
+      ...super.toJSON(),
+      seed: this.#seed,
+      started: this.#started,
+      startNow: this.#startNow,
+      players: [...this.#state].map(([p, st]) => [p.id, {
+        shelter: st.shelter,
+        tray: st.tray.slice(),
+        placed: [...st.placed].map(([bag, s]) => [bag, { turn: s.turn, row: s.row, col: s.col }]),
+      }]),
+    };
+  }
+
+  static fromJSON(data, { rng, teams, byId }) {
+    const t = new FalloutShelterTrial(rng, { seed: Number.isInteger(data.seed) ? (data.seed >>> 0) : 0 });
+    t.#started = !!data.started;
+    t.#startNow = data.startNow || 0;
+    for (const [pid, st] of data.players || []) {
+      const p = byId.get(pid);
+      if (!p) continue;
+      const pick = FalloutShelterTrial.pickFor(t.#seed, pid);
+      t.#state.set(p, {
+        shelter: Number.isInteger(st.shelter) ? st.shelter : pick.shelter,
+        tray: Array.isArray(st.tray) ? st.tray.slice() : pick.tray,
+        placed: new Map((st.placed || []).map(([bag, s]) => [bag, { turn: s.turn, row: s.row, col: s.col }])),
+      });
+    }
+    /* Player -> Team comes back from the teams themselves. */
+    for (const team of teams) for (const p of team.members) if (t.#state.has(p)) t.#teams.set(p, team);
+    return t;
+  }
+}
+
+Trial.register("shelter", FalloutShelterTrial, "FalloutShelterTrial");
+return FalloutShelterTrial;
 })();
 
 /* ---------- rules/level4Data.js ---------- */
@@ -5900,7 +6268,7 @@ return Level4Data;
 const GeekWeekTrial = (() => {
 /* Level 4 Geek Week: timed fill-in-the-keyword SQL puzzles (replaces the Level 4 AutoTrial placeholder).
    Each player gets their own puzzle queue. The queue order comes from a pure hash of a saved seed
-   snapshot (like SopTrial.#pileSeed), so it costs zero Rng draws and Levels 1 to 3 stay identical.
+   snapshot (a pure hash of the saved seed), so it costs zero Rng draws and Levels 1 to 3 stay identical.
    Player score = puzzles solved. Team score = average solved across team members. Top half win.
    Ties break hidden: fewer team mistakes first, then a seeded draw.
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -6114,7 +6482,7 @@ class GeekWeekTrial extends Trial {
   }
 }
 
-Trial.register("geekWeek", GeekWeekTrial);
+Trial.register("geekWeek", GeekWeekTrial, "GeekWeekTrial");
 return GeekWeekTrial;
 })();
 
@@ -6447,6 +6815,12 @@ class BlindBuildTrial extends Trial {
     const st = this.#state.get(team);
     return st ? !!st.twistFired : false;
   }
+  /* When the client changed their mind (the twist deadline, game-clock ms) once it has fired for
+     this team, else null. Never which section or setting. */
+  twistAtFor(team) {
+    const st = this.#state.get(team);
+    return st && st.twistFired ? this.#twistDeadline : null;
+  }
   /* Seconds until the client may hint again (0 when a hint is allowed). */
   cooldownLeft(team, now) {
     const st = this.#state.get(team);
@@ -6456,18 +6830,39 @@ class BlindBuildTrial extends Trial {
 
   /* ----- bots (called from Bots.hooks only) ----- */
 
-  /* The team's slider furthest from its target: { sectionId, setting, distance }. */
-  furthestSlider(team) {
+  /* The slider the bot client hints next: { sectionId, setting }. The client takes turns: it
+     hints the slider not yet correct (within 5) whose last hint in the feed is oldest (never
+     hinted counts as oldest), so no slider gets a second hint until every other eligible slider
+     has had one, and never the same slider twice in a row unless it is the only one left.
+     Correct sliders are skipped unless every slider is correct. Ties (never hinted) follow a
+     seeded order from a pure hash of the saved seed and team id. Everything comes from the
+     feed and the seed: zero Rng draws, no extra saved state, so a reload keeps the turn order. */
+  nextBotHint(team) {
     const st = this.#state.get(team);
     if (!st) return null;
-    let best = null;
+    const lastIdx = new Map();
+    st.feed.forEach((f, i) => lastIdx.set(f.sectionId + "|" + f.setting, i));
+    const all = [];
     for (const section of st.sections.values()) {
       for (const setting of BLIND_BUILD.SETTINGS) {
+        const key = section.id + "|" + setting;
         const d = Math.abs(section.values[setting] - section.targets[setting]);
-        if (!best || d > best.distance) best = { sectionId: section.id, setting, distance: d };
+        all.push({
+          sectionId: section.id, setting, key,
+          correct: BlindBuildTrial.wordFor(d) === "correct",
+          last: lastIdx.has(key) ? lastIdx.get(key) : -1,
+          order: bbHash(this.#seed + "|turn|" + team.id + "|" + key),
+        });
       }
     }
-    return best;
+    const open = all.filter(x => !x.correct);
+    const pool = open.length ? open : all;
+    let best = null;
+    for (const x of pool) {
+      if (!best || x.last < best.last ||
+        (x.last === best.last && (x.order < best.order || (x.order === best.order && x.key < best.key)))) best = x;
+    }
+    return best ? { sectionId: best.sectionId, setting: best.setting } : null;
   }
 
   /* When this bot's next action happens (ms on the game clock), or Infinity for humans and for
@@ -6484,13 +6879,13 @@ class BlindBuildTrial extends Trial {
     return mv ? mv.at : Infinity;
   }
 
-  /* One bot action at time `at`. The client hints the team's furthest slider. A builder closes a
-     seeded 40% to 80% of the gap on the hinted setting, with a seeded 20% chance of going the
-     wrong way, then waits for the next hint. */
+  /* One bot action at time `at`. The client hints the next slider in turn (nextBotHint). A builder
+     closes a seeded 40% to 80% of the gap on the hinted setting, with a seeded 20% chance of going
+     the wrong way, then waits for the next hint. */
   botAct(player, at = 0) {
     const { team, st } = this.#mustTeam(player);
     if (st.clientId === player.id) {
-      const f = this.furthestSlider(team);
+      const f = this.nextBotHint(team);
       return f ? this.sendHint(player, f.sectionId, f.setting, at) : { ok: false, reason: "Nothing to hint." };
     }
     const mv = this.#moves.get(player);
@@ -6601,7 +6996,7 @@ class BlindBuildTrial extends Trial {
   }
 }
 
-Trial.register("blindBuild", BlindBuildTrial);
+Trial.register("blindBuild", BlindBuildTrial, "BlindBuildTrial");
 return BlindBuildTrial;
 })();
 
@@ -7067,7 +7462,7 @@ class BugBashTrial extends Trial {
   }
 }
 
-Trial.register("bugBash", BugBashTrial);
+Trial.register("bugBash", BugBashTrial, "BugBashTrial");
 return BugBashTrial;
 })();
 
@@ -7084,13 +7479,13 @@ const GAUNTLET = (() => {
    unfinished player at fixed times. The trial closes only when LEVEL_SECONDS run out. */
 
 const GAUNTLET = {
-  LEVEL_SECONDS: 510,          // 8:30; closes only when the timer runs out
+  LEVEL_SECONDS: 600,          // 10:00; closes only when the timer runs out
   ROOM_COST: 1,                // paid from a stat the player picks, when settling or skipping a room
   REWARD_BASE: 2,              // reward for a solved room with no mistakes
   REWARD_PER_MISTAKE: 1,       // minus this per mistake in that room
   SKIP_AFTER_MISTAKES: 5,      // a room can be skipped once it has this many mistakes
-  JV_AT_SECONDS: 180,          // wild card JV: the pop-up storm
-  B_AT_SECONDS: 360,           // wild card B: scatter, then the coin flip
+  JV_AT_SECONDS: 270,          // wild card JV: the pop-up storm
+  B_AT_SECONDS: 450,           // wild card B: scatter, then the coin flip
   COIN_POINTS: 2,              // the coin flip gives +2 or -2 to a stat the player picks
   FLASH_MS: 1500,              // Kitchen (Eavesdrop): each word shows this long, one at a time
   POPUPS: [                    // the 5 JV pop-ups; one of them is a trap
@@ -7284,7 +7679,7 @@ const GAUNTLET_BANKS = {
 
   hightea: {
     title: "Escape the Loop",
-    opening: "When I wrote my first SOP, I put in a step that never ends. A good procedure has no step that sends you in circles. If a step never ends, it doesn't belong.",
+    opening: "In the shelter, one bag never fit, no matter how you turned it. A procedure works the same way. If a step sends you in circles, it doesn't belong. Leave it out.",
     prompt: "Follow the flowchart from Start to Done. Use the story's facts at every question.",
     charts: [
       { story: "The client meeting is at 2 in the Conference Room. The slides were approved this morning. The projector bulb burned out yesterday, and nobody has replaced it.",
@@ -7492,6 +7887,13 @@ class EavesdropPuzzle {
   get solved() { return this.#solved; }
   /* The first open starts the flash. Reopening (after B, or a reload) never restarts it. */
   open(now) { if (this.#flashStart == null && !this.#solved) this.#flashStart = now == null ? 0 : now; }
+  /* Pure read: when the current word flash finishes (null once solved, not started, or already past). */
+  nextDeadline(now = null) {
+    if (this.#solved || this.#flashStart == null) return null;
+    const end = this.flashEndsAt;
+    if (now != null && now >= end) return null;
+    return end;
+  }
   view(now = null) {
     const F = GAUNTLET.FLASH_MS, n = B.kitchen.perSet;
     const started = this.#flashStart != null;
@@ -7737,7 +8139,7 @@ const GauntletTrial = (() => {
    no reward. Pressing the buzzer (after rooms 1 to 6, before the deadline) finishes the player and
    decides the outcome at that moment: "win" if they pass the graduation checks, else "lose".
    A completed secret path replaces the graduation checks only at the buzzer. Anyone not finished
-   when the 8:30 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
+   when the 10:00 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
    pop-ups, one a trap whose fake close spawns 2 more; nothing else works while one is open) and B
    (scatter to another room, any open puzzle closes but keeps its progress, then a +2 or -2 coin
    the player must place before anything else). Finished players are ghosts (crown or halo).
@@ -7854,6 +8256,23 @@ class GauntletTrial extends Trial {
     if (!this.#jvFired) return this.jvAt;
     if (!this.#bFired) return this.bAt;
     return null;
+  }
+  /* Pure read: earliest pending puzzle deadline among active, unfinished human players, or null. */
+  nextPuzzleDeadline(now = null) {
+    if (!this.#started || this.#closed) return null;
+    let best = null;
+    for (const [p, st] of this.#state) {
+      if (p.isBot || st.finished || st.pending != null || p.isStuck() || !p.isActive()) continue;
+      const pz = st.puzzles[st.cur];
+      if (!pz || typeof pz.nextDeadline !== "function") continue;
+      const at = pz.nextDeadline(now);
+      if (typeof at !== "number" || !Number.isFinite(at)) continue;
+      if (!best || at < best.at) {
+        const reason = pz.constructor && pz.constructor.kind === "eavesdrop" ? "kitchenFlash" : "gauntletPuzzle";
+        best = { at, reason };
+      }
+    }
+    return best;
   }
   setBotProfile(name) { this.#profile = GAUNTLET.BOT_PROFILES[name] ? name : null; }
 
@@ -8311,7 +8730,7 @@ class GauntletTrial extends Trial {
   }
 }
 
-Trial.register("gauntlet", GauntletTrial);
+Trial.register("gauntlet", GauntletTrial, "GauntletTrial");
 return GauntletTrial;
 })();
 
@@ -8326,8 +8745,8 @@ const Attendance = (() => {
    still counts). Two locked glitches of any kind = Stuck. An attendance glitch never changes ANOMALIES.
    Rule code only. No screen code, no clock: the caller passes the time (ms) in, so tests can fake it.
    The screen calls activity() on every input and check() about once a second.
-   The timer runs only on screens that need input: the screen calls pause() when the intro, a briefing or
-   an intermission opens, and resume() when it closes. */
+   The timer runs on input screens and for unready players on Briefing/Intermission (countMiss: false sets idle only),
+   and pauses when a paused step opens or a player clicks Ready; resume() starts a fresh idleMs clock. */
 
 // Host dials. Defaults: 60 s idle, 15 s popup, 1 counted miss per player per round.
 const DEFAULTS = { idleMs: 60000, popupMs: 15000, maxPerRound: 1 };
@@ -8371,6 +8790,20 @@ class Attendance {
     return Math.max(t(p.lastActivity), t(p.attendanceMissAt), t(p.attendanceResumeAt));
   }
 
+  /* Pure read: the next time check(p, t) would open a popup or record a miss, or null.
+     Never mutates player timestamps. */
+  nextDeadline(p, now) {
+    if (p.isStuck()) return null;
+    const { idleMs, popupMs } = this.settings;
+    if (p.attendancePaused) return { at: now + idleMs, reason: "attendanceCheck" };
+    const popupOpen = p.attendancePopupAt != null && !(p.lastActivity != null && p.lastActivity >= p.attendancePopupAt);
+    if (popupOpen) return { at: p.attendancePopupAt + popupMs, reason: "attendancePopup" };
+    const base = (p.lastActivity == null && p.attendanceResumeAt == null)
+      ? Math.max(now, p.attendanceMissAt == null ? -Infinity : p.attendanceMissAt)
+      : this.since(p);
+    return { at: base + idleMs, reason: "attendanceCheck" };
+  }
+
   /* Check one player at time now. Returns one of:
      { state: "off" }                        Stuck players are not checked
      { state: "paused" }                     a no-input screen is showing; nothing happens
@@ -8378,15 +8811,16 @@ class Attendance {
      { state: "popup", msLeft }              popup open, time left to answer
      { state: "missed", counted }            countdown ran out; timer restarts from now
      A miss only happens popupMs after the popup opened, so the player always sees the full countdown.
-     counted: true if this player was under the per-round max. Game then sends a counted miss down the
-     glitch path (Game.attendanceMiss). This class never changes the glitch count itself. */
-  check(p, now) {
+     counted: true when countMiss is true and this player was under the per-round max (false on Briefing/Intermission,
+     where a miss sets idle only with no glitch). Game then sends a counted miss down the glitch path
+     (Game.attendanceMiss). This class never changes the glitch count itself. */
+  check(p, now, { countMiss = true } = {}) {
     if (p.isStuck()) return { state: "off" };
     if (p.attendancePaused) return { state: "paused" };
     if (p.lastActivity == null && p.attendanceResumeAt == null) p.markActive(now);   // first check starts the clock
     const { idleMs, popupMs, maxPerRound } = this.settings;
     // Input after the popup opened answers it.
-    if (p.attendancePopupAt != null && p.lastActivity > p.attendancePopupAt) p.attendancePopupAt = null;
+    if (p.attendancePopupAt != null && p.lastActivity >= p.attendancePopupAt) p.attendancePopupAt = null;
     if (p.attendancePopupAt == null) {
       const quiet = now - this.since(p);
       if (quiet < idleMs) return { state: "ok", msLeft: idleMs - quiet };
@@ -8398,7 +8832,7 @@ class Attendance {
     if (left > 0) return { state: "popup", msLeft: left };
     p.attendancePopupAt = null;
     p.attendanceMissAt = now;
-    const counted = p.attendanceMissesThisRound < maxPerRound;
+    const counted = countMiss && p.attendanceMissesThisRound < maxPerRound;
     if (counted) p.attendanceMissesThisRound += 1;
     return { state: "missed", counted };
   }
@@ -8634,7 +9068,7 @@ const Game = (() => {
    Order each level 1 to 6 (advance() moves to the next step):
      briefing:     no player actions (Attendance paused)             > advance
      openFloor:    sabotage*, gift*, answerGift*, switchTeam*           > advance (unanswered gifts expire)
-     trial:        setSopScore (Level 1) / Level 6: setPrompt (host only), startWriting, typeSubmission*, submit*,
+     trial:        each level's trial actions (Level 1: shelterPlace*, shelterPickUp*) / judged: setPrompt (host only), startWriting, typeSubmission*, submit*,
                    closeWriting (or early close), startVote + cast; then runTrial, payTrialCosts  > advance
      glitchReport: accuse*, endGlitchReport (auto after 30 s)  > advance
      giftWindow:   gift*, answerGift*                         > advance (unanswered gifts expire)
@@ -8644,7 +9078,7 @@ const Game = (() => {
    The game also starts in intermission, before Level 1.
    startNextRound also gives the quiet heart buff (Part 6) to small teams.
    Level 7: startNextRound (briefing) > advance > graduation: place the 3 final points (autoPlacePoints after 60 s);
-   when everyone has locked in, the Graduation Gauntlet runs on the same step (8:30, rooms, buzzer) > results.
+   when everyone has locked in, the Graduation Gauntlet runs on the same step (10:00, rooms, buzzer) > results.
    Idle (Part 8): any missed Attendance check sets p.idle; any input (activity) clears it. Idle players take no
    optional actions (gifts, answering gifts, accusations, sabotage, votes); the rule classes refuse them.
    Trial costs are paid as normal. Their points are placed when the timer ends, like anyone else's. */
@@ -8657,10 +9091,11 @@ const STEP_NAME = { openFloor: "Open Floor", trial: "Trial", glitchReport: "Glit
                     giftWindow: "Gift window", lockIn: "Lock-in", statsUpdate: "Stats Update",
                     graduation: "Graduation", briefing: "Briefing", intermission: "Intermission" };
 
-// Steps where Attendance does not fire. Game pauses the Attendance timer for every player while in one,
-// and resumes it (fresh 60 s clock) on entering any other step. Applies to every level.
-// Briefing and intermission have no player input. Glitch Report and Stats Update end on their own (AUTO_ADVANCE).
-const PAUSED_STEPS = ["briefing", "intermission", "glitchReport", "statsUpdate"];
+// Steps where Attendance does not fire for any player. Game pauses Attendance for every player while in one,
+// and resumes it (fresh 60 s clock) when the paused state ends. Applies to every level.
+// Glitch Report and Stats Update end on their own (AUTO_ADVANCE). Briefing and Intermission run attendance
+// (idle-only misses) for unready players once the game is running, and pause per player on Ready.
+const PAUSED_STEPS = ["glitchReport", "statsUpdate"];
 
 // Steps that end on their own after this many seconds. The screen shows the countdown.
 // Glitch Report: anyone who has not accused skips. Stats Update: unplaced points are placed by the bot rule.
@@ -8671,7 +9106,7 @@ const GRADUATION_PLACE_SECONDS = 60;
 
 // Other step timers the engine runs when there is no host. The screen shows the countdown.
 // Gift window: 30 seconds.
-const STEP_SECONDS = { intermission: 90, openFloor: 90, sopTrial: 60, giftWindow: 30 };
+const STEP_SECONDS = { intermission: 90, openFloor: 90, giftWindow: 30 };
 
 // What must happen before advance() may leave each step.
 const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lockIn: "lockIn" };
@@ -8680,7 +9115,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
    Only these phases are timed; every other step waits for an explicit call (decided: untimed for now).
      intermission    the first one only, before Level 1     ends: startNextRound
      openFloor                                              ends: advance (unanswered gifts expire)
-     sop             Level 1 Trial, until the SOP is scored ends: closeSop (each board scored as it stands)
+     shelter         Level 1 Trial, 120 s Fallout Shelter   ends: closeShelter (never closes early)
      splitBrief      Level 2 Trial, until locked or 180 s   ends: closeSplitBrief (fires twist first if needed)
      mirrorLobby     Level 3 Trial, 30 s connect lobby      ends: closeMirrorLobby
      mirrorReveal    Level 3 Trial, 1 s crew reveal         ends: startMirrorShowtime
@@ -8693,11 +9128,11 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
      statsUpdate     after earnings                         ends: unplaced points by the bot rule, finishRound
      graduation      Level 7, placing the 3 final points    ends: unplaced points by the bot rule, the Gauntlet starts
-     gauntlet        Level 7, 510 s Graduation Gauntlet     ends: closeGauntlet (never closes early), results
+     gauntlet        Level 7, 600 s Graduation Gauntlet     ends: closeGauntlet (never closes early), results
    A timer that ends opens the next one from its own deadline (decided), so a game that slept
    catches up exactly as if it never stopped. */
 const TIMER_SECONDS = {
-  intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor, sop: STEP_SECONDS.sopTrial,
+  intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor,
   splitBrief: Trial.SplitBriefTrial.TRIAL_SECONDS,
   mirrorLobby: Trial.MirrorTrial.LOBBY_SECONDS,
   mirrorReveal: Trial.MirrorTrial.REVEAL_SECONDS,
@@ -8705,7 +9140,8 @@ const TIMER_SECONDS = {
   geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 120,
   blindBuild: Trial.BlindBuildTrial ? Trial.BlindBuildTrial.TRIAL_SECONDS : 150,
   bugBash: Trial.BugBashTrial ? Trial.BugBashTrial.TRIAL_SECONDS : 150,
-  gauntlet: Trial.GauntletTrial ? Trial.GauntletTrial.LEVEL_SECONDS : 510,
+  shelter: Trial.FalloutShelterTrial ? Trial.FalloutShelterTrial.TRIAL_SECONDS : 120,
+  gauntlet: Trial.GauntletTrial ? Trial.GauntletTrial.LEVEL_SECONDS : 600,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -8733,8 +9169,8 @@ class Game {
     this._fastForwarding = false;
     this._timer = this._makeTimer(clock);
     this._ready = new ReadyCheck();
-    this.syncAttendance();   // starts in intermission: paused
     this._syncReady();
+    this.syncAttendance();   // starts in intermission before start(): paused
   }
 
   _makeTimer(clock) {
@@ -8764,7 +9200,7 @@ class Game {
   get timer() { return this._timer.current ? { ...this._timer.current } : null; }
   get running() { return this._timer.running; }
   now() { return this._timer.now(); }
-  start() { return this._timer.start(); }
+  start() { const t = this._timer.start(); this.syncAttendance(); return t; }
   /* Which timed phase should be running right now, or null. */
   timerName() {
     const s = this.step;
@@ -8772,7 +9208,6 @@ class Game {
     if (s === "openFloor" || s === "giftWindow") return s;
     if (s === "trial") {
       const t = this.round.trial;
-      if (t instanceof Trial.SopTrial && !this.didRun("runTrial")) return "sop";
       if (t instanceof Trial.SplitBriefTrial && !this.didRun("runTrial")) return "splitBrief";
       if (t instanceof Trial.MirrorTrial && !this.didRun("runTrial")) {
         if (t.phase === "lobby") return "mirrorLobby";
@@ -8780,9 +9215,10 @@ class Game {
         if (t.phase === "showtime") return "mirrorShowtime";
         return null;
       }
-      if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
-      if (t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
-      if (t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
+      if (Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
+      if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
+      if (Trial.BugBashTrial && t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
+      if (Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial && !this.didRun("runTrial")) return "shelter";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -8801,6 +9237,59 @@ class Game {
   timerView(now) {
     const cur = this._timer.current;
     return cur ? { name: cur.name, secondsLeft: this._timer.secondsLeft(now) } : null;
+  }
+  /* Pure read: earliest pending rule deadline { at, reason } when rules must act with no player
+     input, or null if nothing is pending. Rule deadlines only (never bot schedules; bots catch up
+     via onTickTo). Never mutates game state, save data, or Rng. Stable tie-break order. */
+  nextWakeAt(now = this.now()) {
+    if (this._ready.key && !this._readyActive().some(p => !this._ready.has(p.id))) {
+      return { at: now, reason: "readyCheckMet" };
+    }
+    let best = null;
+    const consider = (at, reason) => {
+      if (typeof at !== "number" || !Number.isFinite(at)) return;
+      if (!best || at < best.at) best = { at, reason };
+    };
+    const cur = this._timer.current;
+    if (cur && typeof cur.deadline === "number") {
+      consider(cur.deadline, "timer:" + cur.name);
+    }
+    if (this.step === "trial" && !this.didRun("runTrial")) {
+      const t = this.round && this.round.trial;
+      if (t instanceof Trial.SplitBriefTrial && !t.twistFired && t.twistDeadline != null) {
+        consider(t.twistDeadline, "splitBriefTwist");
+      }
+      if (this._isMirrorShowtimeActive()) {
+        const activeHumanIds = this._activeMirrorHumanIds();
+        for (const team of this.teams) {
+          if (t.isBotOnlyTeam(team) || t.isTeamFailed(team) || t.lockedAttentionFor(team) !== null) continue;
+          const setup = t.peekSetupDeadline(team, { activeHumanIds, now });
+          if (setup) consider(setup.at, setup.reason);
+          const danceAt = t.nextDanceDeadline(team, { activeHumanIds, includeSpawns: false });
+          if (danceAt != null) consider(danceAt, "mirrorDanceMiss");
+        }
+      }
+      if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial && t.started && !t.ranking && t.twistPendingAt != null) {
+        consider(t.twistPendingAt, "blindBuildTwist");
+      }
+    }
+    if (this.step === "graduation" && !this.over) {
+      const g = this._gauntletTrial();
+      if (g && g.started && !g.closed) {
+        const wildAt = g.wildPendingAt;
+        if (wildAt != null) {
+          consider(wildAt, wildAt === g.jvAt ? "gauntletWildJv" : "gauntletWildB");
+        }
+        const puzzleWake = g.nextPuzzleDeadline(now);
+        if (puzzleWake) consider(puzzleWake.at, puzzleWake.reason);
+      }
+    }
+    for (const p of this.players) {
+      if (p.isBot || p.isStuck() || this.attendancePausedFor(p)) continue;
+      const att = this.attendance.nextDeadline(p, now);
+      if (att) consider(att.at, att.reason);
+    }
+    return best;
   }
   _startSplitBrief() {
     const t = this.round && this.round.trial;
@@ -8835,6 +9324,7 @@ class Game {
     closed.push(...this._timer.tick(now));
     this._blindBuildClock(now);   // Level 5: runs to the tick time, capped at the trial deadline
     this._bugBashClock(now);      // Level 6: the same, for Bug Bash bots
+    this._shelterClock(now);      // Fallout Shelter: the same, capped at its deadline
     this._gauntletClock(now);     // Level 7: wild cards and Gauntlet bots, in time order, capped at the deadline
     this._checkTwist(now);
     if (this._isMirrorShowtimeActive()) {
@@ -8860,7 +9350,6 @@ class Game {
     switch (name) {
       case "intermission": this.startNextRound(); break;
       case "openFloor": this.advance(); break;
-      case "sop": this.closeSop(); break;
       case "splitBrief": this.closeSplitBrief(); break;
       case "mirrorLobby": this.closeMirrorLobby(); break;
       case "mirrorReveal": this.startMirrorShowtime(); break;
@@ -8876,6 +9365,12 @@ class Game {
         const end = this._timer.current ? this._timer.current.deadline : this.now();
         this._bugBashClock(Math.min(this.now(), end));
         this.closeBugBash();
+        break;
+      }
+      case "shelter": {      // catch up to the close time, never past the trial deadline
+        const end = this._timer.current ? this._timer.current.deadline : this.now();
+        this._shelterClock(Math.min(this.now(), end));
+        this.closeShelter();
         break;
       }
       case "writing": this.closeWriting(); break;
@@ -8899,17 +9394,26 @@ class Game {
   }
 
   /* True if this player's Attendance timer should be paused right now:
-     - a briefing or intermission (no input), or
-     - Graduation, once the player has no Round 7 points left to place (placed them all, or had 0 to place), or
-     - the game is over (results() ran). */
+     - the game is over (results() ran),
+     - Glitch Report or Stats Update (auto-advance steps),
+     - Level 0 Intermission before the game starts (intro), or Intermission after Level 7,
+     - this player already clicked Ready on the current Ready Check, or
+     - Graduation, once the player has no Round 7 points left to place (placed them all, or had 0 to place). */
   attendancePausedFor(p) {
+    if (this.over) return true;
     if (PAUSED_STEPS.includes(this.step)) return true;
+    if (this.step === "intermission" && ((this.level === 0 && !this.running) || this.level >= 7)) return true;
+    if (this._ready.key && this._ready.has(p.id)) return true;
     if (this.step === "graduation") {
       const g = this._gauntletTrial();
-      if (g && g.started) return this.over || g.finished(p);   // the Gauntlet: input counts until you finish
-      return this.over || p.earned === 0;
+      if (g && g.started) return g.finished(p);   // the Gauntlet: input counts until you finish
+      return p.earned === 0;
     }
     return false;
+  }
+  /* True when missed check-ins only set idle with no glitch (Briefing and Intermission). */
+  _attendanceIdleOnly() {
+    return this.step === "briefing" || this.step === "intermission";
   }
   /* Called on every step change, and for each player before every Attendance check
      (that is how Graduation notices points were placed). Resume gives a fresh 60 s clock. */
@@ -8930,9 +9434,10 @@ class Game {
   checkAttendance(now = this.now()) {
     const out = [];
     this.syncAttendance(now);
+    const idleOnly = this._attendanceIdleOnly();
     for (const p of this.players) {
       if (p.isBot) continue;
-      let r = this.attendance.check(p, now);
+      let r = this.attendance.check(p, now, { countMiss: !idleOnly });
       if (r.state === "missed") {
         p.idle = true;   // Part 8: any miss, counted or not; the next input clears it
         r = { ...r, ...this.attendanceMiss(p, r.counted) };
@@ -9032,7 +9537,10 @@ class Game {
   _syncReady() {
     if (this._fastForwarding) { this._ready.clear(); return; }
     const key = this._readyKey();
-    if (this._ready.openFor(key) && key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+    if (this._ready.openFor(key)) {
+      if (key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+      this.syncAttendance();
+    }
   }
   _readyActive() { return this.players.filter(p => p.isActive()); }
   /* Every active player ready (0 active: advance at once). Runs the step's normal advance. */
@@ -9052,6 +9560,7 @@ class Game {
     if (p.idle) return { ok: false, reason: "Idle players cannot ready up." };
     if (this._ready.has(p.id)) return { ok: false, reason: "Already ready." };
     this._ready.add(p.id);
+    this.syncAttendance();
     const done = this._recheckReady();
     return { ok: true, advanced: !!done, result: done ? done.result : null };
   }
@@ -9086,18 +9595,21 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.JudgedTrial && !this.host) {
       if (!this.round.trial.writing) this.round.trial.startWriting({ host: this.host, prompts: this.prompts });
     }
-    if (step === "trial" && this.round.trial instanceof Trial.GeekWeekTrial) {
+    if (step === "trial" && Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
-    if (step === "trial" && this.round.trial instanceof Trial.BlindBuildTrial) {
+    if (step === "trial" && Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
-    if (step === "trial" && this.round.trial instanceof Trial.BugBashTrial) {
+    if (step === "trial" && Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
+    if (step === "trial" && Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
+    this._syncReady();
     this.syncAttendance();
     this.refreshTimer();
-    this._syncReady();
     if (step === "graduation") this._maybeStartGauntlet();
     return step;
   }
@@ -9113,15 +9625,15 @@ class Game {
       if (!trial.lobbyStarted) trial.startLobby(this.teams);
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.GeekWeekTrial) {
+    if (this.step === "trial" && Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.BlindBuildTrial) {
+    if (this.step === "trial" && Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.BugBashTrial) {
+    if (this.step === "trial" && Trial.BugBashTrial && trial instanceof Trial.BugBashTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
@@ -9140,9 +9652,9 @@ class Game {
       for (const p of this.players) if (!p.isStuck()) p.earned = Math.min(Economy.POINTS.final, p.roomLeft());
     }
     this.quietHeartBuff();
-    this.syncAttendance();   // briefing: paused
-    this.refreshTimer();
     this._syncReady();
+    this.syncAttendance();
+    this.refreshTimer();
     return this.round;
   }
 
@@ -9214,9 +9726,6 @@ class Game {
                 this.closeMirror({ showtimeSecondsLeft: 0 });
               }
               if (hasMixed && this.didRun("runTrial")) setBotPilot(true);
-            } else if (t instanceof Trial.SopTrial) {
-              if (timerIs("sop")) this._timer.closeAt(this._timer.current.deadline);
-              else this.closeSop();
             } else if (t instanceof Trial.SplitBriefTrial) {
               if (timerIs("splitBrief")) this._timer.closeAt(this._timer.current.deadline);
               else {
@@ -9224,23 +9733,29 @@ class Game {
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "splitBrief");
                 this.closeSplitBrief();
               }
-            } else if (t instanceof Trial.GeekWeekTrial) {
+            } else if (Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial) {
               if (timerIs("geekWeek")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "geekWeek");
                 this.closeGeekWeek();
               }
-            } else if (t instanceof Trial.BlindBuildTrial) {
+            } else if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) {
               if (timerIs("blindBuild")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 this._blindBuildClock(this.now());
                 this.closeBlindBuild();
               }
-            } else if (t instanceof Trial.BugBashTrial) {
+            } else if (Trial.BugBashTrial && t instanceof Trial.BugBashTrial) {
               if (timerIs("bugBash")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 this._bugBashClock(this.now());
                 this.closeBugBash();
+              }
+            } else if (Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) {
+              if (timerIs("shelter")) this._timer.closeAt(this._timer.current.deadline);
+              else {
+                this._shelterClock(this.now());
+                this.closeShelter();
               }
             } else if (t instanceof Trial.JudgedTrial) {
               if (!t.writing) {
@@ -9304,10 +9819,10 @@ class Game {
         if (p.attendanceResumeAt != null && p.attendanceResumeAt > now) p.attendanceResumeAt = now;
         if (p.attendanceMissAt != null && p.attendanceMissAt > now) p.attendanceMissAt = now;
       }
-      this.syncAttendance(now);
-      this.refreshTimer();
       this._fastForwarding = false;
       this._syncReady();
+      this.syncAttendance(now);
+      this.refreshTimer();
     }
     return this.round;
   }
@@ -9362,71 +9877,7 @@ class Game {
   }
 
   /* 2. Trial. The round's Trial ranks the teams; the top half win.
-     Level 1: the screen sets a team's SOP score (teams with none get a random score).
-     Level 6: players cast votes on startVote(), then runTrial. */
-  sop() {
-    this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.SopTrial)) throw new Error("This level has no SOP.");
-    return this.round.trial;
-  }
-  setSopScore(team, score) {
-    this.sop().setSopScore(team, score);
-  }
-  /* Level 1 in one call: score the team's SOP board, then rank every team.
-     built = the steps in board order. Returns { right, endlessOut, score, rank }. */
-  scoreSop(team, built, steps, endless) {
-    const out = this.sop().scoreSop(team, built, steps, endless, this.round, this.teams);
-    this.refreshTimer();
-    this._syncReady();
-    return out;
-  }
-  /* The team's shared SOP board (Level 1): the steps in board order. Any active teammate can edit it. */
-  sopBoard(team) {
-    return this.round && this.round.trial instanceof Trial.SopTrial
-      ? this.round.trial.sopBoard(this.round, team)
-      : Trial.SopTrial.sopBoard(this.round, team);
-  }
-  sopOrder() { return this.round && this.round.trial instanceof Trial.SopTrial ? this.round.trial.pileOrder(this.round.n) : []; }
-  setSopBoard(p, built) {
-    const why = this.wrongStep("trial") || (!(this.round.trial instanceof Trial.SopTrial) ? "This level has no SOP." : null);
-    if (why) return { ok: false, reason: why };
-    return this.round.trial.setSopBoard(this.round, p, this.teamOf(p), built);
-  }
-  canSubmitSop(p) {
-    const pl = this._resolvePlayer(p);
-    const team = pl ? this.teamOf(pl) : null;
-    return !!(team && Trial.SopTrial.canSubmit(this.sopBoard(team)));
-  }
-  /* Player clicks Submit SOP: saves/validates their team's SOP board only; never closes the SOP timer early. */
-  submitSop(p, built) {
-    const team = this.teamOf(p);
-    const why = this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.SopTrial) ? "This level has no SOP." : null) ||
-      (!team ? "No team for player." : null) ||
-      (p.idle ? "You are idle." : null);
-    if (why) return { ok: false, reason: why };
-    const board = built === undefined ? this.sopBoard(team) : built;
-    if (!Trial.SopTrial.canSubmit(board)) return { ok: false, reason: "Place at least one step before submitting." };
-    const res = this.round.trial.setSopBoard(this.round, p, team, board);
-    if (!res.ok) return res;
-    this.round.completed.add("submitSop");
-    return { ok: true, board: this.sopBoard(team).slice() };
-  }
-  /* The SOP timer ended (or the team submitted): every team with a player on it scores its board as it
-     stands (placing nothing scores 0); bot-only teams get a random score. Then the trial ranks the teams.
-     Results per team id: { right, endlessOut, score } in round.sopResults. */
-  closeSop() {
-    this.round.sopTimedOut = !this.didRun("submitSop");
-    const ranking = this.sop().closeSop(this.round, this.teams);
-    for (const t of this.teams) {
-      if (this.round.sopResults[t.id] && this.round.sopResults[t.id].endlessOut) {
-        for (const p of t.members) this.recordAnomaly(p, "loop");
-      }
-    }
-    this.refreshTimer();
-    this._syncReady();
-    return ranking;
-  }
+     Each level's trial has its own actions below (Level 1: Fallout Shelter, further down). */
   splitBrief() {
     this.mustBe("trial");
     if (!(this.round.trial instanceof Trial.SplitBriefTrial)) throw new Error("This level has no Split Brief.");
@@ -9498,7 +9949,7 @@ class Game {
   /* ----- Level 4 Geek Week (SQL keyword puzzles) ----- */
   geekWeek() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
+    if (!(Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
     return this.round.trial;
   }
   /* The 180 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
@@ -9510,7 +9961,7 @@ class Game {
   }
   _geekWeekWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
+      (!(Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   /* Submit one full attempt: tiles = bank indices in blank order for the player's current puzzle. */
@@ -9539,7 +9990,7 @@ class Game {
      the tie-break, bot flags, or other players' puzzles. */
   geekWeekView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.GeekWeekTrial)) return null;
+    if (!(Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -9584,7 +10035,7 @@ class Game {
   /* ----- Level 5 Blind Build (client hints, builders move blind) ----- */
   blindBuild() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
+    if (!(Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
     return this.round.trial;
   }
   /* Level 5 clock: the twist is a rule, so Game fires it on its own clock, with or without bot
@@ -9594,7 +10045,7 @@ class Game {
      deadline: no bot action or twist happens after the 150 s run out. */
   _blindBuildClock(now) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
     now = Math.min(now, t.endsAt);
     const twistAt = t.twistPendingAt;
     if (twistAt != null && twistAt <= now) {
@@ -9612,7 +10063,7 @@ class Game {
   }
   _blindBuildWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
+      (!(Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   /* A builder moves one slider of their own section. Values clamp to 0 to 250. */
@@ -9645,7 +10096,7 @@ class Game {
      targets (the design they built against). Never bot flags, exact scores, or other teams. */
   blindBuildView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial)) return null;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -9694,6 +10145,9 @@ class Game {
       values: t.valuesFor(team),
       feed: t.feedFor(team),
       twist: t.twistFlag(team),
+      /* When the client changed their mind (game-clock ms), or null before: lets the screen gray
+         out hints sent before it. Never which section or setting moved. */
+      twistAt: t.twistAtFor(team),
       /* After close the design is revealed to everyone (a copy, like the client's). */
       ...(done ? { targets: t.targetsFor(team) } : {}),
     };
@@ -9701,7 +10155,7 @@ class Game {
   /* ----- Level 6 Bug Bash (find the bug, pick the fix) ----- */
   bugBash() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.BugBashTrial)) throw new Error("This level has no Bug Bash trial.");
+    if (!(Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial)) throw new Error("This level has no Bug Bash trial.");
     return this.round.trial;
   }
   /* Level 6 clock: bot fixes due by `now` act through the onTickTo hook (no twist). `now` is
@@ -9709,7 +10163,7 @@ class Game {
      the bots never act. */
   _bugBashClock(now) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
     if (this.hooks.onTickTo) this.hooks.onTickTo(this, Math.min(now, t.endsAt), true);
   }
   /* The 150 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
@@ -9721,7 +10175,7 @@ class Game {
   }
   _bugBashWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.BugBashTrial) ? "This level has no Bug Bash trial." : null) ||
+      (!(Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial) ? "This level has no Bug Bash trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   _bugBashPlayer(p) {
@@ -9761,7 +10215,7 @@ class Game {
      ranking with rounded scores only. */
   bugBashView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BugBashTrial)) return null;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -9805,7 +10259,94 @@ class Game {
       mine,
     };
   }
-  /* ----- Level 7 Graduation Gauntlet (rooms in order, settle, skip, buzzer, wild cards) ----- */
+  /* ----- Level 1 Fallout Shelter: pack the shelter floor with bags ----- */
+  shelter() {
+    this.mustBe("trial");
+    if (!(Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial)) throw new Error("This level has no Fallout Shelter trial.");
+    return this.round.trial;
+  }
+  /* Fallout Shelter clock: runs to `now`, capped at the trial deadline (start + 120 s). The
+     trial has no twist; bots act here through the onTickTo hook. With no hooks nothing acts. */
+  _shelterClock(now) {
+    const t = this.round && this.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) || !t.started || t.ranking) return;
+    if (this.hooks.onTickTo) this.hooks.onTickTo(this, Math.min(now, t.endsAt), true);
+  }
+  /* The 120 s timer ran out: rank the teams as the floors stand. The trial never closes early. */
+  closeShelter() {
+    const ranking = this.shelter().close(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  _shelterPlayer(p) {
+    const why = this.wrongStep("trial") ||
+      (!(Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial) ? "This level has no Fallout Shelter trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+    if (why) return { why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { why: "Unknown player." };
+    if (pl.isStuck()) return { why: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { why: "Idle players cannot act." };
+    return { pl };
+  }
+  /* Place a bag (bag id, turn 0 to 3, row, col of the turned shape's top-left), or move it if it
+     is already on the floor. Refused after the trial deadline. */
+  shelterPlace(p, bag, turn, row, col) {
+    const { pl, why } = this._shelterPlayer(p);
+    if (why) return { ok: false, reason: why };
+    if (!pl.isBot) this.activity(pl);   // bots act on Game's clock; only a human's move counts as input
+    return this.round.trial.place(pl, bag, turn, row, col, this.now());
+  }
+  /* Pick up a placed bag. Refused after the trial deadline. */
+  shelterPickUp(p, bag) {
+    const { pl, why } = this._shelterPlayer(p);
+    if (why) return { ok: false, reason: why };
+    if (!pl.isBot) this.activity(pl);
+    return this.round.trial.pickUp(pl, bag, this.now());
+  }
+  /* Player-scoped read-only view of your own floor: grid size, blocked cells, tray (id, shape
+     cells, size per bag), placed bags, free and covered cell counts, time left, and whether you
+     can act. Before close it never names the decoy or holds the solution. After close it adds
+     your score, the decoy id, the solution layout, and the ranking with rounded scores. Never
+     another player's floor or bot flags. */
+  shelterView(p) {
+    const t = this.round && this.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const maxScore = Trial.FalloutShelterTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    const own = t.started ? t.viewFor(pl, { done }) : null;
+    return {
+      done,
+      kind: "shelter",
+      level: this.level,
+      secondsLeft: this.running && !done ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.FalloutShelterTrial.TRIAL_SECONDS,
+      maxScore,
+      ...(own || {}),
+      canAct: !done && pl.isActive() && !(t.endsAt != null && this.now() > t.endsAt),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+      mine,
+    };
+  }  /* ----- Level 7 Graduation Gauntlet (rooms in order, settle, skip, buzzer, wild cards) ----- */
   _gauntletTrial() {
     const t = this.round && this.round.isFinal ? this.round.trial : null;
     return Trial.GauntletTrial && t instanceof Trial.GauntletTrial ? t : null;
@@ -9837,7 +10378,7 @@ class Game {
   }
   /* Level 7 clock: the wild cards are rules, so Game fires them on its own clock; bot actions due
      before each wild card act first (onTickTo), then it fires, then the rest act. `now` is capped
-     at the deadline: nothing happens after the 8:30 runs out. */
+     at the deadline: nothing happens after the 10:00 runs out. */
   _gauntletClock(now) {
     const g = this._gauntletTrial();
     if (!g || !g.started || g.closed) return;
@@ -10184,18 +10725,18 @@ class Game {
     });
   }
   mirrorMiss(playerOrId) { return this._mirrorCall(t => t.miss(playerOrId)); }
-  mirrorNextCable(teamOrId) { return this._mirrorCall(t => t.nextCable(teamOrId)); }
-  mirrorReturnCable(teamOrId, port) { return this._mirrorCall(t => t.returnCable(teamOrId, port)); }
+  mirrorNextCable(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextCable(teamOrId, playerOrId)); }
+  mirrorReturnCable(teamOrId, port, playerOrId = null) { return this._mirrorCall(t => t.returnCable(teamOrId, port, playerOrId)); }
   mirrorCableHit(playerOrId, port, opts) { return this._mirrorCall(t => t.cableHit(playerOrId, port, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId }); }
   mirrorCableMiss(playerOrId, port, opts) { return this._mirrorCall(t => t.cableMiss(playerOrId, port, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
-  mirrorNextSoundSpike(teamOrId) { return this._mirrorCall(t => t.nextSoundSpike(teamOrId)); }
-  mirrorNextSoundJitter(teamOrId) { return this._mirrorCall(t => t.nextSoundJitter(teamOrId)); }
+  mirrorNextSoundSpike(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextSoundSpike(teamOrId, playerOrId)); }
+  mirrorNextSoundJitter(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextSoundJitter(teamOrId, playerOrId)); }
   mirrorSoundAdjust(playerOrId, delta, opts) { return this._mirrorCall(t => t.soundAdjust(playerOrId, delta, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorSoundHeld(playerOrId, opts) { return this._mirrorCall(t => t.soundHeld(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId }); }
   mirrorSoundFeedback(playerOrId, opts) { return this._mirrorCall(t => t.soundFeedback(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorMicTap(playerOrId, micNumber, opts) { return this._mirrorCall(t => t.micTap(playerOrId, micNumber, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorPickFile(playerOrId, fileIndexOrName, opts) { return this._mirrorCall(t => t.pickFile(playerOrId, fileIndexOrName, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
-  mirrorReshuffleDeck(teamOrId, opts) { return this._mirrorCall(t => t.reshuffleDeck(teamOrId, this._mirrorElapsedOpts(opts))); }
+  mirrorReshuffleDeck(teamOrId, opts, playerOrId = null) { return this._mirrorCall(t => t.reshuffleDeck(teamOrId, this._mirrorElapsedOpts(opts), playerOrId)); }
   mirrorAnswerQa(playerOrId, answerIndex, opts) { return this._mirrorCall(t => t.answerQa(playerOrId, answerIndex, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorTimeoutQa(playerOrId, opts) { return this._mirrorCall(t => t.timeoutQa(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorWrapUp(playerOrId, opts = {}) { return this._mirrorCall(t => t.wrapUp(playerOrId, { ...this._mirrorSetupOpts(playerOrId, opts), ...this._mirrorLeftOpts(opts) }), { setupActor: playerOrId, checkClose: true }); }
@@ -10223,13 +10764,14 @@ class Game {
     const t = this.round && this.round.trial;
     if (!(t instanceof Trial.MirrorTrial)) return null;
     let team = null;
+    let player = null;
     if (this.teams.includes(playerOrId)) team = playerOrId;
-    else if (this.players.includes(playerOrId)) team = this.teamOf(playerOrId);
+    else if (this.players.includes(playerOrId)) { player = playerOrId; team = this.teamOf(playerOrId); }
     else {
-      const pl = this.players.find(p => p.id === playerOrId);
-      team = pl ? this.teamOf(pl) : this.teams.find(tm => tm.id === playerOrId) || null;
+      player = this.players.find(p => p.id === playerOrId) || null;
+      team = player ? this.teamOf(player) : this.teams.find(tm => tm.id === playerOrId) || null;
     }
-    return team ? t.setupViewFor(team, now) : null;
+    return team ? t.setupViewFor(team, now, player) : null;
   }
   mirrorDanceTeam(teamOrId) { const t = this.round && this.round.trial; return t instanceof Trial.MirrorTrial ? t.danceTeamState(teamOrId) : null; }
   mirrorDanceView(playerOrId, now = this.now()) { const t = this.round && this.round.trial; return t instanceof Trial.MirrorTrial ? t.danceViewFor(playerOrId, now) : null; }
@@ -10241,12 +10783,12 @@ class Game {
     const trial = this.round && this.round.trial;
     if (!trial || !team) return null;
     const done = this.didRun("runTrial") || !!trial.ranking;
-    const isSop = trial instanceof Trial.SopTrial;
     const isSplit = trial instanceof Trial.SplitBriefTrial;
     const isGeekWeek = Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial;
     const isBlindBuild = Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial;
     const isBugBash = Trial.BugBashTrial && trial instanceof Trial.BugBashTrial;
-    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : Trial.MAX_BASE;
+    const isShelter = Trial.FalloutShelterTrial && trial instanceof Trial.FalloutShelterTrial;
+    const maxScore = isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : isShelter ? Trial.FalloutShelterTrial.MAX_SCORE : Trial.MAX_BASE;
     const ranking = done
       ? (trial.ranking || []).map(r => ({
           place: r.place,
@@ -10258,7 +10800,6 @@ class Game {
         }))
       : [];
     const mine = ranking.find(x => x.isMine) || null;
-    const sopStepCorrect = isSop && done ? this.sopBoard(team).map((step, i) => Trial.SopTrial.STEPS[i] === step) : [];
     return {
       done,
       kind: trial.kind,
@@ -10267,7 +10808,6 @@ class Game {
       shownScore: mine ? mine.shownScore : 0,
       winnersCount: Trial.winners(ranking.length),
       ranking,
-      sopStepCorrect,
     };
   }
   teamTrialResults(teamOrId) { const t = typeof teamOrId === "object" && teamOrId ? teamOrId : this.teams.find(x => x.id === teamOrId); return t ? { ...t.trialResults } : {}; }
@@ -10589,7 +11129,6 @@ class Game {
     const unplaced = this.players.find(p => !p.isStuck() && p.earned > 0);
     if (unplaced) throw new Error(unplaced.name + " has not placed their points.");
     this.once("finishRound");
-    this.syncAttendance();   // intermission: paused
     const gritBonus = [];
     for (const p of this.players) {
       if (p.isStuck()) continue;
@@ -10600,6 +11139,7 @@ class Game {
     this.round.gritBonus = gritBonus;
     this.refreshTimer();
     this._syncReady();
+    this.syncAttendance();
     return gritBonus;
   }
 
@@ -10744,9 +11284,6 @@ class Game {
       trialKind: r.trialKind,
       teamWon: !!team.won,
       trialPayment: r.trialPayments && r.trialPayments[pl.id] ? { ...r.trialPayments[pl.id] } : null,
-      sopTimedOut: !!r.sopTimedOut,
-      sopSubmitted: r.completed.has("submitSop"),
-      sopResult: r.sopResults && r.sopResults[team.id] ? { ...r.sopResults[team.id] } : null,
       ranking: (r.trial && r.trial.ranking ? r.trial.ranking : []).map(x => ({
         place: x.place,
         teamId: x.team.id,
@@ -10865,7 +11402,7 @@ class Game {
     return this.round.answerGift(g, accept);
   }
 
-  /* Anomalies (Step 9): per-player found anomaly ids ("L", "id", "loop"), never exposed on Game.board(). */
+  /* Anomalies (Step 9): per-player found anomaly ids ("L", "id"), never exposed on Game.board(). */
   recordAnomaly(p, id) {
     const pl = this._resolvePlayer(p);
     return pl ? pl.recordAnomaly(id) : false;
@@ -10907,7 +11444,7 @@ class Game {
 
   /* Level 7 exit (in progress): "win" or "lose" for one player, for the ending cutscenes. The one
      place the exit decision lives, so the win condition can change later. Today it uses the
-     existing graduation checks through Player.wins(): graduates (not Stuck, total 26 or more,
+     existing graduation checks through Player.wins(): graduates (not Stuck, total 23 or more,
      every attribute 2 or more) and not idle, or a completed second path. Once results() has run,
      the locked ending decides. Pure rules: reads only, no screen code, no time, no randomness.
      An unknown player gives null. */
@@ -11054,7 +11591,7 @@ const Bots = {
   },
 
   /* Trial: on judged levels bots submit "Bot answer" and vote, then the trial ranks the teams (top half win).
-     Bot teams get a random SOP score on Level 1; Levels 2-4 are a random order. */
+     Trials with no mini-game (AutoTrial) rank teams in random order. */
   trial(game, rng) {
     if (game.round.trial instanceof Trial.JudgedTrial) {
       game.startWriting();
@@ -11279,8 +11816,7 @@ const Bots = {
           if ((!d.isBot && !autoIds.has(d.playerId)) || d.boost >= boostCap || d.nextBotBoostAt === null) continue;
           if (d.nextBotBoostAt <= elapsed && d.nextBotBoostAt < nextAt) nextAt = d.nextBotBoostAt;
         }
-        const curPid = trial.setupCurrentPlayerId(team);
-        const setupDue = trial.botSetupDueAt(team, { autoPilot: curPid !== null && autoIds.has(curPid) });
+        const setupDue = trial.botSetupDueAt(team, { autoPilotIds: autoIds });
         if (setupDue !== null && setupDue <= elapsed && setupDue < nextAt) nextAt = setupDue;
       }
 
@@ -11298,8 +11834,7 @@ const Bots = {
         );
         if (hasDanceDue) trial.advanceBotDance(team, nextAt, { autoPilotIds: autoIds });
 
-        const curPid = trial.setupCurrentPlayerId(team);
-        const setupDue = trial.botSetupDueAt(team, { autoPilot: curPid !== null && autoIds.has(curPid) });
+        const setupDue = trial.botSetupDueAt(team, { autoPilotIds: autoIds });
         if (setupDue !== null && setupDue <= nextAt) {
           trial.advanceBotSetup(team, nextAt, { autoPilotIds: autoIds });
           if (trial.lockedAttentionFor(team) === null && !trial.isTeamFailed(team)) {
@@ -11317,7 +11852,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build (Level 5), Bug Bash (Level 6) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
+     onTickTo: Blind Build (Level 5), Bug Bash (Level 6), Fallout Shelter (Level 1) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -11356,6 +11891,7 @@ const Bots = {
     onTickTo(game, limit, inclusive) {
       Bots.blindBuild(game, limit, inclusive);
       Bots.bugBash(game, limit, inclusive);
+      Bots.shelter(game, limit, inclusive);
       Bots.gauntlet(game, limit, inclusive);
     },
     onGift(game, gift) {
@@ -11379,7 +11915,7 @@ const Bots = {
      deadline while the trial closes), so a slept game catches up exactly. */
   geekWeek(game, now) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
+    if (!(Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
     for (const p of game.players) {
       if (!p.isBot || p.isStuck() || p.idle) continue;
       let guard = 0;
@@ -11390,8 +11926,8 @@ const Bots = {
     }
   },
 
-  /* Level 5 Blind Build bots: the bot client hints the team's furthest-from-target slider each
-     time the 2 s cooldown ends; a bot builder answers a hint on their own section after a seeded
+  /* Level 5 Blind Build bots: the bot client hints the next slider in turn (every slider not yet
+     correct gets one hint before any gets a second) each time the 2 s cooldown ends; a bot builder answers a hint on their own section after a seeded
      2 to 5 s, closing a seeded 40% to 80% of the gap (20% wrong way). All pacing comes from
      BlindBuildTrial hashes, zero Rng draws. Applies every action due by `limit`, oldest first
      across all players (client hints schedule builder moves, so the interleaving matters).
@@ -11399,7 +11935,7 @@ const Bots = {
      between the before-twist and after-twist calls), so a slept game catches up exactly. */
   blindBuild(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
     const maxIter = Math.max(500, game.players.length * 100);
     let guard = 0;
     for (;;) {
@@ -11421,7 +11957,7 @@ const Bots = {
      oldest first; Game never passes a limit past the trial deadline. */
   bugBash(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
     const maxIter = Math.max(1000, game.players.length * 100);
     let guard = 0;
     for (;;) {
@@ -11434,6 +11970,31 @@ const Bots = {
       }
       if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
       t.botAct(best, bestAt);
+    }
+  },
+
+  /* Fallout Shelter bots (Level 1): each bot places the bags of its fixed
+     plan (good, gaps or decoy profile) one at a time on a seeded schedule, through
+     Game.shelterPlace like a player. All pacing comes from FalloutShelterTrial hashes, zero Rng
+     draws. Applies every placement due by `limit`, oldest first; Game never passes a limit past
+     the trial deadline. A refused placement stops that bot for this call (no retry loop). */
+  shelter(game, limit, inclusive = true) {
+    const t = game.round && game.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) || !t.started || t.ranking) return;
+    const stalled = new Set();
+    let guard = 0;
+    for (;;) {
+      if (++guard > Math.max(500, game.players.length * 20)) throw new Error("Fallout Shelter bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle || stalled.has(p)) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
+      }
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      const m = t.botNextMove(best);
+      const r = m ? game.shelterPlace(best, m.bag, m.turn, m.row, m.col) : { ok: false };
+      if (!r.ok) stalled.add(best);
     }
   },
 
@@ -11474,5 +12035,5 @@ const Bots = {
 return Bots;
 })();
 
-globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, Level4Data, GeekWeekTrial, BLIND_BUILD, BlindBuildTrial, BUG_BASH, BugBashTrial, GAUNTLET, GAUNTLET_BANKS, GauntletPuzzles, GauntletTrial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
+globalThis.EP = Object.assign(globalThis.EP || {}, { Rng, Hearts, CharacterType, Wallet, PlayerStatus, Attributes, PathTracker, Player, Team, Sabotage, Accusation, Gift, Round, Vote, Scenarios, MirrorData, MirrorParts, Trial, SHELTER, FalloutShelterTrial, Level4Data, GeekWeekTrial, BLIND_BUILD, BlindBuildTrial, BUG_BASH, BugBashTrial, GAUNTLET, GAUNTLET_BANKS, GauntletPuzzles, GauntletTrial, Attendance, Timer, Economy, ReadyCheck, Game, Bots });
 })();

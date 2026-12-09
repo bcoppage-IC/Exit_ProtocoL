@@ -1,7 +1,7 @@
 -- 1. exitOutcome follows the graduation checks
-PASS  total 26, every attribute 2 or more, not Stuck: win  -> 26
-PASS  one attribute below 2 (total still 26): lose  -> total 26
-PASS  total 25 (under 26): lose  -> 25
+PASS  total 23, every attribute 2 or more, not Stuck: win  -> 23
+PASS  one attribute below 2 (total still 23): lose  -> total 23
+PASS  total 22 (under 23): lose  -> 22
 PASS  graduating stats but Stuck: lose
 PASS  graduating stats but idle: lose (same as the idle ending rule)
 PASS  a completed second path wins even without graduating stats

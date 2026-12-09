@@ -55,19 +55,29 @@ function openShowtime(teams, seed = 101) {
   return tr;
 }
 
+/* Every Setup player finishes their own 5 steps with no mistakes; then the first Setup player wraps up. */
 function finishSetupCleanly(tr, team, opts = {}) {
-  const pid = () => tr.setupCurrentPlayerId(team);
-  for (const port of MirrorData.ports) tr.cableHit(pid(), port);
-  tr.soundHeld(pid());
-  for (let r = 0; r < MirrorData.mic.roundLengths.length; r++) {
-    for (const n of tr.micSequenceFor(team)) tr.micTap(pid(), n);
+  const ids = tr.setupSlots(team).map(s => s.playerId);
+  for (const pid of ids) {
+    for (const port of MirrorData.ports) tr.cableHit(pid, port);
+    tr.soundHeld(pid);
+    for (let r = 0; r < MirrorData.mic.roundLengths.length; r++) {
+      for (const n of tr.micSequenceFor(team, pid)) tr.micTap(pid, n);
+    }
+    const okFile = MirrorData.files.find(f => f.correct).name;
+    tr.pickFile(pid, okFile);
+    for (let i = 0; i < MirrorData.qaItems.length; i++) {
+      tr.answerQa(pid, tr.currentQaFor(team, pid).correctIndex);
+    }
   }
-  const okFile = MirrorData.files.find(f => f.correct).name;
-  tr.pickFile(pid(), okFile);
-  for (let i = 0; i < MirrorData.qaItems.length; i++) {
-    tr.answerQa(pid(), tr.currentQaFor(team).correctIndex);
+  return tr.wrapUp(ids[0], opts);
+}
+
+/* Every Setup player misses `count` cables (3 each), so the team average penalty is 3 x count. */
+function missCablesAll(tr, team, count) {
+  for (const s of tr.setupSlots(team)) {
+    for (let i = 0; i < count; i++) tr.cableMiss(s.playerId, "HDMI");
   }
-  return tr.wrapUp(pid(), opts);
 }
 
 console.log("-- 1. Construction, MAX_SCORE, score(attention) 0..7 edges, and guard rails");
@@ -159,8 +169,8 @@ console.log("-- 2. Lobby failure and attention-0 failure");
   const tDrop = makeTeam(4, 4, { humans: 4, focus: 4, prefix: "Drop_" });
   const tOk = makeTeam(5, 4, { humans: 4, focus: 4, prefix: "Ok_" });
   const trDrop = openShowtime([tDrop, tOk], 203);
-  const dropS0 = trDrop.setupCurrentPlayerId(tDrop);
-  for (let i = 0; i < 4; i++) trDrop.cableMiss(dropS0, "HDMI"); // 12 setup penalty
+  const dropS0 = trDrop.setupSlots(tDrop)[0].playerId;
+  missCablesAll(trDrop, tDrop, 4); // every Setup player 12 -> average 12 setup penalty
   const beforeZero = trDrop.checkAttention(tDrop, 15);           // 20 - 12 = 8 > 0 (not locked)
   const atZero = trDrop.checkAttention(tDrop, 6);                // 8 - 12 = -4 -> clamped 0 (locks failure!)
   const afterZeroSetup = trDrop.cableHit(dropS0, "HDMI");
@@ -187,32 +197,34 @@ console.log("-- 3. Setup penalties, Q&A recoveries, and Dance averages feeding 0
   const team = makeTeam(0, 4, { humans: 4, focus: 4, prefix: "Feed_" });
   const tr = openShowtime([team], 301);
 
-  // Setup: +3 cableMiss, +4 soundFeedback, +4 micWrong, +6 deckWrong -> 17
-  // Q&A: right (-5 -> 12), wrong (+5 -> 17), right (-5 -> 12)
-  tr.cableMiss(tr.setupCurrentPlayerId(team), "HDMI");
-  for (const port of MirrorData.ports) tr.cableHit(tr.setupCurrentPlayerId(team), port);
-  tr.soundFeedback(tr.setupCurrentPlayerId(team));
-  tr.soundHeld(tr.setupCurrentPlayerId(team));
-  for (let r = 0; r < 3; r++) {
-    const pMic = tr.setupCurrentPlayerId(team);
-    const seq = tr.micSequenceFor(team);
-    if (r === 0) {
-      tr.micTap(pMic, (seq[0] % MirrorData.mic.count) + 1);
-      for (const n of tr.micSequenceFor(team)) tr.micTap(pMic, n);
-    } else {
-      for (const n of seq) tr.micTap(pMic, n);
-    }
-  }
+  // Each Setup player, on their own copy: +3 cableMiss, +4 soundFeedback, +4 micWrong, +6 deckWrong -> 17
+  // Q&A: right (-5 -> 12), wrong (+5 -> 17), right (-5 -> 12). The team average is also 12.
   const wrongFile = MirrorData.files.find(f => !f.correct).name;
   const okFile = MirrorData.files.find(f => f.correct).name;
-  tr.pickFile(tr.setupCurrentPlayerId(team), wrongFile);
-  tr.pickFile(tr.setupCurrentPlayerId(team), okFile);
-  const qa0 = tr.currentQaFor(team);
-  tr.answerQa(tr.setupCurrentPlayerId(team), qa0.correctIndex); // 17 -> 12
-  const qa1 = tr.currentQaFor(team);
-  tr.answerQa(tr.setupCurrentPlayerId(team), (qa1.correctIndex + 1) % qa1.options.length); // 12 -> 17
-  const qa2 = tr.currentQaFor(team);
-  tr.answerQa(tr.setupCurrentPlayerId(team), qa2.correctIndex); // 17 -> 12
+  const setupIds = tr.setupSlots(team).map(s => s.playerId);
+  for (const pid of setupIds) {
+    tr.cableMiss(pid, "HDMI");
+    for (const port of MirrorData.ports) tr.cableHit(pid, port);
+    tr.soundFeedback(pid);
+    tr.soundHeld(pid);
+    for (let r = 0; r < 3; r++) {
+      const seq = tr.micSequenceFor(team, pid);
+      if (r === 0) {
+        tr.micTap(pid, (seq[0] % MirrorData.mic.count) + 1);
+        for (const n of tr.micSequenceFor(team, pid)) tr.micTap(pid, n);
+      } else {
+        for (const n of seq) tr.micTap(pid, n);
+      }
+    }
+    tr.pickFile(pid, wrongFile);
+    tr.pickFile(pid, okFile);
+    const qa0 = tr.currentQaFor(team, pid);
+    tr.answerQa(pid, qa0.correctIndex); // 17 -> 12
+    const qa1 = tr.currentQaFor(team, pid);
+    tr.answerQa(pid, (qa1.correctIndex + 1) % qa1.options.length); // 12 -> 17
+    const qa2 = tr.currentQaFor(team, pid);
+    tr.answerQa(pid, qa2.correctIndex); // 17 -> 12
+  }
 
   // Dance (2 dancers): d0 (+9+2=11 boost, +2 pen), d1 (+6 boost, +1 pen) -> avgBoost 8.5, avgPen 1.5
   const [d0, d1] = tr.dancerIdsFor(team);
@@ -226,7 +238,7 @@ console.log("-- 3. Setup penalties, Q&A recoveries, and Dance averages feeding 0
   tr.danceStray(d1);
 
   // Wrap up at 37.5s left: base = 50 -> 50 + 8.5 - 12 - 1.5 = 45 -> score = round(45/100*7) = 3
-  const wrapped = tr.wrapUp(tr.setupCurrentPlayerId(team), { showtimeSecondsLeft: 37.5 });
+  const wrapped = tr.wrapUp(setupIds[setupIds.length - 1], { showtimeSecondsLeft: 37.5 });
   const frozenAt10 = tr.attentionFor(team, 10);
   const danceAfterWrap = tr.danceHit(d0, "perfect");
   const ranked = tr.closeMirror(makeRound3(), [team]);
@@ -252,8 +264,7 @@ console.log("-- 3. Setup penalties, Q&A recoveries, and Dance averages feeding 0
     for (let i = 0; i < 6; i++) trClamp.danceHit(id, "perfect"); // +18 boost
   }
   finishSetupCleanly(trClamp, tHigh, { showtimeSecondsLeft: 70 }); // 93.33 + 18 -> clamped 100 -> score 7
-  const lowS0 = trClamp.setupCurrentPlayerId(tLow);
-  for (let i = 0; i < 10; i++) trClamp.cableMiss(lowS0, "HDMI"); // -30 setup penalty
+  missCablesAll(trClamp, tLow, 10); // -30 average setup penalty
   const clampRes = trClamp.closeMirror(makeRound3(), [tHigh, tLow], { showtimeSecondsLeft: 15 }); // tLow: 20 - 30 -> clamped 0
   const highEntry = clampRes.find(r => r.team === tHigh);
   const lowEntry = clampRes.find(r => r.team === tLow);
@@ -539,7 +550,7 @@ console.log("-- 9. Save and load (toJSON / fromJSON)");
   // Post-close save/load preserves ranking, blocks second run(), blocks actions, and preserves attention-0 fail
   const tZeroSave = makeTeam(10, 4, { humans: 4, focus: 4, prefix: "SZ_" });
   const trZero = openShowtime([tZeroSave], 960);
-  for (let i = 0; i < 4; i++) trZero.cableMiss(trZero.setupCurrentPlayerId(tZeroSave), "HDMI");
+  missCablesAll(trZero, tZeroSave, 4);
   trZero.checkAttention(tZeroSave, 5);
   const trZeroLoaded = Trial.fromJSON(JSON.parse(JSON.stringify(trZero.toJSON())), {
     rng: Rng.seeded(1),

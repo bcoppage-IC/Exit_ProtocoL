@@ -155,6 +155,13 @@ class EavesdropPuzzle {
   get solved() { return this.#solved; }
   /* The first open starts the flash. Reopening (after B, or a reload) never restarts it. */
   open(now) { if (this.#flashStart == null && !this.#solved) this.#flashStart = now == null ? 0 : now; }
+  /* Pure read: when the current word flash finishes (null once solved, not started, or already past). */
+  nextDeadline(now = null) {
+    if (this.#solved || this.#flashStart == null) return null;
+    const end = this.flashEndsAt;
+    if (now != null && now >= end) return null;
+    return end;
+  }
   view(now = null) {
     const F = GAUNTLET.FLASH_MS, n = B.kitchen.perSet;
     const started = this.#flashStart != null;

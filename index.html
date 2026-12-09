@@ -18,12 +18,12 @@
     <span class="row"><button class="btn soft sm" id="sndBtn" aria-pressed="false">🔊 Sound on</button><button class="btn soft sm" id="fsBtn" aria-pressed="false" hidden>⛶ Full screen</button><button class="btn soft sm" id="switchBtn" hidden>Switch team</button><button class="btn soft sm" id="boardBtn" hidden>Board</button><button class="btn soft sm" id="facBtn" aria-pressed="false" hidden>Host script</button></span>
   </header>
   <div class="banner" id="banner" hidden><span class="t" id="bannerT">Intermission</span><span class="tm" id="tmr">0:00</span></div>
-  <section class="hud" id="hud" aria-label="My attributes" hidden></section>
   <ol class="steps" id="steps" aria-label="Progress"></ol>
   <aside class="fac" id="fac" hidden></aside>
   <main class="stage" id="stage" aria-live="polite"></main>
 </div>
 <div class="whisper" id="whisper" role="status" hidden></div>
+<section class="hud" id="hud" aria-label="My attributes" hidden></section>
 <nav class="nav" aria-label="Back and forward"><div class="in">
   <button class="btn blue" id="navBack">◀ Back</button>
   <span class="mid" id="navMid"></span>
@@ -32,6 +32,26 @@
 <!-- Rule classes (no screen code). Load before game.js.
      One plain script built from the ES modules in rules/ by "npm run build", so double-click (file://) works. -->
 <script src="rules/rules.bundle.js"></script>
+<script src="net-config.js"></script>
+<script>
+(function () {
+  var room = "";
+  try {
+    if (typeof URLSearchParams !== "undefined") {
+      room = (new URLSearchParams(location.search).get("room") || "").trim();
+    }
+    if (!room && typeof sessionStorage !== "undefined") {
+      room = (sessionStorage.getItem("ep.net.pendingRoom") || "").trim();
+    }
+  } catch (_) {}
+  if (room) {
+    window.BASE44_SDK_READY = import("https://esm.sh/@base44/sdk").catch(function () {
+      return import("https://cdn.jsdelivr.net/npm/@base44/sdk/+esm");
+    });
+  }
+})();
+</script>
+<script src="net-client.js"></script>
 <script src="board.js"></script>
 <script src="switch-view.js"></script>
 <script src="attendance-view.js"></script>
@@ -41,6 +61,7 @@
 <script src="geekweek-view.js"></script>
 <script src="blindbuild-view.js"></script>
 <script src="bugbash-view.js"></script>
+<script src="shelter-view.js"></script>
 <script src="mirror-view.js"></script>
 <script src="mirror-dance-view.js"></script>
 <script src="sound.js"></script>
@@ -49,6 +70,14 @@
 <script src="exit-cutscenes.js"></script>
 <script src="gauntlet-puzzles-view.js"></script>
 <script src="gauntlet-view.js"></script>
+<script src="game-content.js"></script>
+<script src="effects.js"></script>
+<script src="trial-registry.js"></script>
+<script src="online-state-sig.js"></script>
+<script src="sabotage-view.js"></script>
+<script src="stats-view.js"></script>
+<script src="hud-view.js"></script>
+<script src="gift-view.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

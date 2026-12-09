@@ -71,14 +71,14 @@ console.log("-- 1. Level 7 flow: the Gauntlet starts on the Graduation step once
   expect("Graduation opens with the 60 s placement timer; the Gauntlet waits for the human", x.g.step === "graduation" && x.g.timer.name === "graduation" && !t.started && x.ps[0].earned > 0);
   x.g.autoPlacePoints(x.ps[0], {});
   const closed = x.g.tick(x.clock.now);
-  expect("once everyone has placed, the Gauntlet starts on the same step with the 510 s timer",
-    t.started && x.g.step === "graduation" && x.g.timer.name === "gauntlet" && x.g.timer.deadline === t.endsAt && t.endsAt - x.clock.now === 510000, closed.join(","));
+  expect("once everyone has placed, the Gauntlet starts on the same step with the 600 s timer",
+    t.started && x.g.step === "graduation" && x.g.timer.name === "gauntlet" && x.g.timer.deadline === t.endsAt && t.endsAt - x.clock.now === 600000, closed.join(","));
   const y = mkGame(2, [0]);
   y.g.jumpToLevel(7); y.g.advance();
   const dl = y.g.timer.deadline;
   y.clock.now = dl; y.g.tick(dl);
   expect("if a player never locks in, the 60 s placement timer places their points and starts the Gauntlet from its deadline",
-    y.g.round.trial.started && y.ps[0].earned === 0 && y.g.round.trial.endsAt === dl + 510000);
+    y.g.round.trial.started && y.ps[0].earned === 0 && y.g.round.trial.endsAt === dl + 600000);
   expect("Level 7 still has only the briefing and graduation steps (no Glitch Report, gift window or Stats Update)", EP.Round.LEVELS[6] && new EP.Round(7).steps.join(",") === "briefing,graduation");
 }
 
@@ -162,7 +162,7 @@ console.log("-- 5. The buzzer and the outcome");
   const r = x.g.gauntletPressBuzzer(me);
   expect("graduating stats when pressed: win, finished, crown", r.ok && r.outcome === "win" && x.g.exitOutcome(me) === "win" && x.g.gauntletView(me).finished);
   expect("a finished player cannot press again", !x.g.gauntletPressBuzzer(me).ok);
-  /* low: run all rooms paying from... keep the total under 24 and press: lose. */
+  /* low: run all rooms paying from... keep the total under 23 and press: lose. */
   for (let i = 0; i < 6; i++) {
     x.g.gauntletOpenRoom(low, GAUNTLET.ROOMS[stateOf(t, low).cur].id);
     for (let k = 0; k < 5; k++) miss(x.g, t, low);
@@ -198,16 +198,16 @@ console.log("-- 5. The buzzer and the outcome");
   expect("ending Graduated for a buzzer win", resX.find(r2 => r2.player === me).ending === "Graduated" && resX.find(r2 => r2.player === low).ending === "Contract renewed");
 }
 
-console.log("-- 6. Wild cards: JV at 180 s and B at 360 s, once, never after the deadline");
+console.log("-- 6. Wild cards: JV at 270 s and B at 450 s, once, never after the deadline");
 {
   const spyHook = log => ({ onStart: BOTHOOK.onStart, onTickTo: (g, l, i) => { log.push(l); Bots.gauntlet(g, l, i); } });
   const x = mkGame(10, [0]); const t = openGauntlet(x); const me = x.ps[0];
-  const start = t.endsAt - 510000;
-  x.g.tick(start + 179000);
-  expect("at 179 s no pop-ups yet", x.g.gauntletView(me).popups.length === 0);
-  x.g.tick(start + 180000);
+  const start = t.endsAt - 600000;
+  x.g.tick(start + 269000);
+  expect("at 269 s no pop-ups yet", x.g.gauntletView(me).popups.length === 0);
+  x.g.tick(start + 270000);
   const pops = x.g.gauntletView(me).popups;
-  expect("at 180 s the JV storm: 5 pop-ups, each with the same two buttons", pops.length === 5 && pops.every(p => p.targets.join(",") === GAUNTLET.POPUP_TARGETS.join(",")), pops.map(p => p.kind).join(","));
+  expect("at 270 s the JV storm: 5 pop-ups, each with the same two buttons", pops.length === 5 && pops.every(p => p.targets.join(",") === GAUNTLET.POPUP_TARGETS.join(",")), pops.map(p => p.kind).join(","));
   expect("while a pop-up is open, other actions are refused", !x.g.gauntletOpenRoom(me, "allskate").ok && /pop-ups/.test(x.g.gauntletOpenRoom(me, "allskate").reason));
   /* find the trap from the saved state (the view never says) and press its fake button */
   const st = stateOf(t, me);
@@ -221,9 +221,9 @@ console.log("-- 6. Wild cards: JV at 180 s and B at 360 s, once, never after the
   expect("every pop-up closes; actions work again", x.g.gauntletView(me).popups.length === 0 && x.g.gauntletOpenRoom(me, "allskate").ok);
   x.g.tick(start + 300000);
   expect("JV fires only once", x.g.gauntletView(me).popups.length === 0);
-  x.g.tick(start + 360000);
+  x.g.tick(start + 450000);
   const v = x.g.gauntletView(me);
-  expect("at 360 s B: scattered to another room, the open puzzle closes (progress kept), a coin to place", v.scatter && v.scatter !== v.currentRoom && !v.roomOpen && Math.abs(v.coin) === GAUNTLET.COIN_POINTS, v.scatter + " / " + v.coin);
+  expect("at 450 s B: scattered to another room, the open puzzle closes (progress kept), a coin to place", v.scatter && v.scatter !== v.currentRoom && !v.roomOpen && Math.abs(v.coin) === GAUNTLET.COIN_POINTS, v.scatter + " / " + v.coin);
   expect("while the coin is pending, other actions are refused", !x.g.gauntletOpenRoom(me, v.currentRoom).ok && /coin/.test(x.g.gauntletOpenRoom(me, v.currentRoom).reason));
   const before = me.attrs.focus;
   const c = x.g.gauntletApplyCoin(me, "focus");
@@ -241,7 +241,7 @@ console.log("-- 6. Wild cards: JV at 180 s and B at 360 s, once, never after the
   let okScatter = true;
   for (let s = 20; s < 40; s++) {
     const z = mkGame(s, [], {}); const tz = openGauntlet(z);
-    z.g.tick(tz.endsAt - 510000 + 360000);
+    z.g.tick(tz.endsAt - 600000 + 450000);
     for (const p of z.g.players) { const w = z.g.gauntletView(p); if (w.scatter === w.currentRoom) okScatter = false; }
   }
   expect("B never scatters anyone to their current room (20 seeds, 16 players)", okScatter);
@@ -274,17 +274,17 @@ console.log("-- 8. Bots: seeded, zero Rng draws, every action before the deadlin
   const x = mkGame(13, [0]); const t = openGauntlet(x);
   const times = [];
   const real = t.botAct.bind(t); t.botAct = (p, at) => { times.push(at); return real(p, at); };
-  const start = t.endsAt - 510000;
+  const start = t.endsAt - 600000;
   const rng0 = JSON.stringify(x.g.rng.getState());
-  for (let s = 5; s <= 505; s += 5) x.g.tick(start + s * 1000);
+  for (let s = 5; s <= 595; s += 5) x.g.tick(start + s * 1000);
   expect("bot play costs zero Rng draws", JSON.stringify(x.g.rng.getState()) === rng0);
-  for (let s = 510; s <= 600; s += 5) x.g.tick(start + s * 1000);
+  for (let s = 600; s <= 690; s += 5) x.g.tick(start + s * 1000);
   expect("no bot action after the deadline", times.length > 0 && times.every(a => a <= t.endsAt), times.length + " actions");
   const bots = x.g.players.filter(p => p.isBot);
   expect("typical bots reach the buzzer in time", bots.filter(p => x.g.gauntletView(p).finished && stateOf(t, p).byBuzzer).length >= bots.length * 0.8, bots.filter(p => stateOf(t, p).byBuzzer).length + " of " + bots.length);
   /* ticked, slept and closed-late games end the same */
   const run = drive => { const y = mkGame(14, []); const ty = openGauntlet(y); drive(y, ty); return JSON.stringify(ty.toJSON().players) + "|" + y.g.players.map(p => p.ending()).join(","); };
-  const ticked = run((y, ty) => { const s0 = ty.endsAt - 510000; for (let s = 5; s <= 520; s += 5) y.g.tick(s0 + s * 1000); });
+  const ticked = run((y, ty) => { const s0 = ty.endsAt - 600000; for (let s = 5; s <= 610; s += 5) y.g.tick(s0 + s * 1000); });
   const slept = run((y, ty) => { y.clock.now = ty.endsAt + 100000; y.g.tick(y.clock.now); });
   const viaResults = run((y) => { y.g.results(); });
   expect("ticked, slept, and results() fast-forward give identical runs and endings", ticked === slept && slept === viaResults);
@@ -297,21 +297,21 @@ console.log("-- 9. Save and load mid-trial match an uninterrupted run");
     [9000, (g, me, t) => miss(g, t, me)],
     [12000, (g, me, t) => hit(g, t, me)],
     [20000, (g, me, t) => g.gauntletSettle(me, "grit", "focus")],
-    [182000, (g, me, t) => { const st = stateOf(t, me); return g.gauntletClosePopup(me, st.trapId, st.wild.fakeTarget); }],
-    [200000, (g, me, t) => { const st = stateOf(t, me); for (const p of g.gauntletView(me).popups) g.gauntletClosePopup(me, p.id, p.id === st.trapId ? GAUNTLET.POPUP_TARGETS.find(k => k !== st.wild.fakeTarget) : "x"); return true; }],
-    [365000, (g, me, t) => g.gauntletApplyCoin(me, "focus")],
+    [272000, (g, me, t) => { const st = stateOf(t, me); return g.gauntletClosePopup(me, st.trapId, st.wild.fakeTarget); }],
+    [290000, (g, me, t) => { const st = stateOf(t, me); for (const p of g.gauntletView(me).popups) g.gauntletClosePopup(me, p.id, p.id === st.trapId ? GAUNTLET.POPUP_TARGETS.find(k => k !== st.wild.fakeTarget) : "x"); return true; }],
+    [455000, (g, me, t) => g.gauntletApplyCoin(me, "focus")],
   ];
   function run(saveAfter) {
     const x = mkGame(15, [0]);
     let g = x.g;
     let t = openGauntlet(x);
-    const start = t.endsAt - 510000, meId = x.ps[0].id;
+    const start = t.endsAt - 600000, meId = x.ps[0].id;
     script.forEach(([at, act], k) => {
       x.clock.now = start + at; g.tick(x.clock.now);
       act(g, g.players.find(p => p.id === meId), g.round.trial);
       if (k === saveAfter) { g = Game.fromJSON(JSON.parse(JSON.stringify(g.toJSON())), { clock: () => x.clock.now, hooks: BOTHOOK }); }
     });
-    x.clock.now = start + 600000; g.tick(x.clock.now);
+    x.clock.now = start + 690000; g.tick(x.clock.now);
     return JSON.stringify(g.toJSON());
   }
   const plain = run(-1);
@@ -333,7 +333,7 @@ console.log("-- 10. Views never show answers, the trap, other players' stats or 
 {
   const x = mkGame(17, [0, 1]); const t = openGauntlet(x); const me = x.ps[0];
   x.g.gauntletOpenRoom(me, "allskate");
-  x.g.tick(t.endsAt - 510000 + 180000);
+  x.g.tick(t.endsAt - 600000 + 270000);
   const v = JSON.stringify(x.g.gauntletView(me));
   expect("no answer, trap id, fake button, wild-card draws or bot flags in the view", !/"correct"|trapId|fakeTarget|"wild"|scatterPick|isBot|"bot"/.test(v));
   expect("no stats in the view (own or others)", !/"attrs"|"focus"|"grit"|"composure"|"collab"|"initiative"/.test(v));

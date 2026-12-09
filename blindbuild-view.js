@@ -84,6 +84,27 @@
       `</div>`).join("");
   }
 
+  /* Pinned hints for a builder: the latest feed hint for each of their own section's sliders
+     (a newer hint replaces an older one). Worked out from the view on every draw, so a reload
+     shows the same pins. Other sections' hints never pin. */
+  function pinsFor(feed, ownId) {
+    const out = {};
+    if (!ownId) return out;
+    for (const f of feed || []) if (f.sectionId === ownId) out[f.setting] = f;
+    return out;
+  }
+
+  /* One pin: "No hint yet", or the word plus the trend if sent. A hint sent before the client
+     changed their mind (its time is earlier than twistAt) is gray with a "before the change" tag.
+     The pin never says which section or setting moved. */
+  function pinHTML(f, twistAt) {
+    if (!f) return `<span class="bb-pin bb-pinnone">No hint yet</span>`;
+    const old = twistAt != null && f.at < twistAt;
+    return `<span class="bb-pin${old ? " bb-pinold" : ""}"><span class="bb-pinword">${esc(f.word)}</span>` +
+      (f.trend ? ` <span class="bb-pintrend">· ${esc(f.trend)}</span>` : "") +
+      (old ? ` <span class="bb-pintag">before the change</span>` : "") + `</span>`;
+  }
+
   /* opts:
      - game: Game instance
      - me: Player instance
@@ -158,12 +179,14 @@
 </div>
 <div class="panel"><span class="label">Team feed · newest first</span><div class="bb-feed" id="bbFeed">${feedHTML(view.feed)}</div></div>`;
     } else if (role === "builder") {
+      const pins = pinsFor(view.feed, own);
       const sliders = (view.section ? view.section.settings : SETTING_IDS).map(s => {
         const cur = state.bbDrag[s] != null ? state.bbDrag[s] : (values[own] ? values[own][s] : SLIDER_START);
         return `<div class="bb-slrow"><label for="bb-sl-${s}">${SETTING_LABEL[s]}</label>` +
           `<input type="range" class="bb-slider" id="bb-sl-${s}" data-bb-slider="${s}" min="${SLIDER_MIN}" max="${SLIDER_MAX}" step="1" value="${cur}" ` +
           `aria-label="${SECTION_LABEL[own] || "Section"} ${SETTING_LABEL[s]} slider" aria-valuetext="${cur} of ${SLIDER_MAX}">` +
-          `<span class="bb-slval" id="bb-val-${s}">${cur}</span></div>`;
+          `<span class="bb-slval" id="bb-val-${s}">${cur}</span>` +
+          `<span class="bb-pinbox" id="bb-pin-${s}" data-bb-pin="${s}" aria-label="Latest ${SETTING_LABEL[s]} hint">${pinHTML(pins[s], view.twistAt)}</span></div>`;
       }).join("");
       main = `
 <div class="bb-pane"><span class="label">Your team's page · live</span><div class="bb-page" id="bbPageLive">${pageHTML(effValues(), own)}</div></div>
@@ -187,6 +210,7 @@ ${main}`;
     let mountedRoot = null;
     let lastFeed = (view.feed || []).length;
     let lastMeter = role === "client" ? view.meter : null;
+    let lastTwistAt = view.twistAt == null ? null : view.twistAt;   // repaint trigger only; pins come from the view
     let lastSendAt = 0;   // performance.now() of the last throttled slider send
     const trailingClears = [];   // one per slider: cancels its pending trailing send
 
@@ -204,6 +228,13 @@ ${main}`;
     const repaintFeed = feed => {
       const el = mountedRoot && mountedRoot.querySelector("#bbFeed");
       if (el) el.innerHTML = feedHTML(feed, own);
+    };
+
+    /* Builder pins, redrawn from the current view (never from remembered hints). */
+    const repaintPins = cur => {
+      if (role !== "builder" || !mountedRoot) return;
+      const pins = pinsFor(cur.feed, own);
+      mountedRoot.querySelectorAll("[data-bb-pin]").forEach(el => { el.innerHTML = pinHTML(pins[el.dataset.bbPin], cur.twistAt); });
     };
 
     /* After a send, redraw from the rules view, never from local guesses. */
@@ -325,9 +356,12 @@ ${main}`;
           send.textContent = cd > 0 ? "Send again in " + cd + "s" : "Send hint";
         }
       }
-      if ((cur.feed || []).length !== lastFeed) {
+      const twistAt = cur.twistAt == null ? null : cur.twistAt;
+      if ((cur.feed || []).length !== lastFeed || twistAt !== lastTwistAt) {
         lastFeed = (cur.feed || []).length;
+        lastTwistAt = twistAt;
         repaintFeed(cur.feed);
+        repaintPins(cur);
       }
       if (cur.twist && !state.bbTwist) showTwist(state);
     };

@@ -97,7 +97,7 @@ const Bots = {
   },
 
   /* Trial: on judged levels bots submit "Bot answer" and vote, then the trial ranks the teams (top half win).
-     Bot teams get a random SOP score on Level 1; Levels 2-4 are a random order. */
+     Trials with no mini-game (AutoTrial) rank teams in random order. */
   trial(game, rng) {
     if (game.round.trial instanceof Trial.JudgedTrial) {
       game.startWriting();
@@ -322,8 +322,7 @@ const Bots = {
           if ((!d.isBot && !autoIds.has(d.playerId)) || d.boost >= boostCap || d.nextBotBoostAt === null) continue;
           if (d.nextBotBoostAt <= elapsed && d.nextBotBoostAt < nextAt) nextAt = d.nextBotBoostAt;
         }
-        const curPid = trial.setupCurrentPlayerId(team);
-        const setupDue = trial.botSetupDueAt(team, { autoPilot: curPid !== null && autoIds.has(curPid) });
+        const setupDue = trial.botSetupDueAt(team, { autoPilotIds: autoIds });
         if (setupDue !== null && setupDue <= elapsed && setupDue < nextAt) nextAt = setupDue;
       }
 
@@ -341,8 +340,7 @@ const Bots = {
         );
         if (hasDanceDue) trial.advanceBotDance(team, nextAt, { autoPilotIds: autoIds });
 
-        const curPid = trial.setupCurrentPlayerId(team);
-        const setupDue = trial.botSetupDueAt(team, { autoPilot: curPid !== null && autoIds.has(curPid) });
+        const setupDue = trial.botSetupDueAt(team, { autoPilotIds: autoIds });
         if (setupDue !== null && setupDue <= nextAt) {
           trial.advanceBotSetup(team, nextAt, { autoPilotIds: autoIds });
           if (trial.lockedAttentionFor(team) === null && !trial.isTeamFailed(team)) {
@@ -360,7 +358,7 @@ const Bots = {
        bots gift when the gift window opens; place points when Stats Update or Graduation opens.
      onVoteStart: bots cast their ballots when Level 6 voting opens.
      onTick: Split Brief and Mirror bots advance scheduled actions as time passes.
-     onTickTo: Blind Build (Level 5), Bug Bash (Level 6) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
+     onTickTo: Blind Build (Level 5), Bug Bash (Level 6), Fallout Shelter (Level 1) and Gauntlet (Level 7) bots act up to a time Game gives (never past the deadline).
      onGift: bot receiver answers an incoming gift immediately using game.rng.
      onReadyCheck: bots ready at once when a Ready Check opens (zero Rng draws).
      Pass as new Game({ ..., hooks: Bots.hooks }) or Game.fromJSON(data, { hooks: Bots.hooks }). */
@@ -399,6 +397,7 @@ const Bots = {
     onTickTo(game, limit, inclusive) {
       Bots.blindBuild(game, limit, inclusive);
       Bots.bugBash(game, limit, inclusive);
+      Bots.shelter(game, limit, inclusive);
       Bots.gauntlet(game, limit, inclusive);
     },
     onGift(game, gift) {
@@ -422,7 +421,7 @@ const Bots = {
      deadline while the trial closes), so a slept game catches up exactly. */
   geekWeek(game, now) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
+    if (!(Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial) || !t.started || t.ranking) return;
     for (const p of game.players) {
       if (!p.isBot || p.isStuck() || p.idle) continue;
       let guard = 0;
@@ -433,8 +432,8 @@ const Bots = {
     }
   },
 
-  /* Level 5 Blind Build bots: the bot client hints the team's furthest-from-target slider each
-     time the 2 s cooldown ends; a bot builder answers a hint on their own section after a seeded
+  /* Level 5 Blind Build bots: the bot client hints the next slider in turn (every slider not yet
+     correct gets one hint before any gets a second) each time the 2 s cooldown ends; a bot builder answers a hint on their own section after a seeded
      2 to 5 s, closing a seeded 40% to 80% of the gap (20% wrong way). All pacing comes from
      BlindBuildTrial hashes, zero Rng draws. Applies every action due by `limit`, oldest first
      across all players (client hints schedule builder moves, so the interleaving matters).
@@ -442,7 +441,7 @@ const Bots = {
      between the before-twist and after-twist calls), so a slept game catches up exactly. */
   blindBuild(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
     const maxIter = Math.max(500, game.players.length * 100);
     let guard = 0;
     for (;;) {
@@ -464,7 +463,7 @@ const Bots = {
      oldest first; Game never passes a limit past the trial deadline. */
   bugBash(game, limit, inclusive = true) {
     const t = game.round && game.round.trial;
-    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
     const maxIter = Math.max(1000, game.players.length * 100);
     let guard = 0;
     for (;;) {
@@ -477,6 +476,31 @@ const Bots = {
       }
       if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
       t.botAct(best, bestAt);
+    }
+  },
+
+  /* Fallout Shelter bots (Level 1): each bot places the bags of its fixed
+     plan (good, gaps or decoy profile) one at a time on a seeded schedule, through
+     Game.shelterPlace like a player. All pacing comes from FalloutShelterTrial hashes, zero Rng
+     draws. Applies every placement due by `limit`, oldest first; Game never passes a limit past
+     the trial deadline. A refused placement stops that bot for this call (no retry loop). */
+  shelter(game, limit, inclusive = true) {
+    const t = game.round && game.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) || !t.started || t.ranking) return;
+    const stalled = new Set();
+    let guard = 0;
+    for (;;) {
+      if (++guard > Math.max(500, game.players.length * 20)) throw new Error("Fallout Shelter bot loop.");
+      let best = null, bestAt = Infinity;
+      for (const p of game.players) {
+        if (!p.isBot || p.isStuck() || p.idle || stalled.has(p)) continue;
+        const at = t.botDueAt(p);
+        if (at < bestAt) { bestAt = at; best = p; }
+      }
+      if (!best || (inclusive ? bestAt > limit : bestAt >= limit)) break;
+      const m = t.botNextMove(best);
+      const r = m ? game.shelterPlace(best, m.bag, m.turn, m.row, m.col) : { ok: false };
+      if (!r.ok) stalled.add(best);
     }
   },
 

@@ -47,7 +47,7 @@ function makeFixture(seed = 202) {
   g.advance(); // openFloor
   g.advance(); // trial
   const resTrial = g.switchTeam(players.a0, B);
-  g.closeSop();
+  g.closeShelter();
   g.payTrialCosts();
   g.advance(); // glitchReport
   const resGr = g.switchTeam(players.a0, B);

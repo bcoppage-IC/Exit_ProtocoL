@@ -154,7 +154,7 @@ console.log("-- A6. High Tea (Escape the Loop): one loop-free path to Done; ever
 {
   const C = BK.hightea.charts;
   expect("at least 3 flowcharts; the sponsor's opening is exact",
-    C.length >= 3 && BK.hightea.opening === "When I wrote my first SOP, I put in a step that never ends. A good procedure has no step that sends you in circles. If a step never ends, it doesn't belong.");
+    C.length >= 3 && BK.hightea.opening === "In the shelter, one bag never fit, no matter how you turned it. A procedure works the same way. If a step sends you in circles, it doesn't belong. Leave it out.");
   const rep = [];
   const ok = C.every(c => {
     const box = id => c.boxes.find(b => b.id === id);

@@ -5,7 +5,7 @@
    Order each level 1 to 6 (advance() moves to the next step):
      briefing:     no player actions (Attendance paused)             > advance
      openFloor:    sabotage*, gift*, answerGift*, switchTeam*           > advance (unanswered gifts expire)
-     trial:        setSopScore (Level 1) / Level 6: setPrompt (host only), startWriting, typeSubmission*, submit*,
+     trial:        each level's trial actions (Level 1: shelterPlace*, shelterPickUp*) / judged: setPrompt (host only), startWriting, typeSubmission*, submit*,
                    closeWriting (or early close), startVote + cast; then runTrial, payTrialCosts  > advance
      glitchReport: accuse*, endGlitchReport (auto after 30 s)  > advance
      giftWindow:   gift*, answerGift*                         > advance (unanswered gifts expire)
@@ -15,7 +15,7 @@
    The game also starts in intermission, before Level 1.
    startNextRound also gives the quiet heart buff (Part 6) to small teams.
    Level 7: startNextRound (briefing) > advance > graduation: place the 3 final points (autoPlacePoints after 60 s);
-   when everyone has locked in, the Graduation Gauntlet runs on the same step (8:30, rooms, buzzer) > results.
+   when everyone has locked in, the Graduation Gauntlet runs on the same step (10:00, rooms, buzzer) > results.
    Idle (Part 8): any missed Attendance check sets p.idle; any input (activity) clears it. Idle players take no
    optional actions (gifts, answering gifts, accusations, sabotage, votes); the rule classes refuse them.
    Trial costs are paid as normal. Their points are placed when the timer ends, like anyone else's. */
@@ -40,10 +40,11 @@ const STEP_NAME = { openFloor: "Open Floor", trial: "Trial", glitchReport: "Glit
                     giftWindow: "Gift window", lockIn: "Lock-in", statsUpdate: "Stats Update",
                     graduation: "Graduation", briefing: "Briefing", intermission: "Intermission" };
 
-// Steps where Attendance does not fire. Game pauses the Attendance timer for every player while in one,
-// and resumes it (fresh 60 s clock) on entering any other step. Applies to every level.
-// Briefing and intermission have no player input. Glitch Report and Stats Update end on their own (AUTO_ADVANCE).
-const PAUSED_STEPS = ["briefing", "intermission", "glitchReport", "statsUpdate"];
+// Steps where Attendance does not fire for any player. Game pauses Attendance for every player while in one,
+// and resumes it (fresh 60 s clock) when the paused state ends. Applies to every level.
+// Glitch Report and Stats Update end on their own (AUTO_ADVANCE). Briefing and Intermission run attendance
+// (idle-only misses) for unready players once the game is running, and pause per player on Ready.
+const PAUSED_STEPS = ["glitchReport", "statsUpdate"];
 
 // Steps that end on their own after this many seconds. The screen shows the countdown.
 // Glitch Report: anyone who has not accused skips. Stats Update: unplaced points are placed by the bot rule.
@@ -54,7 +55,7 @@ const GRADUATION_PLACE_SECONDS = 60;
 
 // Other step timers the engine runs when there is no host. The screen shows the countdown.
 // Gift window: 30 seconds.
-const STEP_SECONDS = { intermission: 90, openFloor: 90, sopTrial: 60, giftWindow: 30 };
+const STEP_SECONDS = { intermission: 90, openFloor: 90, giftWindow: 30 };
 
 // What must happen before advance() may leave each step.
 const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lockIn: "lockIn" };
@@ -63,7 +64,7 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
    Only these phases are timed; every other step waits for an explicit call (decided: untimed for now).
      intermission    the first one only, before Level 1     ends: startNextRound
      openFloor                                              ends: advance (unanswered gifts expire)
-     sop             Level 1 Trial, until the SOP is scored ends: closeSop (each board scored as it stands)
+     shelter         Level 1 Trial, 120 s Fallout Shelter   ends: closeShelter (never closes early)
      splitBrief      Level 2 Trial, until locked or 180 s   ends: closeSplitBrief (fires twist first if needed)
      mirrorLobby     Level 3 Trial, 30 s connect lobby      ends: closeMirrorLobby
      mirrorReveal    Level 3 Trial, 1 s crew reveal         ends: startMirrorShowtime
@@ -76,11 +77,11 @@ const REQUIRED = { trial: "payTrialCosts", glitchReport: "endGlitchReport", lock
      giftWindow                                             ends: closeGiftWindow (Lock-in, earnings)
      statsUpdate     after earnings                         ends: unplaced points by the bot rule, finishRound
      graduation      Level 7, placing the 3 final points    ends: unplaced points by the bot rule, the Gauntlet starts
-     gauntlet        Level 7, 510 s Graduation Gauntlet     ends: closeGauntlet (never closes early), results
+     gauntlet        Level 7, 600 s Graduation Gauntlet     ends: closeGauntlet (never closes early), results
    A timer that ends opens the next one from its own deadline (decided), so a game that slept
    catches up exactly as if it never stopped. */
 const TIMER_SECONDS = {
-  intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor, sop: STEP_SECONDS.sopTrial,
+  intermission: STEP_SECONDS.intermission, openFloor: STEP_SECONDS.openFloor,
   splitBrief: Trial.SplitBriefTrial.TRIAL_SECONDS,
   mirrorLobby: Trial.MirrorTrial.LOBBY_SECONDS,
   mirrorReveal: Trial.MirrorTrial.REVEAL_SECONDS,
@@ -88,7 +89,8 @@ const TIMER_SECONDS = {
   geekWeek: Trial.GeekWeekTrial ? Trial.GeekWeekTrial.TRIAL_SECONDS : 120,
   blindBuild: Trial.BlindBuildTrial ? Trial.BlindBuildTrial.TRIAL_SECONDS : 150,
   bugBash: Trial.BugBashTrial ? Trial.BugBashTrial.TRIAL_SECONDS : 150,
-  gauntlet: Trial.GauntletTrial ? Trial.GauntletTrial.LEVEL_SECONDS : 510,
+  shelter: Trial.FalloutShelterTrial ? Trial.FalloutShelterTrial.TRIAL_SECONDS : 120,
+  gauntlet: Trial.GauntletTrial ? Trial.GauntletTrial.LEVEL_SECONDS : 600,
   writing: Trial.JudgedTrial.WRITING_SECONDS, glitchReport: AUTO_ADVANCE_SECONDS.glitchReport,
   giftWindow: STEP_SECONDS.giftWindow, statsUpdate: AUTO_ADVANCE_SECONDS.statsUpdate, graduation: GRADUATION_PLACE_SECONDS,
 };
@@ -116,8 +118,8 @@ class Game {
     this._fastForwarding = false;
     this._timer = this._makeTimer(clock);
     this._ready = new ReadyCheck();
-    this.syncAttendance();   // starts in intermission: paused
     this._syncReady();
+    this.syncAttendance();   // starts in intermission before start(): paused
   }
 
   _makeTimer(clock) {
@@ -147,7 +149,7 @@ class Game {
   get timer() { return this._timer.current ? { ...this._timer.current } : null; }
   get running() { return this._timer.running; }
   now() { return this._timer.now(); }
-  start() { return this._timer.start(); }
+  start() { const t = this._timer.start(); this.syncAttendance(); return t; }
   /* Which timed phase should be running right now, or null. */
   timerName() {
     const s = this.step;
@@ -155,7 +157,6 @@ class Game {
     if (s === "openFloor" || s === "giftWindow") return s;
     if (s === "trial") {
       const t = this.round.trial;
-      if (t instanceof Trial.SopTrial && !this.didRun("runTrial")) return "sop";
       if (t instanceof Trial.SplitBriefTrial && !this.didRun("runTrial")) return "splitBrief";
       if (t instanceof Trial.MirrorTrial && !this.didRun("runTrial")) {
         if (t.phase === "lobby") return "mirrorLobby";
@@ -163,9 +164,10 @@ class Game {
         if (t.phase === "showtime") return "mirrorShowtime";
         return null;
       }
-      if (t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
-      if (t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
-      if (t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
+      if (Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial && !this.didRun("runTrial")) return "geekWeek";
+      if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial && !this.didRun("runTrial")) return "blindBuild";
+      if (Trial.BugBashTrial && t instanceof Trial.BugBashTrial && !this.didRun("runTrial")) return "bugBash";
+      if (Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial && !this.didRun("runTrial")) return "shelter";
       if (t instanceof Trial.JudgedTrial && t.writing === "open") return "writing";
       return null;
     }
@@ -184,6 +186,59 @@ class Game {
   timerView(now) {
     const cur = this._timer.current;
     return cur ? { name: cur.name, secondsLeft: this._timer.secondsLeft(now) } : null;
+  }
+  /* Pure read: earliest pending rule deadline { at, reason } when rules must act with no player
+     input, or null if nothing is pending. Rule deadlines only (never bot schedules; bots catch up
+     via onTickTo). Never mutates game state, save data, or Rng. Stable tie-break order. */
+  nextWakeAt(now = this.now()) {
+    if (this._ready.key && !this._readyActive().some(p => !this._ready.has(p.id))) {
+      return { at: now, reason: "readyCheckMet" };
+    }
+    let best = null;
+    const consider = (at, reason) => {
+      if (typeof at !== "number" || !Number.isFinite(at)) return;
+      if (!best || at < best.at) best = { at, reason };
+    };
+    const cur = this._timer.current;
+    if (cur && typeof cur.deadline === "number") {
+      consider(cur.deadline, "timer:" + cur.name);
+    }
+    if (this.step === "trial" && !this.didRun("runTrial")) {
+      const t = this.round && this.round.trial;
+      if (t instanceof Trial.SplitBriefTrial && !t.twistFired && t.twistDeadline != null) {
+        consider(t.twistDeadline, "splitBriefTwist");
+      }
+      if (this._isMirrorShowtimeActive()) {
+        const activeHumanIds = this._activeMirrorHumanIds();
+        for (const team of this.teams) {
+          if (t.isBotOnlyTeam(team) || t.isTeamFailed(team) || t.lockedAttentionFor(team) !== null) continue;
+          const setup = t.peekSetupDeadline(team, { activeHumanIds, now });
+          if (setup) consider(setup.at, setup.reason);
+          const danceAt = t.nextDanceDeadline(team, { activeHumanIds, includeSpawns: false });
+          if (danceAt != null) consider(danceAt, "mirrorDanceMiss");
+        }
+      }
+      if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial && t.started && !t.ranking && t.twistPendingAt != null) {
+        consider(t.twistPendingAt, "blindBuildTwist");
+      }
+    }
+    if (this.step === "graduation" && !this.over) {
+      const g = this._gauntletTrial();
+      if (g && g.started && !g.closed) {
+        const wildAt = g.wildPendingAt;
+        if (wildAt != null) {
+          consider(wildAt, wildAt === g.jvAt ? "gauntletWildJv" : "gauntletWildB");
+        }
+        const puzzleWake = g.nextPuzzleDeadline(now);
+        if (puzzleWake) consider(puzzleWake.at, puzzleWake.reason);
+      }
+    }
+    for (const p of this.players) {
+      if (p.isBot || p.isStuck() || this.attendancePausedFor(p)) continue;
+      const att = this.attendance.nextDeadline(p, now);
+      if (att) consider(att.at, att.reason);
+    }
+    return best;
   }
   _startSplitBrief() {
     const t = this.round && this.round.trial;
@@ -218,6 +273,7 @@ class Game {
     closed.push(...this._timer.tick(now));
     this._blindBuildClock(now);   // Level 5: runs to the tick time, capped at the trial deadline
     this._bugBashClock(now);      // Level 6: the same, for Bug Bash bots
+    this._shelterClock(now);      // Fallout Shelter: the same, capped at its deadline
     this._gauntletClock(now);     // Level 7: wild cards and Gauntlet bots, in time order, capped at the deadline
     this._checkTwist(now);
     if (this._isMirrorShowtimeActive()) {
@@ -243,7 +299,6 @@ class Game {
     switch (name) {
       case "intermission": this.startNextRound(); break;
       case "openFloor": this.advance(); break;
-      case "sop": this.closeSop(); break;
       case "splitBrief": this.closeSplitBrief(); break;
       case "mirrorLobby": this.closeMirrorLobby(); break;
       case "mirrorReveal": this.startMirrorShowtime(); break;
@@ -259,6 +314,12 @@ class Game {
         const end = this._timer.current ? this._timer.current.deadline : this.now();
         this._bugBashClock(Math.min(this.now(), end));
         this.closeBugBash();
+        break;
+      }
+      case "shelter": {      // catch up to the close time, never past the trial deadline
+        const end = this._timer.current ? this._timer.current.deadline : this.now();
+        this._shelterClock(Math.min(this.now(), end));
+        this.closeShelter();
         break;
       }
       case "writing": this.closeWriting(); break;
@@ -282,17 +343,26 @@ class Game {
   }
 
   /* True if this player's Attendance timer should be paused right now:
-     - a briefing or intermission (no input), or
-     - Graduation, once the player has no Round 7 points left to place (placed them all, or had 0 to place), or
-     - the game is over (results() ran). */
+     - the game is over (results() ran),
+     - Glitch Report or Stats Update (auto-advance steps),
+     - Level 0 Intermission before the game starts (intro), or Intermission after Level 7,
+     - this player already clicked Ready on the current Ready Check, or
+     - Graduation, once the player has no Round 7 points left to place (placed them all, or had 0 to place). */
   attendancePausedFor(p) {
+    if (this.over) return true;
     if (PAUSED_STEPS.includes(this.step)) return true;
+    if (this.step === "intermission" && ((this.level === 0 && !this.running) || this.level >= 7)) return true;
+    if (this._ready.key && this._ready.has(p.id)) return true;
     if (this.step === "graduation") {
       const g = this._gauntletTrial();
-      if (g && g.started) return this.over || g.finished(p);   // the Gauntlet: input counts until you finish
-      return this.over || p.earned === 0;
+      if (g && g.started) return g.finished(p);   // the Gauntlet: input counts until you finish
+      return p.earned === 0;
     }
     return false;
+  }
+  /* True when missed check-ins only set idle with no glitch (Briefing and Intermission). */
+  _attendanceIdleOnly() {
+    return this.step === "briefing" || this.step === "intermission";
   }
   /* Called on every step change, and for each player before every Attendance check
      (that is how Graduation notices points were placed). Resume gives a fresh 60 s clock. */
@@ -313,9 +383,10 @@ class Game {
   checkAttendance(now = this.now()) {
     const out = [];
     this.syncAttendance(now);
+    const idleOnly = this._attendanceIdleOnly();
     for (const p of this.players) {
       if (p.isBot) continue;
-      let r = this.attendance.check(p, now);
+      let r = this.attendance.check(p, now, { countMiss: !idleOnly });
       if (r.state === "missed") {
         p.idle = true;   // Part 8: any miss, counted or not; the next input clears it
         r = { ...r, ...this.attendanceMiss(p, r.counted) };
@@ -415,7 +486,10 @@ class Game {
   _syncReady() {
     if (this._fastForwarding) { this._ready.clear(); return; }
     const key = this._readyKey();
-    if (this._ready.openFor(key) && key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+    if (this._ready.openFor(key)) {
+      if (key && this.hooks.onReadyCheck) this.hooks.onReadyCheck(this);
+      this.syncAttendance();
+    }
   }
   _readyActive() { return this.players.filter(p => p.isActive()); }
   /* Every active player ready (0 active: advance at once). Runs the step's normal advance. */
@@ -435,6 +509,7 @@ class Game {
     if (p.idle) return { ok: false, reason: "Idle players cannot ready up." };
     if (this._ready.has(p.id)) return { ok: false, reason: "Already ready." };
     this._ready.add(p.id);
+    this.syncAttendance();
     const done = this._recheckReady();
     return { ok: true, advanced: !!done, result: done ? done.result : null };
   }
@@ -469,18 +544,21 @@ class Game {
     if (step === "trial" && this.round.trial instanceof Trial.JudgedTrial && !this.host) {
       if (!this.round.trial.writing) this.round.trial.startWriting({ host: this.host, prompts: this.prompts });
     }
-    if (step === "trial" && this.round.trial instanceof Trial.GeekWeekTrial) {
+    if (step === "trial" && Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
-    if (step === "trial" && this.round.trial instanceof Trial.BlindBuildTrial) {
+    if (step === "trial" && Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
-    if (step === "trial" && this.round.trial instanceof Trial.BugBashTrial) {
+    if (step === "trial" && Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial) {
       if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
     }
+    if (step === "trial" && Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial) {
+      if (!this.round.trial.started) this.round.trial.start(this.teams, this.now());
+    }
+    this._syncReady();
     this.syncAttendance();
     this.refreshTimer();
-    this._syncReady();
     if (step === "graduation") this._maybeStartGauntlet();
     return step;
   }
@@ -496,15 +574,15 @@ class Game {
       if (!trial.lobbyStarted) trial.startLobby(this.teams);
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.GeekWeekTrial) {
+    if (this.step === "trial" && Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.BlindBuildTrial) {
+    if (this.step === "trial" && Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
-    if (this.step === "trial" && trial instanceof Trial.BugBashTrial) {
+    if (this.step === "trial" && Trial.BugBashTrial && trial instanceof Trial.BugBashTrial) {
       if (!trial.started) trial.start(this.teams, this.now());
       this.refreshTimer();
     }
@@ -523,9 +601,9 @@ class Game {
       for (const p of this.players) if (!p.isStuck()) p.earned = Math.min(Economy.POINTS.final, p.roomLeft());
     }
     this.quietHeartBuff();
-    this.syncAttendance();   // briefing: paused
-    this.refreshTimer();
     this._syncReady();
+    this.syncAttendance();
+    this.refreshTimer();
     return this.round;
   }
 
@@ -597,9 +675,6 @@ class Game {
                 this.closeMirror({ showtimeSecondsLeft: 0 });
               }
               if (hasMixed && this.didRun("runTrial")) setBotPilot(true);
-            } else if (t instanceof Trial.SopTrial) {
-              if (timerIs("sop")) this._timer.closeAt(this._timer.current.deadline);
-              else this.closeSop();
             } else if (t instanceof Trial.SplitBriefTrial) {
               if (timerIs("splitBrief")) this._timer.closeAt(this._timer.current.deadline);
               else {
@@ -607,23 +682,29 @@ class Game {
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "splitBrief");
                 this.closeSplitBrief();
               }
-            } else if (t instanceof Trial.GeekWeekTrial) {
+            } else if (Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial) {
               if (timerIs("geekWeek")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 if (this.hooks.beforeClose) this.hooks.beforeClose(this, "geekWeek");
                 this.closeGeekWeek();
               }
-            } else if (t instanceof Trial.BlindBuildTrial) {
+            } else if (Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) {
               if (timerIs("blindBuild")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 this._blindBuildClock(this.now());
                 this.closeBlindBuild();
               }
-            } else if (t instanceof Trial.BugBashTrial) {
+            } else if (Trial.BugBashTrial && t instanceof Trial.BugBashTrial) {
               if (timerIs("bugBash")) this._timer.closeAt(this._timer.current.deadline);
               else {
                 this._bugBashClock(this.now());
                 this.closeBugBash();
+              }
+            } else if (Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) {
+              if (timerIs("shelter")) this._timer.closeAt(this._timer.current.deadline);
+              else {
+                this._shelterClock(this.now());
+                this.closeShelter();
               }
             } else if (t instanceof Trial.JudgedTrial) {
               if (!t.writing) {
@@ -687,10 +768,10 @@ class Game {
         if (p.attendanceResumeAt != null && p.attendanceResumeAt > now) p.attendanceResumeAt = now;
         if (p.attendanceMissAt != null && p.attendanceMissAt > now) p.attendanceMissAt = now;
       }
-      this.syncAttendance(now);
-      this.refreshTimer();
       this._fastForwarding = false;
       this._syncReady();
+      this.syncAttendance(now);
+      this.refreshTimer();
     }
     return this.round;
   }
@@ -745,71 +826,7 @@ class Game {
   }
 
   /* 2. Trial. The round's Trial ranks the teams; the top half win.
-     Level 1: the screen sets a team's SOP score (teams with none get a random score).
-     Level 6: players cast votes on startVote(), then runTrial. */
-  sop() {
-    this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.SopTrial)) throw new Error("This level has no SOP.");
-    return this.round.trial;
-  }
-  setSopScore(team, score) {
-    this.sop().setSopScore(team, score);
-  }
-  /* Level 1 in one call: score the team's SOP board, then rank every team.
-     built = the steps in board order. Returns { right, endlessOut, score, rank }. */
-  scoreSop(team, built, steps, endless) {
-    const out = this.sop().scoreSop(team, built, steps, endless, this.round, this.teams);
-    this.refreshTimer();
-    this._syncReady();
-    return out;
-  }
-  /* The team's shared SOP board (Level 1): the steps in board order. Any active teammate can edit it. */
-  sopBoard(team) {
-    return this.round && this.round.trial instanceof Trial.SopTrial
-      ? this.round.trial.sopBoard(this.round, team)
-      : Trial.SopTrial.sopBoard(this.round, team);
-  }
-  sopOrder() { return this.round && this.round.trial instanceof Trial.SopTrial ? this.round.trial.pileOrder(this.round.n) : []; }
-  setSopBoard(p, built) {
-    const why = this.wrongStep("trial") || (!(this.round.trial instanceof Trial.SopTrial) ? "This level has no SOP." : null);
-    if (why) return { ok: false, reason: why };
-    return this.round.trial.setSopBoard(this.round, p, this.teamOf(p), built);
-  }
-  canSubmitSop(p) {
-    const pl = this._resolvePlayer(p);
-    const team = pl ? this.teamOf(pl) : null;
-    return !!(team && Trial.SopTrial.canSubmit(this.sopBoard(team)));
-  }
-  /* Player clicks Submit SOP: saves/validates their team's SOP board only; never closes the SOP timer early. */
-  submitSop(p, built) {
-    const team = this.teamOf(p);
-    const why = this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.SopTrial) ? "This level has no SOP." : null) ||
-      (!team ? "No team for player." : null) ||
-      (p.idle ? "You are idle." : null);
-    if (why) return { ok: false, reason: why };
-    const board = built === undefined ? this.sopBoard(team) : built;
-    if (!Trial.SopTrial.canSubmit(board)) return { ok: false, reason: "Place at least one step before submitting." };
-    const res = this.round.trial.setSopBoard(this.round, p, team, board);
-    if (!res.ok) return res;
-    this.round.completed.add("submitSop");
-    return { ok: true, board: this.sopBoard(team).slice() };
-  }
-  /* The SOP timer ended (or the team submitted): every team with a player on it scores its board as it
-     stands (placing nothing scores 0); bot-only teams get a random score. Then the trial ranks the teams.
-     Results per team id: { right, endlessOut, score } in round.sopResults. */
-  closeSop() {
-    this.round.sopTimedOut = !this.didRun("submitSop");
-    const ranking = this.sop().closeSop(this.round, this.teams);
-    for (const t of this.teams) {
-      if (this.round.sopResults[t.id] && this.round.sopResults[t.id].endlessOut) {
-        for (const p of t.members) this.recordAnomaly(p, "loop");
-      }
-    }
-    this.refreshTimer();
-    this._syncReady();
-    return ranking;
-  }
+     Each level's trial has its own actions below (Level 1: Fallout Shelter, further down). */
   splitBrief() {
     this.mustBe("trial");
     if (!(this.round.trial instanceof Trial.SplitBriefTrial)) throw new Error("This level has no Split Brief.");
@@ -881,7 +898,7 @@ class Game {
   /* ----- Level 4 Geek Week (SQL keyword puzzles) ----- */
   geekWeek() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
+    if (!(Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial)) throw new Error("This level has no Geek Week trial.");
     return this.round.trial;
   }
   /* The 180 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
@@ -893,7 +910,7 @@ class Game {
   }
   _geekWeekWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
+      (!(Trial.GeekWeekTrial && this.round.trial instanceof Trial.GeekWeekTrial) ? "This level has no Geek Week trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   /* Submit one full attempt: tiles = bank indices in blank order for the player's current puzzle. */
@@ -922,7 +939,7 @@ class Game {
      the tie-break, bot flags, or other players' puzzles. */
   geekWeekView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.GeekWeekTrial)) return null;
+    if (!(Trial.GeekWeekTrial && t instanceof Trial.GeekWeekTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -967,7 +984,7 @@ class Game {
   /* ----- Level 5 Blind Build (client hints, builders move blind) ----- */
   blindBuild() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
+    if (!(Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial)) throw new Error("This level has no Blind Build trial.");
     return this.round.trial;
   }
   /* Level 5 clock: the twist is a rule, so Game fires it on its own clock, with or without bot
@@ -977,7 +994,7 @@ class Game {
      deadline: no bot action or twist happens after the 150 s run out. */
   _blindBuildClock(now) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial) || !t.started || t.ranking) return;
     now = Math.min(now, t.endsAt);
     const twistAt = t.twistPendingAt;
     if (twistAt != null && twistAt <= now) {
@@ -995,7 +1012,7 @@ class Game {
   }
   _blindBuildWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
+      (!(Trial.BlindBuildTrial && this.round.trial instanceof Trial.BlindBuildTrial) ? "This level has no Blind Build trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   /* A builder moves one slider of their own section. Values clamp to 0 to 250. */
@@ -1028,7 +1045,7 @@ class Game {
      targets (the design they built against). Never bot flags, exact scores, or other teams. */
   blindBuildView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BlindBuildTrial)) return null;
+    if (!(Trial.BlindBuildTrial && t instanceof Trial.BlindBuildTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -1077,6 +1094,9 @@ class Game {
       values: t.valuesFor(team),
       feed: t.feedFor(team),
       twist: t.twistFlag(team),
+      /* When the client changed their mind (game-clock ms), or null before: lets the screen gray
+         out hints sent before it. Never which section or setting moved. */
+      twistAt: t.twistAtFor(team),
       /* After close the design is revealed to everyone (a copy, like the client's). */
       ...(done ? { targets: t.targetsFor(team) } : {}),
     };
@@ -1084,7 +1104,7 @@ class Game {
   /* ----- Level 6 Bug Bash (find the bug, pick the fix) ----- */
   bugBash() {
     this.mustBe("trial");
-    if (!(this.round.trial instanceof Trial.BugBashTrial)) throw new Error("This level has no Bug Bash trial.");
+    if (!(Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial)) throw new Error("This level has no Bug Bash trial.");
     return this.round.trial;
   }
   /* Level 6 clock: bot fixes due by `now` act through the onTickTo hook (no twist). `now` is
@@ -1092,7 +1112,7 @@ class Game {
      the bots never act. */
   _bugBashClock(now) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial) || !t.started || t.ranking) return;
     if (this.hooks.onTickTo) this.hooks.onTickTo(this, Math.min(now, t.endsAt), true);
   }
   /* The 150 s timer ran out: rank the teams as the puzzles stand. The trial never closes early. */
@@ -1104,7 +1124,7 @@ class Game {
   }
   _bugBashWhy() {
     return this.wrongStep("trial") ||
-      (!(this.round.trial instanceof Trial.BugBashTrial) ? "This level has no Bug Bash trial." : null) ||
+      (!(Trial.BugBashTrial && this.round.trial instanceof Trial.BugBashTrial) ? "This level has no Bug Bash trial." : null) ||
       (this.didRun("runTrial") ? "The trial is closed." : null);
   }
   _bugBashPlayer(p) {
@@ -1144,7 +1164,7 @@ class Game {
      ranking with rounded scores only. */
   bugBashView(p) {
     const t = this.round && this.round.trial;
-    if (!(t instanceof Trial.BugBashTrial)) return null;
+    if (!(Trial.BugBashTrial && t instanceof Trial.BugBashTrial)) return null;
     const pl = this._resolvePlayer(p);
     const team = pl ? this.teamOf(pl) : null;
     if (!pl || !team) return null;
@@ -1188,7 +1208,94 @@ class Game {
       mine,
     };
   }
-  /* ----- Level 7 Graduation Gauntlet (rooms in order, settle, skip, buzzer, wild cards) ----- */
+  /* ----- Level 1 Fallout Shelter: pack the shelter floor with bags ----- */
+  shelter() {
+    this.mustBe("trial");
+    if (!(Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial)) throw new Error("This level has no Fallout Shelter trial.");
+    return this.round.trial;
+  }
+  /* Fallout Shelter clock: runs to `now`, capped at the trial deadline (start + 120 s). The
+     trial has no twist; bots act here through the onTickTo hook. With no hooks nothing acts. */
+  _shelterClock(now) {
+    const t = this.round && this.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial) || !t.started || t.ranking) return;
+    if (this.hooks.onTickTo) this.hooks.onTickTo(this, Math.min(now, t.endsAt), true);
+  }
+  /* The 120 s timer ran out: rank the teams as the floors stand. The trial never closes early. */
+  closeShelter() {
+    const ranking = this.shelter().close(this.round, this.teams);
+    this.refreshTimer();
+    this._syncReady();
+    return ranking;
+  }
+  _shelterPlayer(p) {
+    const why = this.wrongStep("trial") ||
+      (!(Trial.FalloutShelterTrial && this.round.trial instanceof Trial.FalloutShelterTrial) ? "This level has no Fallout Shelter trial." : null) ||
+      (this.didRun("runTrial") ? "The trial is closed." : null);
+    if (why) return { why };
+    const pl = this._resolvePlayer(p);
+    if (!pl) return { why: "Unknown player." };
+    if (pl.isStuck()) return { why: "Stuck players cannot act." };
+    if (pl.idle || !pl.isActive()) return { why: "Idle players cannot act." };
+    return { pl };
+  }
+  /* Place a bag (bag id, turn 0 to 3, row, col of the turned shape's top-left), or move it if it
+     is already on the floor. Refused after the trial deadline. */
+  shelterPlace(p, bag, turn, row, col) {
+    const { pl, why } = this._shelterPlayer(p);
+    if (why) return { ok: false, reason: why };
+    if (!pl.isBot) this.activity(pl);   // bots act on Game's clock; only a human's move counts as input
+    return this.round.trial.place(pl, bag, turn, row, col, this.now());
+  }
+  /* Pick up a placed bag. Refused after the trial deadline. */
+  shelterPickUp(p, bag) {
+    const { pl, why } = this._shelterPlayer(p);
+    if (why) return { ok: false, reason: why };
+    if (!pl.isBot) this.activity(pl);
+    return this.round.trial.pickUp(pl, bag, this.now());
+  }
+  /* Player-scoped read-only view of your own floor: grid size, blocked cells, tray (id, shape
+     cells, size per bag), placed bags, free and covered cell counts, time left, and whether you
+     can act. Before close it never names the decoy or holds the solution. After close it adds
+     your score, the decoy id, the solution layout, and the ranking with rounded scores. Never
+     another player's floor or bot flags. */
+  shelterView(p) {
+    const t = this.round && this.round.trial;
+    if (!(Trial.FalloutShelterTrial && t instanceof Trial.FalloutShelterTrial)) return null;
+    const pl = this._resolvePlayer(p);
+    const team = pl ? this.teamOf(pl) : null;
+    if (!pl || !team) return null;
+    const done = this.didRun("runTrial") || !!t.ranking;
+    const maxScore = Trial.FalloutShelterTrial.MAX_SCORE;
+    const ranking = done
+      ? (t.ranking || []).map(r => ({
+          place: r.place,
+          teamId: r.team.id,
+          teamName: r.team.name,
+          isMine: r.team === team,
+          shownScore: roundDisplayScore(r.score, maxScore),
+          won: r.won,
+        }))
+      : null;
+    const mine = ranking ? ranking.find(r => r.isMine) : null;
+    const own = t.started ? t.viewFor(pl, { done }) : null;
+    return {
+      done,
+      kind: "shelter",
+      level: this.level,
+      secondsLeft: this.running && !done ? Math.max(0, Math.ceil(this.secondsLeft() || 0)) : null,
+      timeSeconds: Trial.FalloutShelterTrial.TRIAL_SECONDS,
+      maxScore,
+      ...(own || {}),
+      canAct: !done && pl.isActive() && !(t.endsAt != null && this.now() > t.endsAt),
+      isIdle: !!pl.idle,
+      isStuck: pl.isStuck(),
+      teamWon: mine ? mine.won : !!team.won,
+      winnersCount: ranking ? Trial.winners(ranking.length) : 0,
+      ranking,
+      mine,
+    };
+  }  /* ----- Level 7 Graduation Gauntlet (rooms in order, settle, skip, buzzer, wild cards) ----- */
   _gauntletTrial() {
     const t = this.round && this.round.isFinal ? this.round.trial : null;
     return Trial.GauntletTrial && t instanceof Trial.GauntletTrial ? t : null;
@@ -1220,7 +1327,7 @@ class Game {
   }
   /* Level 7 clock: the wild cards are rules, so Game fires them on its own clock; bot actions due
      before each wild card act first (onTickTo), then it fires, then the rest act. `now` is capped
-     at the deadline: nothing happens after the 8:30 runs out. */
+     at the deadline: nothing happens after the 10:00 runs out. */
   _gauntletClock(now) {
     const g = this._gauntletTrial();
     if (!g || !g.started || g.closed) return;
@@ -1567,18 +1674,18 @@ class Game {
     });
   }
   mirrorMiss(playerOrId) { return this._mirrorCall(t => t.miss(playerOrId)); }
-  mirrorNextCable(teamOrId) { return this._mirrorCall(t => t.nextCable(teamOrId)); }
-  mirrorReturnCable(teamOrId, port) { return this._mirrorCall(t => t.returnCable(teamOrId, port)); }
+  mirrorNextCable(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextCable(teamOrId, playerOrId)); }
+  mirrorReturnCable(teamOrId, port, playerOrId = null) { return this._mirrorCall(t => t.returnCable(teamOrId, port, playerOrId)); }
   mirrorCableHit(playerOrId, port, opts) { return this._mirrorCall(t => t.cableHit(playerOrId, port, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId }); }
   mirrorCableMiss(playerOrId, port, opts) { return this._mirrorCall(t => t.cableMiss(playerOrId, port, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
-  mirrorNextSoundSpike(teamOrId) { return this._mirrorCall(t => t.nextSoundSpike(teamOrId)); }
-  mirrorNextSoundJitter(teamOrId) { return this._mirrorCall(t => t.nextSoundJitter(teamOrId)); }
+  mirrorNextSoundSpike(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextSoundSpike(teamOrId, playerOrId)); }
+  mirrorNextSoundJitter(teamOrId, playerOrId = null) { return this._mirrorCall(t => t.nextSoundJitter(teamOrId, playerOrId)); }
   mirrorSoundAdjust(playerOrId, delta, opts) { return this._mirrorCall(t => t.soundAdjust(playerOrId, delta, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorSoundHeld(playerOrId, opts) { return this._mirrorCall(t => t.soundHeld(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId }); }
   mirrorSoundFeedback(playerOrId, opts) { return this._mirrorCall(t => t.soundFeedback(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorMicTap(playerOrId, micNumber, opts) { return this._mirrorCall(t => t.micTap(playerOrId, micNumber, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorPickFile(playerOrId, fileIndexOrName, opts) { return this._mirrorCall(t => t.pickFile(playerOrId, fileIndexOrName, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
-  mirrorReshuffleDeck(teamOrId, opts) { return this._mirrorCall(t => t.reshuffleDeck(teamOrId, this._mirrorElapsedOpts(opts))); }
+  mirrorReshuffleDeck(teamOrId, opts, playerOrId = null) { return this._mirrorCall(t => t.reshuffleDeck(teamOrId, this._mirrorElapsedOpts(opts), playerOrId)); }
   mirrorAnswerQa(playerOrId, answerIndex, opts) { return this._mirrorCall(t => t.answerQa(playerOrId, answerIndex, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorTimeoutQa(playerOrId, opts) { return this._mirrorCall(t => t.timeoutQa(playerOrId, this._mirrorSetupOpts(playerOrId, opts)), { setupActor: playerOrId, checkAttention: true }); }
   mirrorWrapUp(playerOrId, opts = {}) { return this._mirrorCall(t => t.wrapUp(playerOrId, { ...this._mirrorSetupOpts(playerOrId, opts), ...this._mirrorLeftOpts(opts) }), { setupActor: playerOrId, checkClose: true }); }
@@ -1606,13 +1713,14 @@ class Game {
     const t = this.round && this.round.trial;
     if (!(t instanceof Trial.MirrorTrial)) return null;
     let team = null;
+    let player = null;
     if (this.teams.includes(playerOrId)) team = playerOrId;
-    else if (this.players.includes(playerOrId)) team = this.teamOf(playerOrId);
+    else if (this.players.includes(playerOrId)) { player = playerOrId; team = this.teamOf(playerOrId); }
     else {
-      const pl = this.players.find(p => p.id === playerOrId);
-      team = pl ? this.teamOf(pl) : this.teams.find(tm => tm.id === playerOrId) || null;
+      player = this.players.find(p => p.id === playerOrId) || null;
+      team = player ? this.teamOf(player) : this.teams.find(tm => tm.id === playerOrId) || null;
     }
-    return team ? t.setupViewFor(team, now) : null;
+    return team ? t.setupViewFor(team, now, player) : null;
   }
   mirrorDanceTeam(teamOrId) { const t = this.round && this.round.trial; return t instanceof Trial.MirrorTrial ? t.danceTeamState(teamOrId) : null; }
   mirrorDanceView(playerOrId, now = this.now()) { const t = this.round && this.round.trial; return t instanceof Trial.MirrorTrial ? t.danceViewFor(playerOrId, now) : null; }
@@ -1624,12 +1732,12 @@ class Game {
     const trial = this.round && this.round.trial;
     if (!trial || !team) return null;
     const done = this.didRun("runTrial") || !!trial.ranking;
-    const isSop = trial instanceof Trial.SopTrial;
     const isSplit = trial instanceof Trial.SplitBriefTrial;
     const isGeekWeek = Trial.GeekWeekTrial && trial instanceof Trial.GeekWeekTrial;
     const isBlindBuild = Trial.BlindBuildTrial && trial instanceof Trial.BlindBuildTrial;
     const isBugBash = Trial.BugBashTrial && trial instanceof Trial.BugBashTrial;
-    const maxScore = isSop ? Trial.SopTrial.MAX_SCORE : isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : Trial.MAX_BASE;
+    const isShelter = Trial.FalloutShelterTrial && trial instanceof Trial.FalloutShelterTrial;
+    const maxScore = isSplit ? Trial.SplitBriefTrial.MAX_SCORE : isGeekWeek ? Trial.GeekWeekTrial.MAX_SCORE : isBlindBuild ? Trial.BlindBuildTrial.MAX_SCORE : isBugBash ? Trial.BugBashTrial.MAX_SCORE : isShelter ? Trial.FalloutShelterTrial.MAX_SCORE : Trial.MAX_BASE;
     const ranking = done
       ? (trial.ranking || []).map(r => ({
           place: r.place,
@@ -1641,7 +1749,6 @@ class Game {
         }))
       : [];
     const mine = ranking.find(x => x.isMine) || null;
-    const sopStepCorrect = isSop && done ? this.sopBoard(team).map((step, i) => Trial.SopTrial.STEPS[i] === step) : [];
     return {
       done,
       kind: trial.kind,
@@ -1650,7 +1757,6 @@ class Game {
       shownScore: mine ? mine.shownScore : 0,
       winnersCount: Trial.winners(ranking.length),
       ranking,
-      sopStepCorrect,
     };
   }
   teamTrialResults(teamOrId) { const t = typeof teamOrId === "object" && teamOrId ? teamOrId : this.teams.find(x => x.id === teamOrId); return t ? { ...t.trialResults } : {}; }
@@ -1972,7 +2078,6 @@ class Game {
     const unplaced = this.players.find(p => !p.isStuck() && p.earned > 0);
     if (unplaced) throw new Error(unplaced.name + " has not placed their points.");
     this.once("finishRound");
-    this.syncAttendance();   // intermission: paused
     const gritBonus = [];
     for (const p of this.players) {
       if (p.isStuck()) continue;
@@ -1983,6 +2088,7 @@ class Game {
     this.round.gritBonus = gritBonus;
     this.refreshTimer();
     this._syncReady();
+    this.syncAttendance();
     return gritBonus;
   }
 
@@ -2127,9 +2233,6 @@ class Game {
       trialKind: r.trialKind,
       teamWon: !!team.won,
       trialPayment: r.trialPayments && r.trialPayments[pl.id] ? { ...r.trialPayments[pl.id] } : null,
-      sopTimedOut: !!r.sopTimedOut,
-      sopSubmitted: r.completed.has("submitSop"),
-      sopResult: r.sopResults && r.sopResults[team.id] ? { ...r.sopResults[team.id] } : null,
       ranking: (r.trial && r.trial.ranking ? r.trial.ranking : []).map(x => ({
         place: x.place,
         teamId: x.team.id,
@@ -2248,7 +2351,7 @@ class Game {
     return this.round.answerGift(g, accept);
   }
 
-  /* Anomalies (Step 9): per-player found anomaly ids ("L", "id", "loop"), never exposed on Game.board(). */
+  /* Anomalies (Step 9): per-player found anomaly ids ("L", "id"), never exposed on Game.board(). */
   recordAnomaly(p, id) {
     const pl = this._resolvePlayer(p);
     return pl ? pl.recordAnomaly(id) : false;
@@ -2290,7 +2393,7 @@ class Game {
 
   /* Level 7 exit (in progress): "win" or "lose" for one player, for the ending cutscenes. The one
      place the exit decision lives, so the win condition can change later. Today it uses the
-     existing graduation checks through Player.wins(): graduates (not Stuck, total 26 or more,
+     existing graduation checks through Player.wins(): graduates (not Stuck, total 23 or more,
      every attribute 2 or more) and not idle, or a completed second path. Once results() has run,
      the locked ending decides. Pure rules: reads only, no screen code, no time, no randomness.
      An unknown player gives null. */

@@ -565,8 +565,8 @@ console.log("-- 9. Empty board Lock In check (Step 10)");
   g.start();
   g.startNextRound(); // L1 briefing
   g.advance();        // L1 openFloor
-  g.advance();        // L1 sop
-  g.closeSop();
+  g.advance();        // L1 shelter
+  g.closeShelter();
   g.endTrial();
   g.endGlitchReport(); g.advance(); g.advance(); g.lockIn(); g.advance();
   g.computeEarnings(); g.placeAllRemaining(); g.finishRound();

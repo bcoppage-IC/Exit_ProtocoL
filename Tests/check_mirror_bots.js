@@ -110,7 +110,7 @@ console.log("-- 1. Hook wiring, no Game-to-Bots link, no MirrorParts duplication
     /advanceBotDance/.test(mirrorCode) &&
     /botSetupDueAt/.test(mirrorCode);
 
-  // Guard checks outside trial / on SopTrial / after MirrorTrial closes
+  // Guard checks outside trial / on the Level 1 shelter trial / after MirrorTrial closes
   const T = { now: 5000 };
   const gGuard = new Game({ teams: makeMirrorTeams({ humanTeams: 1, totalTeams: 2 }), rng: Rng.seeded(101), clock: () => T.now, hooks: Bots.hooks });
   gGuard.start();
@@ -120,7 +120,7 @@ console.log("-- 1. Hook wiring, no Game-to-Bots link, no MirrorParts duplication
   gGuard.advance();
   Bots.mirror(gGuard, T.now); // openFloor
   gGuard.advance();
-  Bots.mirror(gGuard, T.now); // SopTrial
+  Bots.mirror(gGuard, T.now); // Level 1 Fallout Shelter trial
 
   const closedCtx = startShowtimeWithBots(102, { humanTeams: 0, totalTeams: 2 });
   closedCtx.T.now = closedCtx.showStart + 75000;
@@ -238,17 +238,18 @@ console.log("-- 3. Bot setup steps run in order with ~30% hiccups (-3 attention)
   const exactTiming = Object.keys(expectedOrder).every(k => stepDoneAt[k] === expectedOrder[k]);
 
   expect(
-    "Bot setup runs cables/sound/mic/deck/qa/wrapUp at 4/10/16/22/28/34s and locks team score",
+    "Setup bots each run cables/sound/mic/deck/qa at the same time (4/10/16/22/28s), wrap up at 34s, and lock team score",
     noneBeforeFour &&
       exactTiming &&
+      st0.runs.length === 2 && st0.runs.every(r => r.stepIndex === 5) &&
       trial.isSetupWrappedUp(team0) &&
       g.didRun("runTrial") &&
-      st0.penalties === st0.botHiccups * 3 &&
+      st0.penalties === st0.botHiccups * 3 / st0.runs.length &&
       mr0 && !mr0.failed && mr0.score === MirrorTrial.score(mr0.attention),
     "seed=" + found.seed + ", hiccups=" + st0.botHiccups + ", att=" + mr0.attention.toFixed(2)
   );
 
-  // (b) Hiccup rate across 100 fixed seeds (500 non-wrapUp bot setup steps)
+  // (b) Hiccup rate across 100 fixed seeds (2 Setup bots x 5 steps each = 1000 bot setup steps)
   let checkedRuns = 0;
   let totalSteps = 0;
   let totalHiccups = 0;
@@ -267,8 +268,9 @@ console.log("-- 3. Bot setup steps run in order with ~30% hiccups (-3 attention)
     }
     const st = ctx.trial.setupTeamState(ctx.teams[0]);
     if (st.completedSteps.join(",") !== "cables,sound,mic,deck,qa" || !st.wrappedUp) badOrder = true;
-    if (st.penalties !== st.botHiccups * 3 || st.penaltiesAdded !== st.botHiccups * 3) badCost = true;
-    totalSteps += 5;
+    const perRun = st.botHiccups * 3 / st.runs.length;
+    if (st.penalties !== perRun || st.penaltiesAdded !== perRun) badCost = true;
+    totalSteps += 5 * st.runs.length;
     totalHiccups += st.botHiccups;
   }
   const hiccupRate = totalHiccups / totalSteps;
@@ -283,11 +285,11 @@ console.log("-- 3. Bot setup steps run in order with ~30% hiccups (-3 attention)
     return JSON.stringify(c.g.toJSON());
   };
   expect(
-    "Across 100 bot setup runs (500 steps), hiccup rate is ~30% and each hiccup costs 3 attention",
+    "Across 100 bot setup runs (1000 steps), hiccup rate is ~30%, each hiccup costs 3, and the team penalty is the average",
     checkedRuns === 100 &&
       !badOrder &&
       !badCost &&
-      hiccupRate >= 0.20 && hiccupRate <= 0.40 &&
+      totalSteps === 1000 && hiccupRate >= 0.25 && hiccupRate <= 0.35 &&
       runOnce(sampleSeed) === runOnce(sampleSeed),
     totalHiccups + "/" + totalSteps + " (" + (hiccupRate * 100).toFixed(1) + "%)"
   );
@@ -437,16 +439,16 @@ console.log("-- 6. Mixed team combining humans and bots (both turn orders)");
   const humSlot0 = slotsA[0].playerId;
   const botSlot1 = slotsA[1].playerId;
 
-  // Run 10s while human holds slot 0: setup stays on cables, bot dancer boosts
+  // Run 10s: the human has not started, while the bot does its own cables (4s) and sound (10s) at the same time.
   for (let s = 1; s <= 10; s++) {
     orderA.T.now = orderA.showStart + s * 1000;
     orderA.g.tick(orderA.T.now);
   }
-  const waitedForHuman = orderA.trial.setupStep(teamA) === "cables" &&
-    orderA.trial.setupCurrentPlayerId(teamA) === humSlot0 &&
+  const parallelStart = orderA.trial.setupStep(teamA, humSlot0) === "cables" &&
+    orderA.trial.setupStep(teamA, botSlot1) === "mic" &&
     orderA.trial.danceBoostFor(teamA) > 0;
 
-  // Human finishes slot 0 cleanly -> hands off to botSlot1 on deck (due 6s later, qa +6s, wrapUp +6s)
+  // Human plays all 5 of their own steps, then waits for the bot; the bot finishes at 28s and wraps up at 34s.
   for (const port of MirrorData.ports) orderA.g.mirrorCableHit(humSlot0, port);
   orderA.g.mirrorSoundHeld(humSlot0);
   for (let r = 0; r < MirrorData.mic.roundLengths.length; r++) {
@@ -455,16 +457,23 @@ console.log("-- 6. Mixed team combining humans and bots (both turn orders)");
       orderA.T.now = view.mic.hideAt;
       orderA.g.tick(orderA.T.now);
     }
-    for (const n of orderA.trial.micSequenceFor(teamA)) orderA.g.mirrorMicTap(humSlot0, n);
+    for (const n of orderA.trial.micSequenceFor(teamA, humSlot0)) orderA.g.mirrorMicTap(humSlot0, n);
   }
-  const handedToBot = orderA.trial.setupStep(teamA) === "deck" && orderA.trial.setupCurrentPlayerId(teamA) === botSlot1;
+  orderA.g.mirrorPickFile(humSlot0, MirrorData.files.find(f => f.correct).name);
+  for (let i = 0; i < MirrorData.qaItems.length; i++) {
+    orderA.g.mirrorAnswerQa(humSlot0, orderA.trial.currentQaFor(teamA, humSlot0).correctIndex);
+  }
+  const humanWaits = orderA.trial.setupStep(teamA, humSlot0) === "waiting" && !orderA.trial.isSetupAllDone(teamA);
+  let wrappedAt = null;
   for (let s = 18; s <= 40 && !orderA.g.didRun("runTrial"); s++) {
     orderA.T.now = orderA.showStart + s * 1000;
     orderA.g.tick(orderA.T.now);
+    if (wrappedAt === null && orderA.trial.isSetupWrappedUp(teamA)) wrappedAt = s;
   }
   expect(
-    "Human slot 0 -> Bot slot 1 handoff: bots wait for human, boost dance, then complete deck/qa/wrapUp",
-    waitedForHuman && handedToBot && orderA.trial.isSetupWrappedUp(teamA) && orderA.g.didRun("runTrial")
+    "Human and bot Setup players work at the same time; the bot wraps up 6 s after the last one finishes (34 s)",
+    parallelStart && humanWaits && wrappedAt === 34 && orderA.trial.isSetupWrappedUp(teamA) && orderA.g.didRun("runTrial"),
+    "wrappedAt=" + wrappedAt
   );
 
   // (b) Bot in Setup slot 0, Human in Setup slot 1 (+ 1 human dancer + 1 bot dancer)
@@ -477,6 +486,7 @@ console.log("-- 6. Mixed team combining humans and bots (both turn orders)");
   });
   const teamB = orderB.teams[0];
   const slotsB = orderB.trial.setupSlots(teamB);
+  const botSlot0 = slotsB[0].playerId;
   const humSlot1 = slotsB[1].playerId;
   const humDancerB = orderB.trial.dancerIdsFor(teamB)
     .map(id => teamB.members.find(m => m.id === id))
@@ -486,25 +496,35 @@ console.log("-- 6. Mixed team combining humans and bots (both turn orders)");
     orderB.T.now = orderB.showStart + s * 1000;
     orderB.g.tick(orderB.T.now);
   }
-  const stoppedAtHuman = orderB.trial.setupStep(teamB) === "deck" &&
-    orderB.trial.setupCurrentPlayerId(teamB) === humSlot1 &&
+  const botAheadHumanFree = orderB.trial.setupStep(teamB, botSlot0) === "qa" &&
+    orderB.trial.setupStep(teamB, humSlot1) === "cables" &&
+    orderB.trial.isSetupTurn(humSlot1) &&
     !orderB.g.didRun("runTrial");
 
   orderB.g.mirrorDanceHit(humDancerB.id, "perfect"); // +3 human dance boost
+  for (const port of MirrorData.ports) orderB.g.mirrorCableHit(humSlot1, port);
+  orderB.g.mirrorSoundHeld(humSlot1);
+  for (let r = 0; r < MirrorData.mic.roundLengths.length; r++) {
+    const view = orderB.g.mirrorSetupView(humSlot1);
+    if (view && view.mic.flashing && view.mic.hideAt !== null && orderB.T.now < view.mic.hideAt) {
+      orderB.T.now = view.mic.hideAt;
+      orderB.g.tick(orderB.T.now);
+    }
+    for (const n of orderB.trial.micSequenceFor(teamB, humSlot1)) orderB.g.mirrorMicTap(humSlot1, n);
+  }
   orderB.g.mirrorPickFile(humSlot1, MirrorData.files.find(f => f.correct).name);
   for (let i = 0; i < MirrorData.qaItems.length; i++) {
-    orderB.g.mirrorAnswerQa(humSlot1, orderB.trial.currentQaFor(teamB).correctIndex);
+    orderB.g.mirrorAnswerQa(humSlot1, orderB.trial.currentQaFor(teamB, humSlot1).correctIndex);
   }
   const wrapB = orderB.g.mirrorWrapUp(humSlot1);
   expect(
-    "Bot slot 0 -> Human slot 1 handoff: bot completes cables/sound/mic, waits for human, human dances & wraps up",
-    stoppedAtHuman &&
+    "Bot Setup player runs ahead on its own copy; the human is never blocked, finishes last, and wraps up",
+    botAheadHumanFree &&
       wrapB.ok && wrapB.closed === true &&
       orderB.g.didRun("runTrial") &&
       orderB.trial.dancerState(humDancerB.id).boost === 3
   );
 }
-
 console.log("-- 7. Idle human on auto-pilot (pre-lobby, mid-lobby, Attendance mid-showtime, and return)");
 {
   // (a) Idle before lobby: excluded by Team.active(), active bots complete cleanly
@@ -706,8 +726,9 @@ console.log("-- 8. Save and load mid-showtime with bots matches unbroken run ide
     zeroCtx.T.now = zeroCtx.showStart + s * 1000;
     zeroCtx.g.tick(zeroCtx.T.now);
   }
-  // 15 misses * 3 = 45 penalty -> exceeds max boost 45 + remaining base near ~55s
-  for (let i = 0; i < 15; i++) zeroCtx.g.mirrorCableMiss(zHum, "HDMI");
+  // 30 misses * 3 = 90 on the human's own copy -> team average (2 Setup players) at least 45,
+  // which exceeds max boost 45 + remaining base near ~55s
+  for (let i = 0; i < 30; i++) zeroCtx.g.mirrorCableMiss(zHum, "HDMI");
   const zeroSnapText = JSON.stringify(zeroCtx.g.toJSON());
   for (let s = 16; s <= 75 && !zeroCtx.g.didRun("runTrial"); s++) {
     zeroCtx.T.now = zeroCtx.showStart + s * 1000;

@@ -10,31 +10,35 @@ PASS  Crew split size 5 with 1 Stuck -> 4 active (2 setup, 2 dance)
 PASS  Crew split size 5 with 1 Stuck + 1 Idle -> 3 active (2 setup, 1 dance)
 PASS  Crew split size 4 with 2 Stuck -> 2 active (1 setup, 1 dance)
 PASS  Crew split size 3 with 2 Idle -> 1 active (1 setup, 0 dance)
--- 3. Setup step split (1, 2, 3 players) and seeded slot order
-PASS  Step split for 1 Setup player(s)  -> [["cables","sound","mic","deck","qa"]]
-PASS  Step split for 2 Setup player(s)  -> [["cables","sound","mic"],["deck","qa"]]
-PASS  Step split for 3 Setup player(s)  -> [["cables","sound"],["mic","deck"],["qa"]]
+-- 3. Every Setup player gets all 5 steps, and seeded slot order
+PASS  Each of 1 Setup player(s) gets all 5 steps and starts on cables at once  -> ["cables"]
+PASS  Each of 2 Setup player(s) gets all 5 steps and starts on cables at once  -> ["cables","cables"]
+PASS  Each of 3 Setup player(s) gets all 5 steps and starts on cables at once  -> ["cables","cables","cables"]
 PASS  Same seed repeats setup slot order and different seeds vary  -> distinct=19
--- 4. Step order, turn handoff, and results-based input (3-player + 2-player + 1-player)
-PASS  Cables enforces turn/step/port rules, +3 spark on miss, and advances to sound (slot 0)
-PASS  Sound feedback adds +4 and soundHeld advances to mic and hands turn to slot 1
-PASS  Mic enforces turn/range, adds +4 and regenerates on wrong tap, completes 3/4/5 rounds to deck (slot 1)
-PASS  Deck reshuffles, adds +6 on wrong file, blocks duplicate wrong pick, and advances to Q&A (slot 2)
-PASS  Q&A enforces turn, recovers 5 on right, adds 5 on wrong/timeout, and slot 2 wraps up once
+-- 4. Parallel steps on each player's own copy, averaged penalty, and wrap-up (3, 2, 1 players)
+PASS  Cables: every Setup player starts at once on their own copy, +3 spark, and only s0 moves on to sound  -> teamPenalty=1
+PASS  Sound: feedback adds +4, held moves s0 to mic; s1 reaches its own mic without waiting for s0
+PASS  Mic: range check, +4 and new sequence on a wrong tap, 3/4/5 rounds, then deck (s1 still on its own mic)
+PASS  Deck: reshuffles own copy only, +6 on wrong file, blocks duplicate wrong pick, no early wrap-up, then Q&A
+PASS  Q&A: recovers 5 on right, +5 on wrong/timeout; a finished player waits and cannot wrap up yet  -> Wait until every Setup player is done.
+PASS  Team penalty is the average (22, 0, 0 -> 22/3); wrap-up shows for every Setup player only when all are done
+PASS  The first wrap-up press (any Setup player, not only the last slot) ends setup; a second press is refused
 PASS  Q&A recovery clamps at 0 (3 penalty restored by 3, never negative)
-PASS  2-player Setup hands off from slot 0 to slot 1 after mic and wraps up on slot 1
+PASS  2-player Setup: both start at once, team penalty is the average (3, 4 -> 3.5), either player can wrap up  -> avg=3.5
+PASS  No Setup players on a team means 0 setup penalty
 -- 5. Seeded content picks (mic, deck reshuffle, Q&A order)
 PASS  Same seed yields identical mic/deck/Q&A content picks and different seeds vary  -> distinct=15
--- 6. Bot timing, 30% hiccup (-3), mixed human/bot handoff, and idle autopilot
-PASS  Bot setup follows milestones 4/10/16/22/28/34s, wraps up automatically, and repeats with same seed  -> penalties=9
-PASS  Bot hiccup rate across 200 seeds matches ~30% and costs 3 per hiccup  -> 306/1000 (30.6%)
-PASS  Mixed crew stops at human turn, rejects completeBotStep on non-bot, and hands off cleanly to bots
+-- 6. Bots run all 5 steps in parallel, 30% hiccup (-3), mixed crews, and idle autopilot
+PASS  Setup bots finish in parallel: each of 3 bots does all 5 steps at 4/10/16/22/28 s, one wraps up at 34 s, same seed repeats  -> penalties=5.00
+PASS  Bot hiccup rate across 200 seeds matches ~30% and costs 3 per hiccup  -> 919/3000 (30.6%)
+PASS  Mixed crew: bots do their own steps while the human works, wait for the human, then a bot wraps up 6 s later  -> dueWrap=51
 PASS  Idle human can complete setup via autoPilot
--- 7. MirrorTrial coordinator: showtime gate, setup actions, and bot setup
-PASS  MirrorTrial gates setup actions until startShowtime and routes full setup flow through coordinator
+-- 7. MirrorTrial coordinator: showtime gate, parallel setup actions, and wrap-up
+PASS  MirrorTrial gates setup until showtime; both Setup players start at once; the first wrap-up ends setup
 -- 8. Save and load (SetupCrew direct and MirrorTrial / Trial.fromJSON)
-PASS  SetupCrew.fromJSON produces plain data and continues identically after mid-mic reload
-PASS  MirrorTrial mid-showtime save/load restores setup state and continues identically
+PASS  SetupCrew save/load keeps every Setup player's own progress and continues identically
+PASS  An old one-copy Setup save loads with that progress for every Setup player
+PASS  MirrorTrial mid-showtime save/load restores every Setup player's progress and continues identically
 -- 9. Seeded Cables bag, Sound spikes & jitter, and mid-trial save/load
 PASS  SetupCrew nextCable/returnCable repeat on same seed, vary across seeds, return missed ports, and filter connected ports  -> distinct=15
 PASS  SetupCrew nextSoundSpike/nextSoundJitter stay in bounds without -0, repeat on seed, and vary  -> distinct=20
@@ -44,4 +48,4 @@ PASS  SetupCrew deadlines fire Sound hold/feedback, Mic flash hide, Deck reshuff
 -- 11. Idle human Setup actions rejected while bot auto-pilot runs (Step 10)
 PASS  Idle human Setup actions are rejected with no penalty and no attention change, while bot auto-pilot still wraps up  -> all 10 rejected + autoPilot wrapped
 
-34 passed, 0 failed.
+38 passed, 0 failed.

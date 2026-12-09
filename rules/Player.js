@@ -23,7 +23,7 @@ const STATUS_KEYS = ["glitches", "idle", "attendancePending"];
 const PATH_KEYS = ["pathProgress", "pathDone", "locked"];
 const WALLET_KEYS = ["earned", "draft", "placedThisRound", "skimUsed", "cashOutUsed", "cashedOutThisRound"];
 const PART_KEYS = ["attrs", ...STATUS_KEYS, ...PATH_KEYS, ...WALLET_KEYS, "anomalies", "look"];
-const ANOMALIES = Object.freeze(["L", "id", "loop"]);
+const ANOMALIES = Object.freeze(["L", "id"]);
 const LOOK_LIMITS = Object.freeze({
   body: 2, skin: 10, hair: 12, hairC: 10,
   top: 10, topS: 5, bot: 6, botS: 3,

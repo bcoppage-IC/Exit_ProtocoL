@@ -284,6 +284,6 @@ class BugBashTrial extends Trial {
   }
 }
 
-Trial.register("bugBash", BugBashTrial);
+Trial.register("bugBash", BugBashTrial, "BugBashTrial");
 
 export { BugBashTrial };

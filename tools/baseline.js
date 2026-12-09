@@ -30,6 +30,8 @@ const TESTS = [
   "check_blind_build",
   "check_bug_bash",
   "check_bug_bash_bank",
+  "check_shelter_bank",
+  "check_shelter",
   "check_team_count",
   "check_team_switch",
   "check_level7",
@@ -37,8 +39,11 @@ const TESTS = [
   "check_gauntlet_puzzles",
   "check_screen_rules",
   "check_rules_guard",
+  "check_rules_class_guard",
+  "check_next_wake",
+  "check_actor",
 ];
-const NO_SNAPSHOT = new Set(["check_bundle", "check_team_count", "check_team_switch", "check_screen_rules", "check_rules_guard"]);
+const NO_SNAPSHOT = new Set(["check_bundle", "check_team_count", "check_team_switch", "check_screen_rules", "check_rules_guard", "check_rules_class_guard", "check_next_wake", "check_actor", "check_shelter_bank", "check_shelter"]);
 
 function runTest(name) {
   const file = path.join("Tests", name + ".js");

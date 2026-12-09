@@ -7,9 +7,13 @@ const path = require("path");
 const ROOT = path.join(__dirname, "..");
 
 const REQUIRED_SCREEN_FILES = [
+  "game-content.js",
+  "effects.js",
+  "trial-registry.js",
   "game.js",
   "world-map.js",
   "pixel-art.js",
+  "sound.js",
   "board.js",
   "switch-view.js",
   "attendance-view.js",
@@ -20,14 +24,18 @@ const REQUIRED_SCREEN_FILES = [
   "geekweek-view.js",
   "blindbuild-view.js",
   "bugbash-view.js",
+  "shelter-view.js",
+  "online-state-sig.js",
   "exit-cutscenes.js",
   "judged-view.js",
+  "gauntlet-view.js",
+  "gauntlet-puzzles-view.js",
   "pages/vote-test.js",
 ];
 
 /* Non-screen .js files in repo root or pages/ that should not be scanned.
    Each entry: { file: "relative/path.js", reason: "one-line reason" } */
-const EXCLUDED_FILES = [];
+const EXCLUDED_FILES = [{ file: "net-client.js", reason: "Network client proxy layer (not a screen file)." }];
 
 /* Named allowlist (no line numbers). Each entry names file, function/helper, rule, and a one-line reason. */
 const ALLOWLIST = [

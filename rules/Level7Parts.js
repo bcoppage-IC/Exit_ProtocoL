@@ -8,7 +8,7 @@
    no reward. Pressing the buzzer (after rooms 1 to 6, before the deadline) finishes the player and
    decides the outcome at that moment: "win" if they pass the graduation checks, else "lose".
    A completed secret path replaces the graduation checks only at the buzzer. Anyone not finished
-   when the 8:30 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
+   when the 10:00 timer runs out finishes with "lose", even with a completed secret path. Wild cards hit every active, unfinished player at fixed times: JV (5
    pop-ups, one a trap whose fake close spawns 2 more; nothing else works while one is open) and B
    (scatter to another room, any open puzzle closes but keeps its progress, then a +2 or -2 coin
    the player must place before anything else). Finished players are ghosts (crown or halo).
@@ -130,6 +130,23 @@ class GauntletTrial extends Trial {
     if (!this.#jvFired) return this.jvAt;
     if (!this.#bFired) return this.bAt;
     return null;
+  }
+  /* Pure read: earliest pending puzzle deadline among active, unfinished human players, or null. */
+  nextPuzzleDeadline(now = null) {
+    if (!this.#started || this.#closed) return null;
+    let best = null;
+    for (const [p, st] of this.#state) {
+      if (p.isBot || st.finished || st.pending != null || p.isStuck() || !p.isActive()) continue;
+      const pz = st.puzzles[st.cur];
+      if (!pz || typeof pz.nextDeadline !== "function") continue;
+      const at = pz.nextDeadline(now);
+      if (typeof at !== "number" || !Number.isFinite(at)) continue;
+      if (!best || at < best.at) {
+        const reason = pz.constructor && pz.constructor.kind === "eavesdrop" ? "kitchenFlash" : "gauntletPuzzle";
+        best = { at, reason };
+      }
+    }
+    return best;
   }
   setBotProfile(name) { this.#profile = GAUNTLET.BOT_PROFILES[name] ? name : null; }
 
@@ -587,6 +604,6 @@ class GauntletTrial extends Trial {
   }
 }
 
-Trial.register("gauntlet", GauntletTrial);
+Trial.register("gauntlet", GauntletTrial, "GauntletTrial");
 
 export { GauntletTrial };

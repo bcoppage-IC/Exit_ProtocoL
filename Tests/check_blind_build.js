@@ -466,20 +466,17 @@ console.log("-- 7. Bots play through hooks only, on seeded pacing");
 
   expect("Bot clients hint as soon as the trial opens", teams.slice(1).every(tm => t.feedFor(tm).length >= 1),
     teams.map(tm => t.feedFor(tm).length).join(","));
+  const firstHints = (tr, tms) => tms.map(tm => { const f = tr.feedFor(tm)[0]; return f ? f.sectionId + "|" + f.setting + "|" + f.word : "none"; }).join(",");
   let firstOk = true;
   for (const tm of teams.slice(1)) {
     const targets = t.targetsFor(tm);
-    let best = null;
-    for (const sec of Object.keys(targets)) {
-      for (const st of Object.keys(targets[sec])) {
-        const d = Math.abs(BLIND_BUILD.SLIDER_START - targets[sec][st]);
-        if (!best || d > best.d) best = { sec, st, d };
-      }
-    }
     const f = t.feedFor(tm)[0];
-    if (!f || f.sectionId !== best.sec || f.setting !== best.st || f.word !== BlindBuildTrial.wordFor(best.d)) firstOk = false;
+    if (!f || !targets[f.sectionId] || !(f.setting in targets[f.sectionId]) ||
+      f.word !== BlindBuildTrial.wordFor(Math.abs(BLIND_BUILD.SLIDER_START - targets[f.sectionId][f.setting]))) firstOk = false;
   }
-  expect("The first hint names the slider furthest from its target", firstOk);
+  expect("The first hint names one of the team's sliders with its true distance word", firstOk);
+  const again = mkGame(47, [0]), tAgain = openTrial(again.g);
+  expect("Same seed gives the same first hints", firstHints(tAgain, again.teams.slice(1)) === firstHints(t, teams.slice(1)), firstHints(t, teams.slice(1)));
 
   const rngBefore = g.rng.getState();
   runTicks(g, clock, 30);
@@ -512,6 +509,129 @@ console.log("-- 7. Bots play through hooks only, on seeded pacing");
   nh7.clock.now += 100000; nh7.g.tick(nh7.clock.now);
   expect("Without hooks: the twist fired anyway (rule, not bots)", nh7.teams.every(tm => t2.twistFlag(tm) === true));
   expect("Without hooks, the timer still closes and ranks the trial", nh7.g.didRun("runTrial") && !!t2.ranking);
+}
+
+console.log("-- 7b. The bot client takes turns across the sliders");
+{
+  const keyOf = f => f.sectionId + "|" + f.setting;
+  /* Before every bot client hint, note which sliders are not yet correct (within 5) and the feed
+     so far; after it, check the slider the client picked against the turn rules. */
+  const watchTurns = t => {
+    const rec = { hints: 0, withCorrect: 0, repeat: [], wait: [], correct: [] };
+    const real = t.botAct.bind(t);
+    t.botAct = (p, at) => {
+      if (t.roleOf(p) !== "client") return real(p, at);
+      const tm = t.teamOf(p);
+      const values = t.valuesFor(tm), targets = t.targetsFor(tm);
+      const all = [], open = new Set();
+      for (const sec of Object.keys(targets)) {
+        for (const s of Object.keys(targets[sec])) {
+          const k = sec + "|" + s;
+          all.push(k);
+          if (BlindBuildTrial.wordFor(Math.abs(values[sec][s] - targets[sec][s])) !== "correct") open.add(k);
+        }
+      }
+      const pool = open.size ? [...open] : all;
+      const feed = t.feedFor(tm);
+      const last = new Map();
+      feed.forEach((f, i) => last.set(keyOf(f), i));
+      const lastOf = k => (last.has(k) ? last.get(k) : -1);
+      const r = real(p, at);
+      if (!r.ok) return r;
+      rec.hints++;
+      if (open.size < all.length) rec.withCorrect++;
+      const k = r.sectionId + "|" + r.setting;
+      const prev = feed.length ? keyOf(feed[feed.length - 1]) : null;
+      if (k === prev && pool.some(x => x !== k)) rec.repeat.push(tm.id + " " + k + " @" + feed.length);
+      if (pool.some(x => x !== k && lastOf(x) < lastOf(k))) rec.wait.push(tm.id + " " + k + " @" + feed.length);
+      if (open.size && !open.has(k)) rec.correct.push(tm.id + " " + k + " @" + feed.length);
+      return r;
+    };
+    return rec;
+  };
+
+  // Full trials with hooks: 3 team sizes, several seeds, through the twist to the close.
+  const recs = [];
+  for (const [seed, per] of [[81, 3], [82, 4], [83, 5], [84, 4], [85, 5]]) {
+    const x = mkGame(seed, [], per), tx = openTrial(x.g);
+    const rec = watchTurns(tx);
+    runTicks(x.g, x.clock, 160);
+    recs.push(rec);
+  }
+  const sum = f => recs.reduce((a, r) => a + f(r), 0);
+  expect("Full trials: bot clients sent hints", sum(r => r.hints) > 100, sum(r => r.hints) + " hints");
+  expect("Never the same slider twice in a row while another slider is not yet correct", sum(r => r.repeat.length) === 0, recs.flatMap(r => r.repeat).slice(0, 3).join("; "));
+  expect("Every eligible slider gets a hint before any slider gets a second", sum(r => r.wait.length) === 0, recs.flatMap(r => r.wait).slice(0, 3).join("; "));
+  expect("Correct sliders are skipped while any slider is not yet correct", sum(r => r.correct.length) === 0, recs.flatMap(r => r.correct).slice(0, 3).join("; "));
+  expect("Some hints were picked while a slider was already correct (the skip rule was exercised)", sum(r => r.withCorrect) > 0, sum(r => r.withCorrect) + " hints");
+
+  // Forced cases: no hooks, so only the bot client acts (called directly), sliders set by hand.
+  const nh = mkNoHooks(86), tn = openTrial(nh.g), tm = nh.teams[0];
+  const c = clientOn(tn, tm), bs = buildersOn(tn, tm);
+  const rngBefore = JSON.stringify(nh.g.rng.getState());
+  let at = nh.clock.now;
+  const hint = () => { const r = tn.botAct(c, at); at += BLIND_BUILD.COOLDOWN_SECONDS * 1000; return r.ok ? r.sectionId + "|" + r.setting : "fail: " + r.reason; };
+  const keys = bs.flatMap(b => BLIND_BUILD.SETTINGS.map(s => tn.sectionOf(b).id + "|" + s));
+  /* Every slider correct except the keys in `keep` (those go back to the start value). */
+  const setAllBut = keep => {
+    const targets = tn.targetsFor(tm);
+    for (const b of bs) {
+      const sec = tn.sectionOf(b).id;
+      for (const s of BLIND_BUILD.SETTINGS) tn.setSlider(b, s, keep.includes(sec + "|" + s) ? BLIND_BUILD.SLIDER_START : targets[sec][s]);
+    }
+  };
+  const noRepeat = list => list.every((k, i) => i === 0 || k !== list[i - 1]);
+  const round1 = Array.from({ length: keys.length }, hint);
+  expect("Nothing correct: the first " + keys.length + " hints cover every slider once", new Set(round1).size === keys.length && round1.every(k => keys.includes(k)), round1.join(","));
+  const round2 = Array.from({ length: keys.length }, hint);
+  expect("The next " + keys.length + " hints cover every slider once again, in the same turn order", round2.join(",") === round1.join(","), round2.join(","));
+  const two = [round1[3], round1[6]];
+  setAllBut(two);
+  const r2 = Array.from({ length: 6 }, hint);
+  expect("Two sliders not yet correct: hints alternate between those two only", r2.every(k => two.includes(k)) && noRepeat(r2), r2.join(","));
+  setAllBut([round1[5]]);
+  const r1 = Array.from({ length: 3 }, hint);
+  expect("Only one slider not yet correct: it may be hinted again and again", r1.every(k => k === round1[5]), r1.join(","));
+  setAllBut([]);
+  const rAll = Array.from({ length: keys.length }, hint);
+  expect("Every slider correct: the client turns through all of them, never twice in a row", new Set(rAll).size === keys.length && noRepeat([r1[r1.length - 1], ...rAll]), rAll.join(","));
+  expect("Turn-taking hints cost zero Rng draws", JSON.stringify(nh.g.rng.getState()) === rngBefore);
+
+  const z = mkGame(87, []), tz = openTrial(z.g);
+  const zBefore = JSON.stringify(z.g.rng.getState());
+  runTicks(z.g, z.clock, 85);   // every bot hint and move up to just before the 90 s twist
+  expect("85 s of bot play with turn-taking costs zero Rng draws", JSON.stringify(z.g.rng.getState()) === zBefore && z.teams.every(t2 => tz.feedFor(t2).length > 20));
+
+  // Save and load mid-trial: the reloaded game takes the same turns as the one that kept going.
+  const A = mkGame(88, []), tA = openTrial(A.g);
+  runTicks(A.g, A.clock, 40);
+  const saved = JSON.parse(JSON.stringify(A.g.toJSON()));
+  const clockB = { now: A.clock.now };
+  const B = Game.fromJSON(saved, { hooks: Bots.hooks, tick: false, clock: () => clockB.now });
+  const tB = B.round.trial;
+  const nextOf = (tr, tms) => tms.map(t2 => JSON.stringify(tr.nextBotHint(t2))).join(",");
+  expect("After a load, the next slider in turn is the same", nextOf(tB, B.teams) === nextOf(tA, A.teams), nextOf(tA, A.teams));
+  const recB = watchTurns(tB);
+  runTicks(A.g, A.clock, 120);
+  runTicks(B, clockB, 120);
+  const feeds = (tr, tms) => tms.map(t2 => JSON.stringify(tr.feedFor(t2))).join("|");
+  expect("Saved at 40 s: the reloaded game sends exactly the same hints as the one that kept going", feeds(tB, B.teams) === feeds(tA, A.teams));
+  expect("After the load: no repeats and no skipped turns", recB.hints > 0 && recB.repeat.length === 0 && recB.wait.length === 0 && recB.correct.length === 0,
+    recB.hints + " hints; " + [...recB.repeat, ...recB.wait, ...recB.correct].slice(0, 2).join("; "));
+  expect("The save holds no new turn-order field (the feed and seed are enough)", !JSON.stringify(saved).includes("turn"));
+
+  // twistAt in the builder view: null before the change of mind, the change time after.
+  const v = mkGame(89, [0, 1, 2, 3]), tv = openTrial(v.g), start = v.clock.now;
+  const b = buildersOn(tv, v.teams[0])[0];
+  const bv0 = v.g.blindBuildView(b);
+  expect("Builder view: twistAt is null before the change of mind", "twistAt" in bv0 && bv0.twistAt === null);
+  v.clock.now += 95000; v.g.tick(v.clock.now);
+  const bv1 = v.g.blindBuildView(b), bjson1 = JSON.stringify(bv1);
+  expect("Builder view: twistAt is the change time (start + 90 s) after it fires",
+    bv1.twist === true && bv1.twistAt === start + BLIND_BUILD.TWIST_AFTER_SECONDS * 1000 && bv1.twistAt === tv.twistDeadline, bv1.twistAt - start);
+  expect("Builder view after the change: still no targets and nothing about what moved",
+    !bjson1.includes("targets") && !bjson1.includes("twistPick") && !/moved|pick/i.test(bjson1) &&
+    Object.keys(bv1).sort().join(",") === Object.keys(bv0).sort().join(","), Object.keys(bv1).join(","));
 }
 
 console.log("-- 8. Save and load mid-trial");

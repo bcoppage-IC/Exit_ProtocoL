@@ -74,25 +74,39 @@ function setDancersIdle(g, teams, idle) {
   }
 }
 
+/* Move the clock past the latest mic flash among these Setup players (they flash at the same time in lockstep). */
+function waitMicFlash(g, ids, T) {
+  if (!T) return;
+  let until = null;
+  for (const id of ids) {
+    const v = g.mirrorSetupView(id);
+    if (v && v.mic.flashing && v.mic.hideAt !== null && T.now < v.mic.hideAt) until = Math.max(until === null ? 0 : until, v.mic.hideAt);
+  }
+  if (until !== null) {
+    T.now = until;
+    g.tick(T.now);
+  }
+}
+
+/* Every Setup player of the team plays their own 5 steps in lockstep with no mistakes; the first one wraps up. */
 function playSetupCleanlyThroughGame(g, team, T = null) {
   const tr = g.mirror();
-  const pid = () => tr.setupCurrentPlayerId(team);
-  for (const port of MirrorData.ports) g.mirrorCableHit(pid(), port);
-  g.mirrorSoundHeld(pid());
+  const ids = tr.setupSlots(team).map(s => s.playerId);
+  for (const id of ids) {
+    const have = g.mirrorSetupView(id).cables.connected;
+    for (const port of MirrorData.ports) if (!have.includes(port)) g.mirrorCableHit(id, port);
+  }
+  for (const id of ids) g.mirrorSoundHeld(id);
   for (let r = 0; r < MirrorData.mic.roundLengths.length; r++) {
-    const view = g.mirrorSetupView(team);
-    if (T && view && view.mic.flashing && view.mic.hideAt !== null && T.now < view.mic.hideAt) {
-      T.now = view.mic.hideAt;
-      g.tick(T.now);
-    }
-    for (const n of tr.micSequenceFor(team)) g.mirrorMicTap(pid(), n);
+    waitMicFlash(g, ids, T);
+    for (const id of ids) for (const n of tr.micSequenceFor(team, id)) g.mirrorMicTap(id, n);
   }
   const okFile = MirrorData.files.find(f => f.correct).name;
-  g.mirrorPickFile(pid(), okFile);
+  for (const id of ids) g.mirrorPickFile(id, okFile);
   for (let i = 0; i < MirrorData.qaItems.length; i++) {
-    g.mirrorAnswerQa(pid(), tr.currentQaFor(team).correctIndex);
+    for (const id of ids) g.mirrorAnswerQa(id, tr.currentQaFor(team, id).correctIndex);
   }
-  return g.mirrorWrapUp(pid());
+  return g.mirrorWrapUp(ids[0]);
 }
 
 console.log("-- 1. Timer constants, guards, and no Math.random or hardcoded team names");
@@ -126,7 +140,7 @@ console.log("-- 1. Timer constants, guards, and no Math.random or hardcoded team
   const blockedBeforeTrial = g.mirrorConnect(teams[0].members[0].id);
 
   g.advance(); // openFloor
-  g.advance(); // trial (Level 1 SopTrial)
+  g.advance(); // trial (Level 1 Fallout Shelter)
   let threwWrongTrial = false;
   try { g.closeMirrorLobby(); } catch (e) { threwWrongTrial = /no Mirror trial/i.test(e.message); }
   const blockedWrongTrial = g.mirrorCableHit(teams[0].members[0].id, "HDMI");
@@ -334,34 +348,30 @@ console.log("-- 5. Setup/Dance Game pass-throughs and partial/full human wrap-up
   T.now += 5250;
   g.tick(T.now);
 
-  const pid0 = () => trial.setupCurrentPlayerId(teams[0]);
-  const advancePastMicFlash = () => {
-    const view = g.mirrorSetupView(teams[0]);
-    if (view && view.mic.flashing && view.mic.hideAt !== null && T.now < view.mic.hideAt) {
-      T.now = view.mic.hideAt;
-      g.tick(T.now);
-    }
-  };
-  const rCableMiss = g.mirrorCableMiss(pid0(), "HDMI"); // +3
-  for (const port of MirrorData.ports) g.mirrorCableHit(pid0(), port);
-  const rSoundFb = g.mirrorSoundFeedback(pid0()); // +4
-  g.mirrorSoundHeld(pid0());
-  advancePastMicFlash();
-  const firstMicSeq = trial.micSequenceFor(teams[0]);
-  const rMicWrong = g.mirrorMicTap(pid0(), (firstMicSeq[0] % MirrorData.mic.count) + 1); // +4
+  // Both Setup players make the same mistakes on their own copies, in lockstep (each 22, average 22).
+  const ids0 = trial.setupSlots(teams[0]).map(s => s.playerId);
+  const each = fn => ids0.map(fn);
+  const rCableMiss = each(id => g.mirrorCableMiss(id, "HDMI"))[0]; // +3
+  each(id => { for (const port of MirrorData.ports) g.mirrorCableHit(id, port); });
+  const rSoundFb = each(id => g.mirrorSoundFeedback(id))[0]; // +4
+  each(id => g.mirrorSoundHeld(id));
+  waitMicFlash(g, ids0, T);
+  const rMicWrong = each(id => g.mirrorMicTap(id, (trial.micSequenceFor(teams[0], id)[0] % MirrorData.mic.count) + 1))[0]; // +4
   for (let r = 0; r < MirrorData.mic.roundLengths.length; r++) {
-    advancePastMicFlash();
-    for (const n of trial.micSequenceFor(teams[0])) g.mirrorMicTap(pid0(), n);
+    waitMicFlash(g, ids0, T);
+    each(id => { for (const n of trial.micSequenceFor(teams[0], id)) g.mirrorMicTap(id, n); });
   }
-  const rReshuffle = g.mirrorReshuffleDeck(teams[0]);
+  const rReshuffle = g.mirrorReshuffleDeck(teams[0], {}, ids0[0]);
   const wrongFile = MirrorData.files.find(f => !f.correct).name;
-  const rWrongFile = g.mirrorPickFile(pid0(), wrongFile); // +6 -> total setup pen 17
-  g.mirrorPickFile(pid0(), MirrorData.files.find(f => f.correct).name);
-  const qa0 = trial.currentQaFor(teams[0]);
-  const rQaWrong = g.mirrorAnswerQa(pid0(), (qa0.correctIndex + 1) % qa0.options.length); // +5 -> 22
-  const qa1 = trial.currentQaFor(teams[0]);
-  const rQaRight = g.mirrorAnswerQa(pid0(), qa1.correctIndex); // -5 -> 17
-  const rQaTo = g.mirrorTimeoutQa(pid0()); // +5 -> 22
+  const rWrongFile = each(id => g.mirrorPickFile(id, wrongFile))[0]; // +6 -> total setup pen 17
+  each(id => g.mirrorPickFile(id, MirrorData.files.find(f => f.correct).name));
+  const rQaWrong = each(id => {
+    const q = trial.currentQaFor(teams[0], id);
+    return g.mirrorAnswerQa(id, (q.correctIndex + 1) % q.options.length); // +5 -> 22
+  })[0];
+  const rQaRight = each(id => g.mirrorAnswerQa(id, trial.currentQaFor(teams[0], id).correctIndex))[0]; // -5 -> 17
+  const rQaTo = each(id => g.mirrorTimeoutQa(id))[0]; // +5 -> 22
+  const pid0 = () => ids0[0];
 
   const [d0, d1] = trial.dancerIdsFor(teams[0]);
   setDancersIdle(g, [teams[0]], false);
@@ -410,10 +420,12 @@ console.log("-- 6. Attention hitting 0 during showtime (action-triggered and clo
   setDancersIdle(gAct, [teamsAct[0]], true);
   TAct.now += 70000;   // 5s left -> base ~6.67
   gAct.tick(TAct.now);
-  const sAct = trialAct.setupCurrentPlayerId(teamsAct[0]);
-  gAct.mirrorCableMiss(sAct, "HDMI"); // -3 -> 3.67
-  gAct.mirrorCableMiss(sAct, "HDMI"); // -3 -> 0.67
-  const thirdMiss = gAct.mirrorCableMiss(sAct, "HDMI"); // -3 -> 0 -> fails & closes!
+  const [sAct, sAct2] = trialAct.setupSlots(teamsAct[0]).map(s => s.playerId);
+  gAct.mirrorCableMiss(sAct, "HDMI");
+  gAct.mirrorCableMiss(sAct2, "HDMI"); // average 3 -> 3.67
+  gAct.mirrorCableMiss(sAct, "HDMI");
+  gAct.mirrorCableMiss(sAct2, "HDMI"); // average 6 -> 0.67
+  const thirdMiss = gAct.mirrorCableMiss(sAct, "HDMI"); // average 7.5 -> 0 -> fails & closes!
 
   expect(
     "Penalty action dropping attention to 0 fails team with failReason 'attention' and closes trial",
@@ -434,8 +446,9 @@ console.log("-- 6. Attention hitting 0 during showtime (action-triggered and clo
   setDancersIdle(gClk, [teamsClk[0]], true);
   TClk.now += 15000;   // 60s left -> base 80
   gClk.tick(TClk.now);
-  const sClk = trialClk.setupCurrentPlayerId(teamsClk[0]);
-  for (let i = 0; i < 4; i++) gClk.mirrorCableMiss(sClk, "HDMI"); // 12 penalty -> hits 0 at 9s left (66s elapsed)
+  for (const s of trialClk.setupSlots(teamsClk[0])) {
+    for (let i = 0; i < 4; i++) gClk.mirrorCableMiss(s.playerId, "HDMI"); // average 12 -> hits 0 at 9s left (66s elapsed)
+  }
   TClk.now += 54000; // 69s elapsed (6s left -> base 8 - 12 = -4 -> 0), BEFORE 75s deadline!
   const closedClk = gClk.tick(TClk.now);
 
@@ -455,8 +468,9 @@ console.log("-- 6. Attention hitting 0 during showtime (action-triggered and clo
   connectTeam(gChk, teamsChk[1]);
   TChk.now += 1000;
   gChk.tick(TChk.now);
-  const sChk = trialChk.setupCurrentPlayerId(teamsChk[0]);
-  for (let i = 0; i < 4; i++) gChk.mirrorCableMiss(sChk, "HDMI");
+  for (const s of trialChk.setupSlots(teamsChk[0])) {
+    for (let i = 0; i < 4; i++) gChk.mirrorCableMiss(s.playerId, "HDMI");
+  }
   TChk.now += 69000; // team 0 hits 0, team 1 still > 0
   const chk0 = gChk.mirrorCheckAttention(teamsChk[0], TChk.now);
   const fin1 = gChk.mirrorFinishTeam(teamsChk[1]);
@@ -520,7 +534,7 @@ console.log("-- 7. Mid-trial save and load catch-up + plain JSON");
   TMid.now += 10000;
   gMid.tick(TMid.now);
 
-  const mPid = trialMid.setupCurrentPlayerId(teamsMid[0]);
+  const mPid = trialMid.setupSlots(teamsMid[0])[0].playerId;
   gMid.mirrorCableMiss(mPid, "HDMI");
   gMid.mirrorCableHit(mPid, MirrorData.ports[0]);
   gMid.mirrorCableHit(mPid, MirrorData.ports[1]);
@@ -536,24 +550,7 @@ console.log("-- 7. Mid-trial save and load catch-up + plain JSON");
   const TMidReload = { now: TMid.now };
   const gMidReload = Game.fromJSON(JSON.parse(midText), { clock: () => TMidReload.now });
   // Finish remaining cables, sound, mic, deck, qa, wrap-up on both
-  const finishBoth = (game, teamIdx, clockObj) => {
-    const t = game.teams[teamIdx];
-    const tr = game.mirror();
-    const p = () => tr.setupCurrentPlayerId(t);
-    for (const port of MirrorData.ports.slice(2)) game.mirrorCableHit(p(), port);
-    game.mirrorSoundHeld(p());
-    for (let r = 0; r < MirrorData.mic.roundLengths.length; r++) {
-      const view = game.mirrorSetupView(t);
-      if (view && view.mic.flashing && view.mic.hideAt !== null && clockObj.now < view.mic.hideAt) {
-        clockObj.now = view.mic.hideAt;
-        game.tick(clockObj.now);
-      }
-      for (const n of tr.micSequenceFor(t)) game.mirrorMicTap(p(), n);
-    }
-    game.mirrorPickFile(p(), MirrorData.files.find(f => f.correct).name);
-    for (let i = 0; i < MirrorData.qaItems.length; i++) game.mirrorAnswerQa(p(), tr.currentQaFor(t).correctIndex);
-    return game.mirrorWrapUp(p());
-  };
+  const finishBoth = (game, teamIdx, clockObj) => playSetupCleanlyThroughGame(game, game.teams[teamIdx], clockObj);
   TMid.now += 5000;
   TMidReload.now += 5000;
   finishBoth(gMid, 0, TMid);
@@ -758,7 +755,8 @@ console.log("-- 10. Setup deadlines via Game.tick() (Sound, Mic, Deck, Q&A) + id
   g.tick(T.now); // showtime starts
 
   const team = teams[0];
-  const pid = () => trial.setupCurrentPlayerId(team);
+  const s0 = trial.setupSlots(team)[0].playerId;
+  const pid = () => s0; // the other Setup player stays on cables (no deadlines)
   for (const port of MirrorData.ports) g.mirrorCableHit(pid(), port);
 
   // Sound: mirrorSetupView read-only, spikes & hold fire on Game.tick(), idle human pauses deadlines
@@ -772,18 +770,18 @@ console.log("-- 10. Setup deadlines via Game.tick() (Sound, Mic, Deck, Q&A) + id
   T.now += 2000;
   g.tick(T.now);
   const idlePausedSoundOk = g.mirrorSetupView(soundOwner).sound.level === MirrorData.sound.start &&
-    trial.setupStep(team) === "sound";
+    trial.setupStep(team, s0) === "sound";
   soundOwner.idle = false;
 
   // Non-idle human: steer into green zone and hold 3.0s (12 ticks) via Game.tick()
-  for (let i = 0; i < 80 && trial.setupStep(team) === "sound"; i++) {
+  for (let i = 0; i < 80 && trial.setupStep(team, s0) === "sound"; i++) {
     const lv = g.mirrorSetupView(soundOwner).sound.level;
     if (lv < 74) g.mirrorSoundAdjust(soundOwner, lv <= 68 ? 10 : 5);
     else if (lv > 85) g.mirrorSoundAdjust(soundOwner, -10);
     T.now += tickMs;
     g.tick(T.now);
   }
-  const soundHeldToMicOk = trial.setupStep(team) === "mic";
+  const soundHeldToMicOk = trial.setupStep(team, s0) === "mic";
 
   // Mic: flash hides at exact hideAt on Game.tick(), blocked 1ms before
   const micOwner = team.members.find(p => p.id === pid());
@@ -801,7 +799,7 @@ console.log("-- 10. Setup deadlines via Game.tick() (Sound, Mic, Deck, Q&A) + id
       T.now = mv.mic.hideAt;
       g.tick(T.now);
     }
-    for (const n of trial.micSequenceFor(team)) g.mirrorMicTap(micOwner, n);
+    for (const n of trial.micSequenceFor(team, s0)) g.mirrorMicTap(micOwner, n);
   }
 
   // Deck: 8 ticks auto-reshuffle, 2 ticks spite reshuffle on wrong file

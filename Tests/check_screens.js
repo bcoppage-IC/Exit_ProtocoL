@@ -42,6 +42,41 @@ const next = () => $("#navNext").click();
 /* Untimed one-click steps open the Ready Check popup: navNext/#nextLevel/#runAuto opens it, #readyGo clicks Ready.
    Bots ready at once, so one click finishes the step in the solo test game. */
 const ready = () => { const b = $("#readyGo"); if (b && !b.disabled) b.click(); };
+/* Level 1 Fallout Shelter: place one bag through the screen (tap a tray bag, Rotate, tap a cell).
+   The spot comes from your own view (blocked and covered cells), like a player looking at the floor.
+   row/col is the bag's top-left (what shelterPlace gets); tapRow/tapCol is the cell to tap, where the
+   bag's handle (leftmost filled cell in its top row, in this turn) lands. */
+const shelterHandleOf = cells => { const top = Math.min(...cells.map(x => x[0])); return [top, Math.min(...cells.filter(x => x[0] === top).map(x => x[1]))]; };
+const shelterSpot = () => w.eval(`(() => {
+  const v = G.shelterView(ME);
+  if (!v || !v.tray || v.done || !v.canAct) return null;
+  const used = new Set(v.blocked.map(([r, c]) => r + "," + c));
+  v.placed.forEach(p => p.cells.forEach(([r, c]) => used.add(r + "," + c)));
+  const onFloor = new Set(v.placed.map(p => p.bag));
+  for (let i = 0; i < v.tray.length; i++) {
+    const b = v.tray[i];
+    if (onFloor.has(b.id)) continue;
+    for (let turn = 0; turn < 4; turn++) {
+      const cells = EP.FalloutShelterTrial.turnCells(b.cells, turn);
+      const top = Math.min(...cells.map(x => x[0]));
+      const hc = Math.min(...cells.filter(x => x[0] === top).map(x => x[1]));
+      for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
+        if (cells.every(([r, c]) => r + row < v.rows && c + col < v.cols && !used.has((r + row) + "," + (c + col)))) return { i, bag: b.id, turn, row, col, tapRow: row + top, tapCol: col + hc };
+      }
+    }
+  }
+  return null;
+})()`);
+async function shelterPlaceOneByUI() {
+  const s = shelterSpot();
+  if (!s) return null;
+  const bagBtn = $(`[data-sh-bag="${s.i}"]`); if (!bagBtn) return null;
+  bagBtn.click(); await sleep(5);
+  for (let k = 0; k < s.turn; k++) { $("#shRotate").click(); await sleep(5); }
+  const cell = $(`[data-sh-cell="${s.tapRow},${s.tapCol}"]`); if (!cell) return null;
+  cell.click(); await sleep(10);
+  return s;
+}
 const finishTimedStep = expectedName => {
   w.eval(`(() => {
     if (!G || !G.timer) return;
@@ -96,9 +131,8 @@ async function level1(trialWait) {
   next(); ready(); await sleep(50);   // > open floor (ready check)
   finishTimedStep("openFloor"); await sleep(50);   // > trial
   if (trialWait) { log("waiting " + trialWait / 1000 + " s in the trial"); await sleep(trialWait); }
-  for (let i = 0; i < 6; i++) { const c = $("[data-pile]"); if (c) { c.click(); await sleep(5); } }
-  $("#check").click(); await sleep(50);
-  finishTimedStep("sop"); await sleep(50);
+  await shelterPlaceOneByUI(); await shelterPlaceOneByUI();
+  finishTimedStep("shelter"); await sleep(50);
   next(); ready(); await sleep(50);   // All-hands (ready check) > glitch report
   $("#skipAcc").click(); await sleep(50);
   finishTimedStep("glitchReport"); await sleep(50);
@@ -113,7 +147,7 @@ async function level1(trialWait) {
   check("points locked, Level 2 unlocked", /Start Level 2/.test($("#navNext").textContent) && !$("#navNext").disabled, $("#navNext").textContent);
 }
 
-/* Full 7-level run: checks per-level briefings, Level 2 hints, trialKind screens (sop, splitBrief, auto, judged),
+/* Full 7-level run: checks per-level briefings, Level 2 hints, trialKind screens (shelter, splitBrief, auto, judged),
    continuing past Level 1 through Level 7 Graduation, and reaching the Final Results screen with zero errors. */
 async function fullSevenLevelGame() {
   w.eval('endSession(); S = fresh(); S.email = "tester@icstars.org"; S.code = "CYCLE60"; S.name = "Runner7"; S.step = 3; S.maxStep = 3; render();');
@@ -139,7 +173,7 @@ async function fullSevenLevelGame() {
 
     if (lv === 1) {
       level1HintsOk = w.eval('ghostHint("ATTEMPT_01") === LEVEL_HINTS[1].ghosts["ATTEMPT_01"] && teaHint() === LEVEL_HINTS[1].tea');
-      check("Level 1 keeps original ghost and tea hints", level1HintsOk);
+      check("Level 1 shows its own ghost and tea hints", level1HintsOk);
     } else if (lv === 2) {
       check(
         "Level 2 briefing shows exact header and title",
@@ -212,7 +246,7 @@ async function fullSevenLevelGame() {
       for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(2); }
       next(); await sleep(30); // Lock in final points -> the Gauntlet starts on the same step
       check("Locking the final points starts the Graduation Gauntlet on the map", w.eval('G.step === "graduation" && G.timer.name === "gauntlet" && G.gauntletView(ME).started') && !!$("#world") && !!$("#gtClue") && $("#stage").textContent.includes("Graduation Gauntlet"));
-      finishTimedStep("gauntlet"); await sleep(30); // the 8:30 runs out: your (lose) cutscene first
+      finishTimedStep("gauntlet"); await sleep(30); // the 10:00 runs out: your (lose) cutscene first
       check("Level 7 timeout: your ending cutscene (lose, or win with a completed secret path) plays before the end screen", !!$(".xcs") && $(".xcs").dataset.outcome === w.eval("G.exitOutcome(ME)") && !!$("#gtEndHold") && !/Game over/.test($("#stage").textContent), w.eval("G.exitOutcome(ME)"));
       $("#xcsSkip").click(); await sleep(30);                    // Skip -> Final Results
       const fin = w.eval('({ over: G.over, ending: ME.ending(), players: G.players.length, teams: G.teams.map(t => t.name) })');
@@ -235,10 +269,9 @@ async function fullSevenLevelGame() {
       finishTimedStep("openFloor"); await sleep(30); // Open Floor -> Trial
     }
     const kind = w.eval("R().trialKind");
-    if (kind === "sop") {
-      for (let i = 0; i < 6; i++) { const c = $("[data-pile]"); if (c) { c.click(); await sleep(2); } }
-      $("#check").click(); await sleep(30);
-      finishTimedStep("sop"); await sleep(30);
+    if (kind === "shelter") {
+      await shelterPlaceOneByUI();
+      finishTimedStep("shelter"); await sleep(30);
     } else if (kind === "splitBrief") {
       const hasUI = !!$("#splitTmr") && !!$("#splitCards") && !!$("#splitNotesFeed") && !!$("#splitNoteIn") && !!$("#splitBoard") && !!$("#splitLockBtn");
       check("Level 2 renders Split Brief UI with timer, cards, notes, board, and Lock In", hasUI);
@@ -358,9 +391,10 @@ async function fullSevenLevelGame() {
           ($("#lobbyCd") || {}).textContent === "30s" &&
           !!$("#mirrorSignalBtn") &&
           !!$("#mirrorSigCursor") &&
-          !/bot/i.test(lobbyText0) &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(lobbyText0) &&
           !LEAK_RE.test(lobbyText0) &&
-          noOkFlags()
+          noOkFlags(),
+        JSON.stringify({ cd: ($("#lobbyCd") || {}).textContent, phase: w.eval("G.mirrorPhase()"), step: w.eval("G.step + ' ' + S.step"), btn: !!$("#mirrorSignalBtn"), cur: !!$("#mirrorSigCursor"), bot: (lobbyText0.match(/.{0,30}bot.{0,30}/i) || [""])[0], leak: (lobbyText0.match(LEAK_RE) || [""])[0], okFlags: noOkFlags() })
       );
       const hostHiddenAtTrial = $("#facBtn").hidden && $("#fac").hidden;
       toggleHost(); await sleep(10);
@@ -388,7 +422,7 @@ async function fullSevenLevelGame() {
       const allBotMatesConnected = botMates.length === 3 && botMates.every(el => el.classList.contains("in") && el.textContent.includes("IN THE CALL"));
       check(
         "Lobby countdown reads from rules timer and bots show as connected",
-        ($("#lobbyCd") || {}).textContent === "14s" && allBotMatesConnected && !/bot/i.test($("#stage").textContent),
+        ($("#lobbyCd") || {}).textContent === "14s" && allBotMatesConnected && !/(^|[^a-z])bots?([^a-z]|$)/i.test($("#stage").textContent),
         ($("#lobbyCd") || {}).textContent + ", mates=" + botMates.length
       );
 
@@ -402,7 +436,7 @@ async function fullSevenLevelGame() {
       const stepLabels = { cables: "Cables", sound: "Sound", mic: "Mic", deck: "Deck", qa: "Q&A" };
       const slotsMatch = revealState.slots.length === 2 &&
         revealSetupRows.length === 2 &&
-        revealState.slots.every((sl, i) => revealSetupRows[i].textContent.includes(sl.name) && sl.steps.every(st => revealSetupRows[i].textContent.includes(stepLabels[st])));
+        revealState.slots.every((sl, i) => revealSetupRows[i].textContent.includes(sl.name) && revealSetupRows[i].textContent.includes("All 5 steps"));
       const dancersMatch = revealState.crew && revealState.crew.danceIds.length === 2 && revealDanceRows.length === 2;
       check(
         "Signal-grab hit connects player and opens Crew Reveal with setup step owners and dance crew",
@@ -425,7 +459,7 @@ async function fullSevenLevelGame() {
       check(
         "Crew Reveal advances into Step 6c-1 showtime frame without leaks",
         !!$("#attnBar") && !!$("#attnPct") && !!$("#mirrorSetupFrame") &&
-          !/bot/i.test(showtimeText) && !LEAK_RE.test(showtimeText) && noOkFlags()
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(showtimeText) && !LEAK_RE.test(showtimeText) && noOkFlags()
       );
 
       const lv3Role = w.eval("G.mirrorRole(ME)");
@@ -440,8 +474,8 @@ async function fullSevenLevelGame() {
         await sleep(10);
       } else {
         for (let g = 0; g < 500 && !w.eval('G.didRun("runTrial")'); g++) {
-          const cur = w.eval('({ step: (G.mirrorSetupTeam(myTeam()) || {}).currentStep, owner: (G.mirrorSetupTeam(myTeam()) || {}).currentPlayerId, meId: ME.id })');
-          if (cur.owner === cur.meId) {
+          const cur = w.eval('(() => { const v = G.mirrorSetupView(ME); return { step: v && v.isOwnRun ? v.currentStep : null }; })()');
+          if (cur.step && cur.step !== "waiting") {
             if (cur.step === "cables") {
               w.eval(`(() => {
                 for (let k = 0; k < 25; k++) {
@@ -477,8 +511,8 @@ async function fullSevenLevelGame() {
                   const cl = G.tick();
                   if (cl.length) afterClose(cl); else drawTimer();
                 }
-                const st = G.mirrorSetupTeam(myTeam());
-                if (st && st.currentStep === "mic" && st.mic.sequence) {
+                const st = G.mirrorSetupTeam(myTeam()).runs.find(r => r.playerId === ME.id);
+                if (st && G.mirrorSetupView(ME).currentStep === "mic" && st.mic.sequence) {
                   const micNum = st.mic.sequence[st.mic.index];
                   const b = document.querySelector('[data-mic="' + micNum + '"]');
                   if (b && !b.disabled) b.click();
@@ -492,7 +526,7 @@ async function fullSevenLevelGame() {
               })()`);
             } else if (cur.step === "qa") {
               w.eval(`(() => {
-                const st = G.mirrorSetupTeam(myTeam());
+                const st = G.mirrorSetupView(ME);
                 if (st && st.currentStep === "qa" && st.qa.order) {
                   const item = EP.MirrorData.qaItems[st.qa.order[st.qa.index]];
                   const b = document.querySelector('[data-qa="' + item.correctIndex + '"]');
@@ -535,10 +569,11 @@ async function fullSevenLevelGame() {
         const sumLobby = (document.querySelector("#mirrorSumLobby") || {}).textContent || "";
         const sumSetup = (document.querySelector("#mirrorSumSetup") || {}).textContent || "";
         const sumDance = (document.querySelector("#mirrorSumDance") || {}).textContent || "";
-        const hiccups = st ? st.botHiccups + st.cables.sparks + st.sound.feedbacks + st.mic.wrongs + st.deck.filesTried.length + st.qa.wrong + st.qa.timeouts : 0;
+        const hiccups = st ? st.runs.reduce((n, r) => n + r.botHiccups + r.cables.sparks + r.sound.feedbacks + r.mic.wrongs + r.deck.filesTried.length + r.qa.wrong + r.qa.timeouts, 0) : 0;
+        const crewTxt = st ? st.crew.map(c => c.name + " " + c.done + " of 5").join(", ") : "";
         const summaryOk = !!sumEl &&
           sumLobby.includes(lt.players.filter(p => p.connected).length + " of " + lt.players.length) &&
-          (!st || (sumSetup.includes(st.completedSteps.length + " of 5 steps done") && sumSetup.includes(hiccups + " hiccup"))) &&
+          (!st || (sumSetup.includes(crewTxt) && sumSetup.includes(hiccups + " hiccup"))) &&
           (!dc || !dc.dancers.length || sumDance.includes(dc.dancers.length + " dancer"));
         const mine = rank.find(r => r.team === myTeam());
         const resTxt = (document.querySelector("#mirrorResult") || {}).textContent || "";
@@ -550,7 +585,7 @@ async function fullSevenLevelGame() {
           summaryOk,
           winLossOk,
           costOk: resTxt.includes("Every player now pays 3 Focus"),
-          clean: !/Cooperative|Independent|Contrarian|Secret path|Lifeline|Auditor|Exploit/i.test(stg) && !/bot/i.test(stg),
+          clean: !/Cooperative|Independent|Contrarian|Secret path|Lifeline|Auditor|Exploit/i.test(stg) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(stg),
         };
       })()`);
       check("Level 3 trial result screen shows rules score, attention, ranking, and team summary (no tie rule)", res3.rowsMatch && res3.tieOk && res3.summaryOk && res3.winLossOk && res3.costOk && res3.clean);
@@ -660,7 +695,14 @@ async function fullSevenLevelGame() {
     finishTimedStep("giftWindow");
     await sleep(20); // Gift Window closed, auto-advanced to Stats Update
     check("Level " + lv + " Gift Window auto-advances All-Hands to Stats Update", w.eval('S.step === 9 && G.step === "statsUpdate"'));
-    for (let i = 0; i < 20; i++) { const b = $$("[data-pinc]").find(b => !b.disabled); if (!b) break; b.click(); await sleep(2); }
+    // Place points like a planning player: the next level's tested attribute first, then the first stat with room
+    const nextTested = { 2: "focus", 3: "initiative", 4: "composure", 5: "focus" }[lv];
+    for (let i = 0; i < 20; i++) {
+      const open = $$("[data-pinc]").filter(b => !b.disabled);
+      const b = open.find(x => x.dataset.pinc === nextTested) || open[0];
+      if (!b) break;
+      b.click(); await sleep(2);
+    }
     next(); await sleep(30); // Lock in points -> roundDone
     finishTimedStep("statsUpdate"); await sleep(30);
     if (lv === 2) {
@@ -751,7 +793,7 @@ async function fullSevenLevelGame() {
       $("#nextLevel").click(); ready(); await sleep(30); // -> Level 4 Briefing (ready check)
     } else {
       if (!noOkFlags()) anyOkFlag = true;
-      check("Level " + lv + " unlocks Level " + (lv + 1), new RegExp("Start Level " + (lv + 1)).test($("#navNext").textContent) && !$("#navNext").disabled);
+      check("Level " + lv + " unlocks Level " + (lv + 1), new RegExp("Start Level " + (lv + 1)).test($("#navNext").textContent) && !$("#navNext").disabled, $("#navNext").textContent + " | " + w.eval("G.step + \" L\" + G.level + \" \" + ME.boardStatus()"));
       next(); ready(); await sleep(30); // -> Level lv+1 Briefing (ready check)
     }
   }
@@ -948,8 +990,7 @@ async function mirrorStep6bCases() {
       const setupNamesAndStepsOk = dom.setupRows.length === slots.length &&
         slots.every((sl, i) => {
           const rowText = dom.setupRows[i].textContent;
-          const expectedSteps = sl.steps.map(k => STEP_LABELS[k]).join(", ");
-          return rowText.includes(sl.name) && rowText.includes(expectedSteps);
+          return rowText.includes(sl.name) && rowText.includes("All 5 steps");
         });
       const danceNamesOk = dom.danceRows.length === crew.danceIds.length &&
         crew.danceIds.every((pid, i) => {
@@ -963,7 +1004,7 @@ async function mirrorStep6bCases() {
         slotSteps: slots.map(s => s.steps.join("+")),
         setupNamesAndStepsOk,
         danceNamesOk,
-        clean: !LEAK_RE.test(dom.text) && !/bot/i.test(dom.text) && dom.flags.every(f => f !== "OK"),
+        clean: !LEAK_RE.test(dom.text) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(dom.text) && dom.flags.every(f => f !== "OK"),
       };
     }
 
@@ -1069,21 +1110,21 @@ async function mirrorStep6bCases() {
   check("Lobby-failed team is shown plainly on Crew Reveal without leaks", res.failRevealOk);
   check("Solo team lobby fail at 30s deadline scores 0 and shows LOBBY FAILED plainly", res.soloFailOk);
   check(
-    "Crew Reveal size 3 splits 2 Setup (Cables, Sound, Mic; Deck, Q&A) and 1 Dance",
+    "Crew Reveal size 3 deals 2 Setup (each runs all 5 steps) and 1 Dance",
     res.splitResults[3].phase === "reveal" && res.splitResults[3].setupCount === 2 && res.splitResults[3].danceCount === 1 &&
-      JSON.stringify(res.splitResults[3].slotSteps) === '["cables+sound+mic","deck+qa"]' &&
+      JSON.stringify(res.splitResults[3].slotSteps) === '["cables+sound+mic+deck+qa","cables+sound+mic+deck+qa"]' &&
       res.splitResults[3].setupNamesAndStepsOk && res.splitResults[3].danceNamesOk && res.splitResults[3].clean
   );
   check(
-    "Crew Reveal size 4 splits 2 Setup (Cables, Sound, Mic; Deck, Q&A) and 2 Dance",
+    "Crew Reveal size 4 deals 2 Setup (each runs all 5 steps) and 2 Dance",
     res.splitResults[4].phase === "reveal" && res.splitResults[4].setupCount === 2 && res.splitResults[4].danceCount === 2 &&
-      JSON.stringify(res.splitResults[4].slotSteps) === '["cables+sound+mic","deck+qa"]' &&
+      JSON.stringify(res.splitResults[4].slotSteps) === '["cables+sound+mic+deck+qa","cables+sound+mic+deck+qa"]' &&
       res.splitResults[4].setupNamesAndStepsOk && res.splitResults[4].danceNamesOk && res.splitResults[4].clean
   );
   check(
-    "Crew Reveal size 5 splits 3 Setup (Cables, Sound; Mic, Deck; Q&A) and 2 Dance",
+    "Crew Reveal size 5 deals 3 Setup (each runs all 5 steps) and 2 Dance",
     res.splitResults[5].phase === "reveal" && res.splitResults[5].setupCount === 3 && res.splitResults[5].danceCount === 2 &&
-      JSON.stringify(res.splitResults[5].slotSteps) === '["cables+sound","mic+deck","qa"]' &&
+      JSON.stringify(res.splitResults[5].slotSteps) === '["cables+sound+mic+deck+qa","cables+sound+mic+deck+qa","cables+sound+mic+deck+qa"]' &&
       res.splitResults[5].setupNamesAndStepsOk && res.splitResults[5].danceNamesOk && res.splitResults[5].clean
   );
   check("Stuck and Idle teammates are excluded from Mirror lobby and boardStatus() shows", res.lobbyExcludesInactive);
@@ -1175,156 +1216,173 @@ async function mirrorStep6c1Cases() {
       };
     };
 
-    // 1. Setup Crew frame shows the right 5 steps & owners for 1, 2, and 3 Setup players + live team names
-    const checkSplitFrame = (size, expectedCount, onOpenFloor = null) => {
+    // 1. Every Setup player sees their own first step at once; the checklist shows each player's progress
+    const checkParallelStart = (size, expectedCount, onOpenFloor = null) => {
       const ctx = enterShowtime(size, { allHumans: true, onOpenFloor });
       const slots = ctx.game.mirrorSetupSlots(ctx.team);
-      const ownerPlayer = ctx.team.members.find(p => p.id === slots[0].playerId);
-      const v = mountView(ctx.game, ownerPlayer, ctx.team);
-      const rows = v.qa("[data-setup-step]");
-      const stepOrder = rows.map(r => r.dataset.setupStep);
-      const ownersMatch = rows.every(r => {
-        const step = r.dataset.setupStep;
-        const slot = slots.find(s => s.steps.includes(step));
-        return slot && r.dataset.stepOwner === String(slot.playerId) && r.textContent.includes(slot.name);
+      const views = slots.map(sl => mountView(ctx.game, ctx.team.members.find(p => p.id === sl.playerId), ctx.team));
+      const allOwnFirstStep = views.every(v => !!v.q("#mirrorCablesStep") && !v.q("#mirrorWaitingView") && !v.q("#mirrorSoundStep"));
+      const crewRowsOk = views.every(v => {
+        const rows = v.qa("[data-crew-player]");
+        return rows.length === slots.length && slots.every((sl, i) => rows[i].dataset.crewPlayer === String(sl.playerId) &&
+          rows[i].textContent.includes(sl.name + " 0 of 5") && rows[i].dataset.crewState === "live");
       });
-      const statesOk = rows[0].dataset.stepState === "live" && rows.slice(1).every(r => r.dataset.stepState === "waiting");
-      const text = v.text();
+      const stepRowsOk = views.every(v => {
+        const rows = v.qa("[data-setup-step]");
+        return JSON.stringify(rows.map(r => r.dataset.setupStep)) === '["cables","sound","mic","deck","qa"]' &&
+          rows[0].dataset.stepState === "live" && rows.slice(1).every(r => r.dataset.stepState === "waiting");
+      });
+      const text = views.map(v => v.text()).join(" ");
       return {
         ctx,
-        v,
+        views,
         slots,
         ok: slots.length === expectedCount &&
-          JSON.stringify(stepOrder) === '["cables","sound","mic","deck","qa"]' &&
-          ownersMatch &&
-          statesOk &&
+          allOwnFirstStep &&
+          crewRowsOk &&
+          stepRowsOk &&
           !HARDCODED_TEAMS_RE.test(text) &&
           !LEAK_RE.test(text) &&
-          !/bot/i.test(text) &&
-          v.flags().every(f => f !== "OK"),
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(text) &&
+          views.every(v => v.flags().every(f => f !== "OK")),
       };
     };
 
-    const split1 = checkSplitFrame(3, 1, g => {
+    const split1 = checkParallelStart(3, 1, g => {
       const m = g.teams[0].members;
       m[1].glitches = 2;
       m[2].glitches = 2;
     });
-    const split1ZeroDancersOk = split1.v.text().includes("Dance Crew (0)");
+    const split1ZeroDancersOk = split1.views[0].text().includes("Dance Crew (0)");
 
-    const split2 = checkSplitFrame(4, 2);
-    const split2DanceOk = split2.v.text().includes("Dance Crew (2)");
+    const split2 = checkParallelStart(4, 2);
+    const split2DanceOk = split2.views[0].text().includes("Dance Crew (2)");
 
-    const split3 = checkSplitFrame(5, 3);
+    const split3 = checkParallelStart(5, 3);
     const { game: g3, team: team3 } = split3.ctx;
     const slots3 = split3.slots;
     const s0 = team3.members.find(p => p.id === slots3[0].playerId);
     const s1 = team3.members.find(p => p.id === slots3[1].playerId);
     const s2 = team3.members.find(p => p.id === slots3[2].playerId);
     const d0 = team3.members.find(p => g3.mirrorRole(p) === "dance");
+    const [v0, v1, v2] = split3.views;
+    const runOf = p => g3.mirrorSetupTeam(team3).runs.find(r => r.playerId === p.id);
+    const stepOf = p => g3.mirrorSetupView(p).currentStep;
+    const crewRow = (v, p) => v.q('[data-crew-player="' + p.id + '"]');
 
-    // 2. Cables owner-only view + waiting view for non-owner
-    const v0 = split3.v;
-    const v1 = mountView(g3, s1, team3);
-    const cablesOwnerGateOk = !!v0.q("#mirrorCablesStep") && !v0.q("#mirrorWaitingView") && !v0.q("#mirrorSoundStep") &&
+    // 2. Cables: each Setup player gets their own rack at once (no waiting view)
+    const cablesOwnGateOk = [v0, v1, v2].every(v => !!v.q("#mirrorCablesStep") && !v.q("#mirrorWaitingView")) &&
       v0.qa("[data-cable-port]").every(btn => !HARDCODED_TEAMS_RE.test(btn.textContent));
-    const cablesWaitGateOk = !v1.q("#mirrorCablesStep") && !v1.q("#mirrorSoundStep") && !!v1.q("#mirrorWaitingView") &&
-      v1.q("#mirrorWaitingView").textContent.includes(s0.name) &&
-      v1.q("#mirrorWaitingView").textContent.includes("Cables") &&
-      v1.q("#mirrorWaitProgress").textContent.includes("0 of 4");
 
-    // 3. Cables miss (spark) and hits report to rules, update waiting view & frame
+    // 3. Cables miss (spark) costs that player 3; the team penalty is the average across Setup players
     const attBeforeSpark = g3.mirrorAttention(team3);
     v0.q('[data-cable-port="HDMI"]').click();
-    const stAfterSpark = g3.mirrorSetupTeam(team3);
     const attAfterSpark = g3.mirrorAttention(team3);
-    const cablesMissOk = stAfterSpark.cables.sparks === 1 &&
-      stAfterSpark.penalties === 3 &&
-      attAfterSpark === attBeforeSpark - 3 &&
+    const cablesMissOk = runOf(s0).cables.sparks === 1 &&
+      runOf(s0).penalties === 3 &&
+      runOf(s1).penalties === 0 &&
+      g3.mirrorSetupTeam(team3).penalties === 1 &&
+      attAfterSpark < attBeforeSpark &&
       v0.q("#mirrorMsg").textContent.includes("Spark") &&
       v0.q("#mirrorMsg").textContent.includes("3");
 
-    let waitUpdatedOnFirstCable = false;
-    for (let k = 0; k < 200; k++) {
-      const st = g3.mirrorSetupTeam(team3);
-      if (!st || st.currentStep !== "cables") break;
-      const inFrame = v0.q('[data-cable-item][data-in-frame="1"]');
-      if (inFrame) {
-        const port = inFrame.dataset.cableItem;
-        const btn = v0.q('[data-cable-port="' + port + '"]');
-        if (btn && !btn.disabled) {
-          btn.click();
-          if (g3.mirrorSetupTeam(team3).cables.connected.length === 1) {
-            v1.render();
-            waitUpdatedOnFirstCable = v1.q("#mirrorWaitProgress").textContent.includes("1 of 4");
-          }
-          continue;
+    // One action on a Setup player's own current step, through their own screen
+    const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
+    const actOnce = (p, v) => {
+      const step = stepOf(p);
+      if (step === "cables") {
+        const inFrame = v.q('[data-cable-item][data-in-frame="1"]');
+        const btn = inFrame ? v.q('[data-cable-port="' + inFrame.dataset.cableItem + '"]') : null;
+        if (btn && !btn.disabled) btn.click();
+        else v.tick();
+      } else if (step === "sound") {
+        const lvl = Number((v.q("#soundVal") || {}).textContent || 45);
+        if (lvl < 74) v.q('[data-sound-gain="' + (lvl <= 68 ? "10" : "5") + '"]').click();
+        else if (lvl > 85) v.q('[data-sound-gain="-10"]').click();
+        split3.ctx.advanceMs(250);
+        v.tick();
+      } else if (step === "mic") {
+        if (g3.mirrorSetupView(p).mic.flashing) {
+          split3.ctx.advanceMs(250);
+          v.tick();
+        } else {
+          v.render();
+          const r = runOf(p);
+          v.q('[data-mic="' + r.mic.sequence[r.mic.index] + '"]').click();
         }
+      } else if (step === "deck") {
+        v.render();
+        v.q('[data-file="' + signedIdx + '"]').click();
+      } else if (step === "qa") {
+        v.render();
+        const r = runOf(p);
+        const item = EP.MirrorData.qaItems[r.qa.order[r.qa.index]];
+        v.q('[data-qa="' + item.correctIndex + '"]').click();
       }
-      v0.tick();
-    }
-    const stAfterCables = g3.mirrorSetupTeam(team3);
-    const cablesDoneFrameOk = stAfterCables.completedSteps.includes("cables") &&
-      stAfterCables.currentStep === "sound" &&
-      stAfterCables.currentPlayerId === s0.id &&
+      return step;
+    };
+    const playUntilDone = (p, v, limit = 600) => {
+      for (let k = 0; k < limit; k++) {
+        const step = stepOf(p);
+        if (!EP.MirrorData.setupSteps.includes(step)) break;
+        actOnce(p, v);
+      }
+    };
+    const playStep = (p, v, step) => {
+      for (let k = 0; k < 600 && stepOf(p) === step; k++) actOnce(p, v);
+    };
+
+    // Cables hits: s0 moves on to Sound while s1 is still on their own Cables; s1's checklist shows "1 of 5" for s0
+    playStep(s0, v0, "cables");
+    v1.tick();
+    const cablesDoneFrameOk = runOf(s0).completedSteps.includes("cables") &&
+      stepOf(s0) === "sound" &&
       v0.q('[data-setup-step="cables"]').dataset.stepState === "done" &&
       v0.q('[data-setup-step="sound"]').dataset.stepState === "live" &&
       !v0.q("#mirrorCablesStep") &&
-      !!v0.q("#mirrorSoundStep");
+      !!v0.q("#mirrorSoundStep") &&
+      stepOf(s1) === "cables" &&
+      !!v1.q("#mirrorCablesStep") &&
+      !v1.q("#mirrorWaitingView") &&
+      v1.q('[data-setup-step="cables"]').dataset.stepState === "live" &&
+      !!crewRow(v1, s0) && crewRow(v1, s0).textContent.includes(s0.name + " 1 of 5") &&
+      crewRow(v1, s1).textContent.includes(s1.name + " 0 of 5");
 
-    // Sound owner-only & waiting view
-    v1.render();
-    const soundGateOk = !v1.q("#mirrorSoundStep") && !!v1.q("#mirrorWaitingView") &&
-      v1.q("#mirrorWaitingView").textContent.includes(s0.name) &&
-      v1.q("#mirrorWaitingView").textContent.includes("Sound");
-
-    // 4. Sound feedback miss + 3s hold hit + handoff to Slot 1
+    // 4. Sound feedback miss + 3s hold hit on s0's own copy
     for (let k = 0; k < 10; k++) {
-      if (g3.mirrorSetupTeam(team3).sound.feedbacks >= 1) break;
+      if (runOf(s0).sound.feedbacks >= 1) break;
       v0.q('[data-sound-gain="10"]').click();
     }
-    const stAfterFeedback = g3.mirrorSetupTeam(team3);
-    const soundMissOk = stAfterFeedback.sound.feedbacks === 1 &&
-      stAfterFeedback.penalties === 7 &&
+    const soundMissOk = runOf(s0).sound.feedbacks === 1 &&
+      runOf(s0).penalties === 7 &&
+      Math.abs(g3.mirrorSetupTeam(team3).penalties - 7 / 3) < 1e-9 &&
       v0.q("#soundVal").textContent === "45" &&
       v0.q("#holdN").textContent.includes("0.0s") &&
       v0.q("#mirrorMsg").textContent.includes("FEEDBACK") &&
       v0.q("#mirrorMsg").textContent.includes("4");
 
-    for (let k = 0; k < 400; k++) {
-      const st = g3.mirrorSetupTeam(team3);
-      if (!st || st.currentStep !== "sound") break;
-      const lvl = Number((v0.q("#soundVal") || {}).textContent || 45);
-      if (lvl < 74) {
-        v0.q('[data-sound-gain="' + (lvl <= 68 ? "10" : "5") + '"]').click();
-      } else if (lvl > 85) {
-        v0.q('[data-sound-gain="-10"]').click();
-      }
-      split3.ctx.advanceMs(250);
-      v0.tick();
-    }
-    const stAfterSound = g3.mirrorSetupTeam(team3);
+    playStep(s0, v0, "sound");
     v0.render();
     v1.render();
-    const soundDoneAndHandoffOk = stAfterSound.sound.locked === true &&
-      stAfterSound.completedSteps.includes("sound") &&
-      stAfterSound.currentStep === "mic" &&
-      stAfterSound.currentPlayerId === s1.id &&
+    const soundDoneOk = runOf(s0).sound.locked === true &&
+      runOf(s0).completedSteps.includes("sound") &&
+      stepOf(s0) === "mic" &&
       !v0.q("#mirrorSoundStep") &&
-      !!v0.q("#mirrorWaitingView") &&
-      v0.q("#mirrorWaitingView").textContent.includes(s1.name) &&
-      v0.q("#mirrorWaitingView").textContent.includes("Mic") &&
+      !!v0.q("#mirrorMicStep") &&
+      !v0.q("#mirrorWaitingView") &&
       v0.q('[data-setup-step="sound"]').dataset.stepState === "done" &&
       v0.q('[data-setup-step="mic"]').dataset.stepState === "live" &&
-      !!v1.q('#mirrorMicStep');
+      crewRow(v1, s0).textContent.includes(s0.name + " 2 of 5") &&
+      !!v1.q("#mirrorCablesStep");
 
-    // Dance Crew sees Step 6d rhythm lane during showtime
+    // Dance Crew sees Step 6d rhythm lane during showtime, plus the crew checklist
     const vDance = mountView(g3, d0, team3);
     const danceLaneMountedOk = !!vDance.q("#mirrorDancePanel") &&
       !!vDance.q("#lane") &&
       !vDance.q("#mirrorDancePlaceholder") &&
       !!vDance.q("#attnBar") &&
       !!vDance.q("#mirrorSetupFrame") &&
+      vDance.qa("[data-crew-player]").length === 3 &&
       !vDance.q("#mirrorCablesStep") &&
       !vDance.q("#mirrorSoundStep") &&
       !vDance.q("#mirrorMicStep") &&
@@ -1332,85 +1390,89 @@ async function mirrorStep6c1Cases() {
       !vDance.q("#mirrorQaStep") &&
       !vDance.q("#mirrorWrapUpStep") &&
       !LEAK_RE.test(vDance.text()) &&
-      !/bot/i.test(vDance.text()) &&
+      !/(^|[^a-z])bots?([^a-z]|$)/i.test(vDance.text()) &&
       vDance.flags().every(f => f !== "OK");
     vDance.cleanup();
 
-    // 5. Real mic, deck, Q&A, and wrapUp steps complete Level 3 across slots
-    for (let k = 0; k < 100; k++) {
-      const st = g3.mirrorSetupTeam(team3);
-      if (!st || st.currentStep !== "mic") break;
-      for (let f = 0; f < 25; f++) {
-        const disp = v1.q("#micSeqDisp");
-        if (disp && disp.dataset.flashing === "0") break;
-        split3.ctx.advanceMs(250);
-        v1.tick();
-      }
-      const curSt = g3.mirrorSetupTeam(team3);
-      v1.q('[data-mic="' + curSt.mic.sequence[curSt.mic.index] + '"]').click();
+    // 5. s0 finishes all 5 steps first and waits (no Wrap up yet); then s1 and s2 finish; Wrap up shows for all three
+    playStep(s0, v0, "mic");
+    const deckStepOk = stepOf(s0) === "deck" && (v0.render(), !!v0.q("#mirrorDeckStep"));
+    playUntilDone(s0, v0);
+    v0.render();
+    const waitText = (v0.q("#mirrorWaitingView") || {}).textContent || "";
+    const firstDoneWaitsOk = stepOf(s0) === "waiting" &&
+      !!v0.q("#mirrorWaitingView") &&
+      !v0.q("#wrapUp") &&
+      waitText.includes(s1.name) &&
+      waitText.includes(s2.name) &&
+      crewRow(v0, s0).dataset.crewState === "done" &&
+      crewRow(v0, s0).textContent.includes(s0.name + " 5 of 5") &&
+      g3.mirrorSetupTeam(team3).allDone === false &&
+      !v0.q('[data-setup-step="wrapUp"]');
+    const refusedEarly = g3.mirrorWrapUp(s0);
+    const earlyWrapRefusedOk = !refusedEarly.ok && !g3.didRun("runTrial");
+    for (let k = 0; k < 1200; k++) {
+      const a = EP.MirrorData.setupSteps.includes(stepOf(s1));
+      const b = EP.MirrorData.setupSteps.includes(stepOf(s2));
+      if (!a && !b) break;
+      if (a) actOnce(s1, v1);
+      if (b) actOnce(s2, v2);
     }
-    const afterMicStep = g3.mirrorSetupTeam(team3).currentStep;
-    const deckStepOk = afterMicStep === "deck" && !!v1.q("#mirrorDeckStep");
-    const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
-    v1.q('[data-file="' + signedIdx + '"]').click(); // deck -> qa (hands off to s2)
-    const afterDeckSt = g3.mirrorSetupTeam(team3);
-    const v2 = mountView(g3, s2, team3);
-    const qaHandoffOk = afterDeckSt.currentStep === "qa" && afterDeckSt.currentPlayerId === s2.id &&
-      !!v1.q("#mirrorWaitingView") && v1.q("#mirrorWaitingView").textContent.includes(s2.name) &&
-      !!v2.q("#mirrorQaStep");
-    for (let k = 0; k < 5; k++) {
-      const st = g3.mirrorSetupTeam(team3);
-      if (!st || st.currentStep !== "qa") break;
-      const item = EP.MirrorData.qaItems[st.qa.order[st.qa.index]];
-      v2.q('[data-qa="' + item.correctIndex + '"]').click();
-    }
-    const wrapStepOk = g3.mirrorSetupTeam(team3).currentStep === "wrapUp" && !!v2.q("#mirrorWrapUpStep") && !!v2.q("#wrapUp");
-    v2.q("#wrapUp").click(); // wrapUp -> closes trial
-    const placeholderFlowEndOk = g3.didRun("runTrial") &&
-      /Score \\d+ of 7/.test(v2.text()) &&
-      !LEAK_RE.test(v2.text()) &&
-      !/bot/i.test(v2.text());
+    [v0, v1, v2].forEach(v => v.render());
+    const wrapForAllOk = [s0, s1, s2].every(p => stepOf(p) === "wrapUp") &&
+      [v0, v1, v2].every(v => !!v.q("#mirrorWrapUpStep") && !!v.q("#wrapUp") &&
+        v.q('[data-setup-step="wrapUp"]').dataset.stepState === "live" &&
+        v.qa("[data-crew-player]").every(row => row.dataset.crewState === "done"));
+    v1.q("#wrapUp").click(); // first press ends the trial
+    const firstPressEndsOk = g3.didRun("runTrial") &&
+      /Score [0-9]+ of 7/.test(v1.text()) &&
+      !LEAK_RE.test(v1.text()) &&
+      !/(^|[^a-z])bots?([^a-z]|$)/i.test(v1.text());
 
-    // 6. Bot-owned step runs & bot hiccup shows its attention cost
+    // 6. A bot on the Setup Crew runs its own steps in parallel; the human is never blocked; a hiccup shows its cost
     let botCase = null;
     for (let seed = 1; seed <= 80; seed++) {
       const ctx = enterShowtime(4, { allHumans: false, seed });
       const st0 = ctx.game.mirrorSetupTeam(ctx.team);
       const human = ctx.team.members[0];
-      if (!st0 || st0.slots.length < 2 || !st0.slots[0].isBot || st0.slots[1].playerId !== human.id) continue;
+      const botSlot = st0 ? st0.slots.find(s => s.playerId !== human.id) : null;
+      if (!st0 || st0.slots.length < 2 || !botSlot || !st0.slots.some(s => s.playerId === human.id)) continue;
       const probeGame = EP.Game.fromJSON(ctx.game.toJSON(), { clock: ctx.getNow, hooks: EP.Bots.hooks });
       ctx.advanceMs(4000);
       const stAt4 = ctx.game.mirrorSetupTeam(ctx.team);
-      if (stAt4 && stAt4.completedSteps.includes("cables") && stAt4.botHiccups >= 1) {
-        // Rewind to t=1s using probeGame so we can mount screen before t=4s and observe live tick()
+      const botRunAt4 = stAt4.runs.find(r => r.playerId === botSlot.playerId);
+      if (botRunAt4 && botRunAt4.completedSteps.includes("cables") && botRunAt4.botHiccups >= 1) {
+        // Rewind to t=1s using probeGame so we can mount the screen before t=4s and observe live tick()
         let pNow = ctx.getNow() - 4000;
         const pTeam = probeGame.teams[0];
         const pHuman = pTeam.members[0];
         probeGame._timer.clock = () => pNow;
         pNow += 1000;
         probeGame.tick();
-        const vBotWait = mountView(probeGame, pHuman, pTeam);
-        const beforeBotWaitOk = !!vBotWait.q("#mirrorWaitingView") &&
-          vBotWait.q("#mirrorWaitingView").textContent.includes(st0.slots[0].name) &&
-          vBotWait.q('[data-setup-step="cables"]').dataset.stepState === "live" &&
-          !vBotWait.q("#mirrorSetupHiccups") &&
-          !/bot/i.test(vBotWait.text());
+        const vBot = mountView(probeGame, pHuman, pTeam);
+        const botRow = () => vBot.q('[data-crew-player="' + botSlot.playerId + '"]');
+        const beforeOk = !!vBot.q("#mirrorCablesStep") &&
+          !vBot.q("#mirrorWaitingView") &&
+          !!botRow() && botRow().textContent.includes(botSlot.name + " 0 of 5") &&
+          !vBot.q("#mirrorSetupHiccups") &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(vBot.text());
         pNow += 3000;
         probeGame.tick();
-        vBotWait.tick();
+        vBot.tick();
         const stAfterBot = probeGame.mirrorSetupTeam(pTeam);
-        const botText = vBotWait.text();
-        const hiccupEl = vBotWait.q("#mirrorSetupHiccups");
-        const msgEl = vBotWait.q("#mirrorMsg");
+        const botRun = stAfterBot.runs.find(r => r.playerId === botSlot.playerId);
+        const botCrew = stAfterBot.crew.find(c => c.playerId === botSlot.playerId);
+        const botText = vBot.text();
+        const hiccupEl = vBot.q("#mirrorSetupHiccups");
         botCase = {
-          beforeBotWaitOk,
-          stepAdvanced: stAfterBot.completedSteps.includes("cables") && stAfterBot.currentStep === "sound",
-          hiccupInRules: stAfterBot.botHiccups === 1 && stAfterBot.penalties === 3,
-          frameUpdated: vBotWait.q('[data-setup-step="cables"]').dataset.stepState === "done" &&
-            vBotWait.q('[data-setup-step="sound"]').dataset.stepState === "live",
-          hiccupCostShown: !!hiccupEl && hiccupEl.textContent.includes("3") &&
-            !!msgEl && msgEl.textContent.includes("after a hiccup") && msgEl.textContent.includes("3"),
-          noBotWordOrLeaks: !/bot/i.test(botText) && !LEAK_RE.test(botText) && vBotWait.flags().every(f => f !== "OK"),
+          beforeOk,
+          stepAdvanced: botRun.completedSteps.includes("cables") && botCrew.currentStep === "sound",
+          hiccupInRules: stAfterBot.botHiccups === 1 && botRun.penalties === 3 &&
+            Math.abs(stAfterBot.penalties - 3 / stAfterBot.runs.length) < 1e-9,
+          humanNotBlocked: !!vBot.q("#mirrorCablesStep") && !vBot.q("#mirrorWaitingView"),
+          frameUpdated: !!botRow() && botRow().textContent.includes(botSlot.name + " 1 of 5"),
+          hiccupCostShown: !!hiccupEl && hiccupEl.textContent.includes("3"),
+          noBotWordOrLeaks: !/(^|[^a-z])bots?([^a-z]|$)/i.test(botText) && !LEAK_RE.test(botText) && vBot.flags().every(f => f !== "OK"),
         };
         break;
       }
@@ -1420,38 +1482,36 @@ async function mirrorStep6c1Cases() {
       split1Ok: split1.ok && split1ZeroDancersOk,
       split2Ok: split2.ok && split2DanceOk,
       split3Ok: split3.ok,
-      cablesOwnerGateOk,
-      cablesWaitGateOk,
+      cablesOwnGateOk,
       cablesMissOk,
-      waitUpdatedOnFirstCable,
       cablesDoneFrameOk,
-      soundGateOk,
       soundMissOk,
-      soundDoneAndHandoffOk,
+      soundDoneOk,
       danceLaneMountedOk,
       deckStepOk,
-      qaHandoffOk,
-      wrapStepOk,
-      placeholderFlowEndOk,
+      firstDoneWaitsOk,
+      earlyWrapRefusedOk,
+      wrapForAllOk,
+      firstPressEndsOk,
       botCase,
     };
   })()`);
 
-  check("Setup Crew frame shows right 5 step owners for 1 Setup player without leaks or hardcoded teams", res.split1Ok);
-  check("Setup Crew frame shows right 5 step owners for 2 Setup players without leaks or hardcoded teams", res.split2Ok);
-  check("Setup Crew frame shows right 5 step owners for 3 Setup players without leaks or hardcoded teams", res.split3Ok);
-  check("Cables screen shows only for its owner and non-owners see waiting view with progress", res.cablesOwnerGateOk && res.cablesWaitGateOk);
-  check("Cables miss reports spark penalty to rules and updates attention bar", res.cablesMissOk);
-  check("Cables hits report to rules, update waiting progress, and advance frame to Sound", res.waitUpdatedOnFirstCable && res.cablesDoneFrameOk);
-  check("Sound screen shows only for its owner and non-owners see waiting view", res.soundGateOk);
+  check("Every Setup player (1 Setup player) sees their own first step at once and the crew checklist, without leaks or hardcoded teams", res.split1Ok);
+  check("Every Setup player (2 Setup players) sees their own first step at once and the crew checklist, without leaks or hardcoded teams", res.split2Ok);
+  check("Every Setup player (3 Setup players) sees their own first step at once and the crew checklist, without leaks or hardcoded teams", res.split3Ok);
+  check("Cables screen shows for every Setup player at once (no waiting view)", res.cablesOwnGateOk);
+  check("Cables miss costs that player 3 and the team penalty is the average", res.cablesMissOk);
+  check("Cables hits move that player to Sound while teammates stay on their own Cables; checklist shows each player's progress", res.cablesDoneFrameOk);
   check("Sound feedback miss reports penalty to rules and resets hold timer", res.soundMissOk);
-  check("Sound 3s hold reports lock to rules and hands off to next owner", res.soundDoneAndHandoffOk);
-  check("Dance Crew player sees Step 6d rhythm lane during showtime without leaks", res.danceLaneMountedOk);
-  check("Mic, deck, Q&A, and wrapUp steps keep Setup flow going to end of Level 3", res.deckStepOk && res.qaHandoffOk && res.wrapStepOk && res.placeholderFlowEndOk);
+  check("Sound 3s hold locks that player's sound and moves them to Mic; teammates' checklist shows 2 of 5", res.soundDoneOk);
+  check("Dance Crew player sees Step 6d rhythm lane and the crew checklist during showtime without leaks", res.danceLaneMountedOk);
+  check("A Setup player who finishes first waits with no Wrap up; Wrap up shows for every Setup player once all are done", res.deckStepOk && res.firstDoneWaitsOk && res.earlyWrapRefusedOk && res.wrapForAllOk);
+  check("The first Wrap up press ends the presentation", res.firstPressEndsOk);
   check(
-    "Bot-owned setup step runs on schedule and bot hiccup shows its attention cost without bot tag",
-    !!res.botCase && res.botCase.beforeBotWaitOk && res.botCase.stepAdvanced && res.botCase.hiccupInRules &&
-      res.botCase.frameUpdated && res.botCase.hiccupCostShown && res.botCase.noBotWordOrLeaks
+    "Bot on the Setup Crew runs its steps in parallel, never blocks the human, and its hiccup shows its cost without bot tag",
+    !!res.botCase && res.botCase.beforeOk && res.botCase.stepAdvanced && res.botCase.hiccupInRules &&
+      res.botCase.humanNotBlocked && res.botCase.frameUpdated && res.botCase.hiccupCostShown && res.botCase.noBotWordOrLeaks
   );
 }
 
@@ -1551,72 +1611,103 @@ async function mirrorStep6c2Cases() {
       };
     };
 
-    const passCablesAndSoundViaRules = (game, team) => {
-      const st0 = game.mirrorSetupTeam(team);
-      const owner0 = team.members.find(p => p.id === st0.currentPlayerId);
-      for (const port of EP.MirrorData.ports) game.mirrorCableHit(owner0, port);
-      game.mirrorSoundHeld(owner0);
+    // Every Setup player has their own copy of the 5 steps. These helpers read and play one player's own run.
+    const runFor = (game, team, p) => game.mirrorSetupTeam(team).runs.find(r => r.playerId === p.id);
+    const stepFor = (game, p) => game.mirrorSetupView(p).currentStep;
+    const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
+
+    const passCablesAndSoundViaRules = (game, p) => {
+      for (const port of EP.MirrorData.ports) game.mirrorCableHit(p, port);
+      game.mirrorSoundHeld(p);
     };
 
-    const passMicAndDeckViaRules = (game, team, ctx = null) => {
-      for (let guard = 0; guard < 20; guard++) {
-        const st = game.mirrorSetupTeam(team);
-        if (!st || st.currentStep !== "mic") break;
-        if (st.mic.flashing && ctx && st.mic.hideAt !== null) {
-          ctx.advanceMs(Math.max(0, st.mic.hideAt - ctx.getNow()));
-        }
-        const owner = team.members.find(p => p.id === st.currentPlayerId);
-        game.mirrorMicTap(owner, st.mic.sequence[st.mic.index]);
+    const passMicDeckQaViaRules = (game, team, p, advance) => {
+      for (let guard = 0; guard < 200 && stepFor(game, p) === "mic"; guard++) {
+        if (game.mirrorSetupView(p).mic.flashing) { advance(250); continue; }
+        const r = runFor(game, team, p);
+        game.mirrorMicTap(p, r.mic.sequence[r.mic.index]);
       }
-      const stDeck = game.mirrorSetupTeam(team);
-      if (stDeck && stDeck.currentStep === "deck") {
-        const owner = team.members.find(p => p.id === stDeck.currentPlayerId);
-        const signed = EP.MirrorData.files.findIndex(f => f.correct);
-        game.mirrorPickFile(owner, signed);
+      if (stepFor(game, p) === "deck") game.mirrorPickFile(p, signedIdx);
+      for (let guard = 0; guard < 5 && stepFor(game, p) === "qa"; guard++) {
+        const r = runFor(game, team, p);
+        game.mirrorAnswerQa(p, EP.MirrorData.qaItems[r.qa.order[r.qa.index]].correctIndex);
       }
     };
 
-    // 1. Seeded content determinism (same seed -> identical mic sequence, deck order & reshuffle, Q&A question & options)
-    const ctxA = enterShowtime(4, { allHumans: true, seed: 777 });
-    const ctxB = enterShowtime(4, { allHumans: true, seed: 777 });
-    passCablesAndSoundViaRules(ctxA.game, ctxA.team);
-    passCablesAndSoundViaRules(ctxB.game, ctxB.team);
-    const slot0A = ctxA.team.members.find(p => p.id === ctxA.game.mirrorSetupTeam(ctxA.team).currentPlayerId);
-    const slot0B = ctxB.team.members.find(p => p.id === ctxB.game.mirrorSetupTeam(ctxB.team).currentPlayerId);
-    const vMicA = mountView(ctxA.game, slot0A, ctxA.team);
-    const vMicB = mountView(ctxB.game, slot0B, ctxB.team);
-    const stMicA = ctxA.game.mirrorSetupTeam(ctxA.team);
-    const stMicB = ctxB.game.mirrorSetupTeam(ctxB.team);
-    const seededMicMatchOk = vMicA.q("#micSeqDisp").textContent === vMicB.q("#micSeqDisp").textContent &&
-      vMicA.q("#micSeqDisp").textContent === stMicA.mic.sequence.join(" · ") &&
-      JSON.stringify(stMicA.mic.sequence) === JSON.stringify(stMicB.mic.sequence);
-
-    const driveMicClean = (game, team, view, advanceMs) => {
+    const driveMicClean = (game, team, p, view, advanceMs) => {
       for (let guard = 0; guard < 120; guard++) {
-        const st = game.mirrorSetupTeam(team);
-        if (!st || st.currentStep !== "mic") break;
+        if (stepFor(game, p) !== "mic") break;
         for (let t = 0; t < 25; t++) {
           const disp = view.q("#micSeqDisp");
           if (disp && disp.dataset.flashing === "0") break;
           advanceMs(250);
           view.tick();
         }
-        const cur = game.mirrorSetupTeam(team);
+        const cur = runFor(game, team, p);
         view.q('[data-mic="' + cur.mic.sequence[cur.mic.index] + '"]').click();
       }
     };
-    driveMicClean(ctxA.game, ctxA.team, vMicA, ctxA.advanceMs);
-    driveMicClean(ctxB.game, ctxB.team, vMicB, ctxB.advanceMs);
 
-    const slot1A = ctxA.team.members.find(p => p.id === ctxA.game.mirrorSetupTeam(ctxA.team).currentPlayerId);
-    const slot1B = ctxB.team.members.find(p => p.id === ctxB.game.mirrorSetupTeam(ctxB.team).currentPlayerId);
-    const vDeckA = mountView(ctxA.game, slot1A, ctxA.team);
-    const vDeckB = mountView(ctxB.game, slot1B, ctxB.team);
+    // One action on a Setup player's own current step, through their own screen
+    const actOnce = (game, team, advanceMs, p, v, ownClock = true) => {
+      const advance = ms => { if (ownClock) advanceMs(ms); };
+      const step = stepFor(game, p);
+      if (step === "cables") {
+        const inFrame = v.q('[data-cable-item][data-in-frame="1"]');
+        const btn = inFrame ? v.q('[data-cable-port="' + inFrame.dataset.cableItem + '"]') : null;
+        if (btn && !btn.disabled) btn.click();
+        else v.tick();
+      } else if (step === "sound") {
+        const lvl = Number((v.q("#soundVal") || {}).textContent || 45);
+        if (lvl < 74) v.q('[data-sound-gain="' + (lvl <= 68 ? "10" : "5") + '"]').click();
+        else if (lvl > 85) v.q('[data-sound-gain="-10"]').click();
+        advance(250);
+        v.tick();
+      } else if (step === "mic") {
+        if (game.mirrorSetupView(p).mic.flashing) {
+          advance(250);
+          v.tick();
+        } else {
+          v.render();
+          const r = runFor(game, team, p);
+          v.q('[data-mic="' + r.mic.sequence[r.mic.index] + '"]').click();
+        }
+      } else if (step === "deck") {
+        v.render();
+        v.q('[data-file="' + signedIdx + '"]').click();
+      } else if (step === "qa") {
+        v.render();
+        const r = runFor(game, team, p);
+        v.q('[data-qa="' + EP.MirrorData.qaItems[r.qa.order[r.qa.index]].correctIndex + '"]').click();
+      }
+    };
+
+    // 1. Seeded content determinism (same seed -> identical mic sequence, deck order & reshuffle, Q&A question & options)
+    const ctxA = enterShowtime(4, { allHumans: true, seed: 777 });
+    const ctxB = enterShowtime(4, { allHumans: true, seed: 777 });
+    const slot0A = ctxA.team.members.find(p => p.id === ctxA.game.mirrorSetupSlots(ctxA.team)[0].playerId);
+    const slot0B = ctxB.team.members.find(p => p.id === ctxB.game.mirrorSetupSlots(ctxB.team)[0].playerId);
+    passCablesAndSoundViaRules(ctxA.game, slot0A);
+    passCablesAndSoundViaRules(ctxB.game, slot0B);
+    const vMicA = mountView(ctxA.game, slot0A, ctxA.team);
+    const vMicB = mountView(ctxB.game, slot0B, ctxB.team);
+    const stMicA = runFor(ctxA.game, ctxA.team, slot0A);
+    const stMicB = runFor(ctxB.game, ctxB.team, slot0B);
+    const seededMicMatchOk = vMicA.q("#micSeqDisp").textContent === vMicB.q("#micSeqDisp").textContent &&
+      vMicA.q("#micSeqDisp").textContent === stMicA.mic.sequence.join(" · ") &&
+      JSON.stringify(stMicA.mic.sequence) === JSON.stringify(stMicB.mic.sequence);
+
+    driveMicClean(ctxA.game, ctxA.team, slot0A, vMicA, ctxA.advanceMs);
+    driveMicClean(ctxB.game, ctxB.team, slot0B, vMicB, ctxB.advanceMs);
+
+    const vDeckA = mountView(ctxA.game, slot0A, ctxA.team);
+    const vDeckB = mountView(ctxB.game, slot0B, ctxB.team);
     const domOrderA0 = vDeckA.qa("[data-file]").map(b => Number(b.dataset.file));
     const domOrderB0 = vDeckB.qa("[data-file]").map(b => Number(b.dataset.file));
-    const stDeckA0 = ctxA.game.mirrorSetupTeam(ctxA.team);
-    const stDeckB0 = ctxB.game.mirrorSetupTeam(ctxB.team);
-    const deckInitialMatchOk = JSON.stringify(domOrderA0) === JSON.stringify(domOrderB0) &&
+    const stDeckA0 = runFor(ctxA.game, ctxA.team, slot0A);
+    const stDeckB0 = runFor(ctxB.game, ctxB.team, slot0B);
+    const deckInitialMatchOk = domOrderA0.length === EP.MirrorData.files.length &&
+      JSON.stringify(domOrderA0) === JSON.stringify(domOrderB0) &&
       JSON.stringify(domOrderA0) === JSON.stringify(stDeckA0.deck.fileOrder) &&
       JSON.stringify(stDeckA0.deck.fileOrder) === JSON.stringify(stDeckB0.deck.fileOrder) &&
       vDeckA.qa("[data-file]").every((b, idx) => b.textContent === EP.MirrorData.files[domOrderA0[idx]].name);
@@ -1629,16 +1720,15 @@ async function mirrorStep6c2Cases() {
     }
     const domOrderA1 = vDeckA.qa("[data-file]").map(b => Number(b.dataset.file));
     const domOrderB1 = vDeckB.qa("[data-file]").map(b => Number(b.dataset.file));
-    const stDeckA1 = ctxA.game.mirrorSetupTeam(ctxA.team);
+    const stDeckA1 = runFor(ctxA.game, ctxA.team, slot0A);
     const deckReshuffleMatchOk = stDeckA1.deck.reshuffles === 1 &&
       JSON.stringify(domOrderA1) === JSON.stringify(domOrderB1) &&
       JSON.stringify(domOrderA1) === JSON.stringify(stDeckA1.deck.fileOrder);
 
-    const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
     vDeckA.q('[data-file="' + signedIdx + '"]').click();
     vDeckB.q('[data-file="' + signedIdx + '"]').click();
-    const stQaA = ctxA.game.mirrorSetupTeam(ctxA.team);
-    const stQaB = ctxB.game.mirrorSetupTeam(ctxB.team);
+    const stQaA = runFor(ctxA.game, ctxA.team, slot0A);
+    const stQaB = runFor(ctxB.game, ctxB.team, slot0B);
     const qaItem0 = EP.MirrorData.qaItems[stQaA.qa.order[0]];
     const qaMatchOk = JSON.stringify(stQaA.qa.order) === JSON.stringify(stQaB.qa.order) &&
       vDeckA.q("#qaQuestion").textContent === vDeckB.q("#qaQuestion").textContent &&
@@ -1647,7 +1737,7 @@ async function mirrorStep6c2Cases() {
         JSON.stringify(qaItem0.options);
     const seededContentOk = seededMicMatchOk && deckInitialMatchOk && deckReshuffleMatchOk && qaMatchOk;
 
-    // 2. Detailed Mic, Deck, Q&A, Wrap Up behavior on a 3-Setup team (owner gating, penalties, recoveries, timers)
+    // 2. Detailed Mic, Deck, Q&A behavior on one Setup player of a 3-Setup team (own copy, averaged penalties, timers)
     const ctx3 = enterShowtime(5, { allHumans: true, seed: 825 });
     const g3 = ctx3.game, team3 = ctx3.team;
     g3.hooks = {};
@@ -1659,23 +1749,26 @@ async function mirrorStep6c2Cases() {
     const s1 = team3.members.find(p => p.id === slots3[1].playerId);
     const s2 = team3.members.find(p => p.id === slots3[2].playerId);
     const d0 = team3.members.find(p => g3.mirrorRole(p) === "dance");
-    passCablesAndSoundViaRules(g3, team3);
+    const run1 = () => runFor(g3, team3, s1);
+    const crewRow = (v, p) => v.q('[data-crew-player="' + p.id + '"]');
+    const nSetup = slots3.length;
+    passCablesAndSoundViaRules(g3, s1);
 
     const v0 = mountView(g3, s0, team3);
     const v1 = mountView(g3, s1, team3);
     const v2 = mountView(g3, s2, team3);
     const vD = mountView(g3, d0, team3);
 
+    // s1 is on their own Mic while s0 and s2 are still on their own Cables (nobody waits)
     const micOwnerGateOk = !!v1.q("#mirrorMicStep") && !v1.q("#mirrorWaitingView") &&
-      !v0.q("#mirrorMicStep") && !!v0.q("#mirrorWaitingView") &&
-      v0.q("#mirrorWaitingView").textContent.includes(s1.name) &&
-      v0.q("#mirrorWaitingView").textContent.includes("Mic") &&
-      !v2.q("#mirrorMicStep") && !!v2.q("#mirrorWaitingView") &&
+      !v0.q("#mirrorMicStep") && !!v0.q("#mirrorCablesStep") && !v0.q("#mirrorWaitingView") &&
+      !v2.q("#mirrorMicStep") && !!v2.q("#mirrorCablesStep") && !v2.q("#mirrorWaitingView") &&
+      crewRow(v0, s1).textContent.includes(s1.name + " 2 of 5") && crewRow(v0, s1).textContent.includes("Mic") &&
       !!vD.q("#mirrorDancePanel") && !!vD.q("#lane") && !vD.q("#mirrorMicStep");
     vD.cleanup();
 
     // Flash lasts 9 ticks on round 1, then hides behind ? and enables buttons
-    const seqR0 = g3.mirrorSetupTeam(team3).mic.sequence;
+    const seqR0 = run1().mic.sequence;
     const micFlashInitialOk = v1.q("#micSeqDisp").dataset.flashing === "1" &&
       v1.q("#micSeqDisp").textContent === seqR0.join(" · ") &&
       v1.qa("[data-mic]").every(b => b.disabled);
@@ -1687,15 +1780,15 @@ async function mirrorStep6c2Cases() {
       v1.q("#micSeqDisp").textContent.includes("?") &&
       v1.qa("[data-mic]").every(b => !b.disabled);
 
-    // Deliberate wrong mic tap (-4 attention, flashes new sequence for 6 + 3 = 9 ticks)
+    // Deliberate wrong mic tap (-4 on s1's run, team penalty is the average, flashes new sequence for 6 + 3 = 9 ticks)
     const wrongMicNum = (seqR0[0] % EP.MirrorData.mic.count) + 1;
     const attBeforeMicMiss = g3.mirrorAttention(team3);
     v1.q('[data-mic="' + wrongMicNum + '"]').click();
-    const stAfterMicMiss = g3.mirrorSetupTeam(team3);
     const attAfterMicMiss = g3.mirrorAttention(team3);
-    const micWrongOk = stAfterMicMiss.mic.wrongs === 1 &&
-      stAfterMicMiss.penalties === EP.MirrorData.mic.wrongPenalty &&
-      attAfterMicMiss === attBeforeMicMiss - EP.MirrorData.mic.wrongPenalty &&
+    const micWrongOk = run1().mic.wrongs === 1 &&
+      run1().penalties === EP.MirrorData.mic.wrongPenalty &&
+      Math.abs(g3.mirrorSetupTeam(team3).penalties - EP.MirrorData.mic.wrongPenalty / nSetup) < 1e-9 &&
+      Math.abs(attAfterMicMiss - (attBeforeMicMiss - EP.MirrorData.mic.wrongPenalty / nSetup)) < 1e-9 &&
       v1.q("#attnPct").textContent === Math.round(attAfterMicMiss) + "%" &&
       v1.q("#micSeqDisp").dataset.flashing === "1" &&
       v1.qa("[data-mic]").every(b => b.disabled) &&
@@ -1709,146 +1802,160 @@ async function mirrorStep6c2Cases() {
     v1.tick();
     const retryHiddenOk = v1.q("#micSeqDisp").dataset.flashing === "0";
 
-    // Right first tap marks .done and updates waiting view
-    const seqRetry = g3.mirrorSetupTeam(team3).mic.sequence;
+    // Right first tap marks .done and updates s1's progress
+    const seqRetry = run1().mic.sequence;
     v1.q('[data-mic="' + seqRetry[0] + '"]').click();
-    v0.render();
-    const micHitAndWaitOk = g3.mirrorSetupTeam(team3).mic.index === 1 &&
+    const micHitAndWaitOk = run1().mic.index === 1 &&
       v1.q('[data-mic="' + seqRetry[0] + '"]').classList.contains("done") &&
-      v1.q("#micProgress").textContent.includes("1 of 3") &&
-      v0.q("#mirrorWaitProgress").textContent.includes("1 of 3");
+      v1.q("#micProgress").textContent.includes("1 of 3");
 
-    // Complete remaining mic rounds (lengths 3, 4, 5)
-    driveMicClean(g3, team3, v1, ctx3.advanceMs);
-    const stAfterMicDone = g3.mirrorSetupTeam(team3);
+    // Complete remaining mic rounds (lengths 3, 4, 5); s1 moves to Deck, teammates stay on their own Cables
+    driveMicClean(g3, team3, s1, v1, ctx3.advanceMs);
     v0.render();
     v2.render();
-    const micDoneFrameOk = stAfterMicDone.completedSteps.includes("mic") &&
-      stAfterMicDone.currentStep === "deck" &&
-      stAfterMicDone.currentPlayerId === s1.id &&
+    const micDoneFrameOk = run1().completedSteps.includes("mic") &&
+      stepFor(g3, s1) === "deck" &&
       v1.q('[data-setup-step="mic"]').dataset.stepState === "done" &&
       v1.q('[data-setup-step="deck"]').dataset.stepState === "live" &&
       !!v1.q("#mirrorDeckStep") &&
-      !v0.q("#mirrorDeckStep") && !!v0.q("#mirrorWaitingView") && v0.q("#mirrorWaitingView").textContent.includes("Deck") &&
-      !v2.q("#mirrorDeckStep") && !!v2.q("#mirrorWaitingView");
+      !v0.q("#mirrorDeckStep") && !!v0.q("#mirrorCablesStep") &&
+      crewRow(v0, s1).textContent.includes(s1.name + " 3 of 5") &&
+      !v2.q("#mirrorDeckStep") && !!v2.q("#mirrorCablesStep");
 
-    // Deck auto-reshuffle after 8 ticks, wrong file (-6 + 2-tick spite reshuffle), right file -> Q&A handoff to s2
+    // Deck auto-reshuffle after 8 ticks, wrong file (-6 on s1's run + 2-tick spite reshuffle), right file -> s1's Q&A
     for (let t = 0; t < EP.MirrorData.deck.reshuffleTicks - 1; t++) { ctx3.advanceMs(250); v1.tick(); }
-    const noReshuffleAt7 = g3.mirrorSetupTeam(team3).deck.reshuffles === 0;
+    const noReshuffleAt7 = run1().deck.reshuffles === 0;
     ctx3.advanceMs(250);
     v1.tick();
-    const stAfterAutoShuffle = g3.mirrorSetupTeam(team3);
-    const deckAutoShuffleOk = noReshuffleAt7 && stAfterAutoShuffle.deck.reshuffles === 1 &&
-      JSON.stringify(v1.qa("[data-file]").map(b => Number(b.dataset.file))) === JSON.stringify(stAfterAutoShuffle.deck.fileOrder);
+    const deckAutoShuffleOk = noReshuffleAt7 && run1().deck.reshuffles === 1 &&
+      JSON.stringify(v1.qa("[data-file]").map(b => Number(b.dataset.file))) === JSON.stringify(run1().deck.fileOrder);
 
     const wrongFileIdx = EP.MirrorData.files.findIndex(f => !f.correct);
     const attBeforeDeckMiss = g3.mirrorAttention(team3);
     v1.q('[data-file="' + wrongFileIdx + '"]').click();
-    const stAfterDeckMiss = g3.mirrorSetupTeam(team3);
+    const stAfterDeckMiss = run1();
     const attAfterDeckMiss = g3.mirrorAttention(team3);
-    v0.render();
+    const attTxtAfterDeckMiss = v1.q("#attnPct").textContent;
     const wrongBtn = v1.q('[data-file="' + wrongFileIdx + '"]');
     ctx3.advanceMs(250);
     v1.tick();
-    const noSpiteShuffleAt1 = g3.mirrorSetupTeam(team3).deck.reshuffles === 1;
+    const noSpiteShuffleAt1 = run1().deck.reshuffles === 1;
     ctx3.advanceMs(250);
     v1.tick();
-    const stAfterSpite = g3.mirrorSetupTeam(team3);
-    const deckWrongOk = stAfterDeckMiss.deck.filesTried.includes(wrongFileIdx) &&
-      attAfterDeckMiss === attBeforeDeckMiss - EP.MirrorData.deck.wrongPenalty &&
-      v1.q("#attnPct").textContent === Math.round(attAfterDeckMiss) + "%" &&
-      !!wrongBtn && wrongBtn.disabled && wrongBtn.classList.contains("bad") &&
-      v1.q("#mirrorMsg").textContent.includes(EP.MirrorData.files[wrongFileIdx].name) &&
-      v1.q("#mirrorMsg").textContent.includes("6") &&
-      v0.q("#mirrorWaitProgress").textContent.includes("1 wrong file ruled out") &&
-      noSpiteShuffleAt1 && stAfterSpite.deck.reshuffles === 2 &&
-      JSON.stringify(v1.qa("[data-file]").map(b => Number(b.dataset.file))) === JSON.stringify(stAfterSpite.deck.fileOrder);
+    const stAfterSpite = run1();
+    const deckWrongParts = [
+      stAfterDeckMiss.deck.filesTried.includes(wrongFileIdx),
+      Math.abs(attAfterDeckMiss - (attBeforeDeckMiss - EP.MirrorData.deck.wrongPenalty / nSetup)) < 1e-9,
+      attTxtAfterDeckMiss === Math.round(attAfterDeckMiss) + "%",
+      !!wrongBtn && wrongBtn.disabled && wrongBtn.classList.contains("bad"),
+      v1.q("#mirrorMsg").textContent.includes(EP.MirrorData.files[wrongFileIdx].name),
+      v1.q("#mirrorMsg").textContent.includes("6"),
+      noSpiteShuffleAt1,
+      stAfterSpite.deck.reshuffles === 2,
+      JSON.stringify(v1.qa("[data-file]").map(b => Number(b.dataset.file))) === JSON.stringify(stAfterSpite.deck.fileOrder),
+    ];
+    const deckWrongOk = deckWrongParts.every(Boolean);
 
     v1.q('[data-file="' + signedIdx + '"]').click();
-    const stAfterDeckDone = g3.mirrorSetupTeam(team3);
+    const stAfterDeckDone = run1();
     v0.render();
-    v2.render();
     const deckDoneHandoffOk = stAfterDeckDone.deck.grabbed === true &&
       stAfterDeckDone.completedSteps.includes("deck") &&
-      stAfterDeckDone.currentStep === "qa" &&
-      stAfterDeckDone.currentPlayerId === s2.id &&
-      !v1.q("#mirrorDeckStep") && !!v1.q("#mirrorWaitingView") && v1.q("#mirrorWaitingView").textContent.includes(s2.name) &&
-      !v0.q("#mirrorQaStep") && !!v0.q("#mirrorWaitingView") &&
-      !!v2.q("#mirrorQaStep") && !v2.q("#mirrorWaitingView") &&
-      v2.q('[data-setup-step="deck"]').dataset.stepState === "done" &&
-      v2.q('[data-setup-step="qa"]').dataset.stepState === "live";
+      stepFor(g3, s1) === "qa" &&
+      !!v1.q("#mirrorQaStep") && !v1.q("#mirrorWaitingView") &&
+      v1.q('[data-setup-step="deck"]').dataset.stepState === "done" &&
+      v1.q('[data-setup-step="qa"]').dataset.stepState === "live" &&
+      !v0.q("#mirrorQaStep") && !!v0.q("#mirrorCablesStep") &&
+      crewRow(v0, s1).textContent.includes(s1.name + " 4 of 5");
 
-    // Q&A: wrong answer (-5), timeout (-5 with .low warning bar), right answer (+5 recovery) -> Wrap up
+    // Q&A: wrong answer (-5), timeout (-5 with .low warning bar), right answer (+5 recovery), each on s1's run
     const qaOrder = stAfterDeckDone.qa.order;
     const q0 = EP.MirrorData.qaItems[qaOrder[0]];
     const attBeforeQaWrong = g3.mirrorAttention(team3);
-    v2.q('[data-qa="' + ((q0.correctIndex + 1) % q0.options.length) + '"]').click();
-    const stAfterQaWrong = g3.mirrorSetupTeam(team3);
+    v1.q('[data-qa="' + ((q0.correctIndex + 1) % q0.options.length) + '"]').click();
     const attAfterQaWrong = g3.mirrorAttention(team3);
-    const qaWrongOk = stAfterQaWrong.qa.wrong === 1 &&
-      attAfterQaWrong === attBeforeQaWrong - EP.MirrorData.qa.wrongPenalty &&
-      v2.q("#attnPct").textContent === Math.round(attAfterQaWrong) + "%" &&
-      v2.q("#mirrorMsg").textContent.includes("The room cools.") &&
-      v2.q("#mirrorMsg").textContent.includes(q0.why) &&
-      v2.q("#qaCount").textContent === "Question 2 of 3";
+    const qaWrongOk = run1().qa.wrong === 1 &&
+      Math.abs(attAfterQaWrong - (attBeforeQaWrong - EP.MirrorData.qa.wrongPenalty / nSetup)) < 1e-9 &&
+      v1.q("#attnPct").textContent === Math.round(attAfterQaWrong) + "%" &&
+      v1.q("#mirrorMsg").textContent.includes("The room cools.") &&
+      v1.q("#mirrorMsg").textContent.includes(q0.why) &&
+      v1.q("#qaCount").textContent === "Question 2 of 3";
 
-    const barInitOk = v2.q("#qaCd").dataset.ticksLeft === String(EP.MirrorData.qa.countdownTicks) &&
-      !v2.q("#qaCd i").classList.contains("low");
+    const barInitOk = v1.q("#qaCd").dataset.ticksLeft === String(EP.MirrorData.qa.countdownTicks) &&
+      !v1.q("#qaCd i").classList.contains("low");
     const ticksToLow = EP.MirrorData.qa.countdownTicks - EP.MirrorData.qa.lowWarningTicks;
-    for (let t = 0; t < ticksToLow; t++) { ctx3.advanceMs(250); v2.tick(); }
-    const barLowOk = v2.q("#qaCd").dataset.ticksLeft === String(EP.MirrorData.qa.lowWarningTicks) &&
-      v2.q("#qaCd i").classList.contains("low");
-    const penBeforeQaTimeout = g3.mirrorSetupTeam(team3).penalties;
+    for (let t = 0; t < ticksToLow; t++) { ctx3.advanceMs(250); v1.tick(); }
+    const barLowOk = v1.q("#qaCd").dataset.ticksLeft === String(EP.MirrorData.qa.lowWarningTicks) &&
+      v1.q("#qaCd i").classList.contains("low");
+    const penBeforeQaTimeout = run1().penalties;
     const attBeforeQaTimeout = g3.mirrorAttention(team3);
-    for (let t = 0; t < EP.MirrorData.qa.lowWarningTicks; t++) { ctx3.advanceMs(250); v2.tick(); }
-    const stAfterQaTimeout = g3.mirrorSetupTeam(team3);
+    for (let t = 0; t < EP.MirrorData.qa.lowWarningTicks; t++) { ctx3.advanceMs(250); v1.tick(); }
+    const stAfterQaTimeout = run1();
     const attAfterQaTimeout = g3.mirrorAttention(team3);
     const expectedQaDrain = (EP.MirrorData.qa.lowWarningTicks * EP.MirrorData.timers.tickMs / 1000) * (100 / EP.MirrorData.timers.showtimeSeconds);
     const qaTimeoutOk = barInitOk && barLowOk &&
       stAfterQaTimeout.qa.timeouts === 1 &&
       stAfterQaTimeout.penalties === penBeforeQaTimeout + EP.MirrorData.qa.wrongPenalty &&
-      Math.abs((attBeforeQaTimeout - attAfterQaTimeout) - (EP.MirrorData.qa.wrongPenalty + expectedQaDrain)) < 0.01 &&
-      v2.q("#attnPct").textContent === Math.round(attAfterQaTimeout) + "%" &&
-      v2.q("#mirrorMsg").textContent.includes("You hesitate") &&
-      v2.q("#mirrorMsg").textContent.includes("5") &&
-      v2.q("#qaCount").textContent === "Question 3 of 3";
+      Math.abs((attBeforeQaTimeout - attAfterQaTimeout) - (EP.MirrorData.qa.wrongPenalty / nSetup + expectedQaDrain)) < 0.01 &&
+      v1.q("#attnPct").textContent === Math.round(attAfterQaTimeout) + "%" &&
+      v1.q("#mirrorMsg").textContent.includes("You hesitate") &&
+      v1.q("#mirrorMsg").textContent.includes("5") &&
+      v1.q("#qaCount").textContent === "Question 3 of 3";
 
     const q2 = EP.MirrorData.qaItems[qaOrder[2]];
     const penBeforeQaRight = stAfterQaTimeout.penalties;
     const attBeforeQaRight = g3.mirrorAttention(team3);
-    v2.q('[data-qa="' + q2.correctIndex + '"]').click();
-    const stAfterQaRight = g3.mirrorSetupTeam(team3);
+    v1.q('[data-qa="' + q2.correctIndex + '"]').click();
+    const stAfterQaRight = run1();
     const attAfterQaRight = g3.mirrorAttention(team3);
-    v0.render();
-    v1.render();
+    // s1 is done first, so s1 waits: no Wrap up while s0 and s2 still have steps left
     const qaRightAndWrapGateOk = stAfterQaRight.qa.right === 1 &&
       stAfterQaRight.qaRecovered === EP.MirrorData.qa.rightRecover &&
       stAfterQaRight.penalties === penBeforeQaRight - EP.MirrorData.qa.rightRecover &&
-      attAfterQaRight === attBeforeQaRight + EP.MirrorData.qa.rightRecover &&
-      v2.q("#attnPct").textContent === Math.round(attAfterQaRight) + "%" &&
-      v2.q("#mirrorMsg").textContent.includes("Land it.") &&
-      v2.q("#mirrorMsg").textContent.includes(q2.why) &&
+      Math.abs(attAfterQaRight - (attBeforeQaRight + EP.MirrorData.qa.rightRecover / nSetup)) < 1e-9 &&
+      v1.q("#attnPct").textContent === Math.round(attAfterQaRight) + "%" &&
+      v1.q("#mirrorMsg").textContent.includes("Land it.") &&
+      v1.q("#mirrorMsg").textContent.includes(q2.why) &&
       stAfterQaRight.completedSteps.includes("qa") &&
-      stAfterQaRight.currentStep === "wrapUp" &&
-      v2.q('[data-setup-step="qa"]').dataset.stepState === "done" &&
-      v2.q('[data-setup-step="wrapUp"]').dataset.stepState === "live" &&
-      !!v2.q("#mirrorWrapUpStep") && !!v2.q("#wrapUp") &&
-      !v0.q("#wrapUp") && !!v0.q("#mirrorWaitingView") && v0.q("#mirrorWaitingView").textContent.includes("Wrap up") &&
-      !v1.q("#wrapUp") && !!v1.q("#mirrorWaitingView") && v1.q("#mirrorWaitingView").textContent.includes("Wrap up");
+      stepFor(g3, s1) === "waiting" &&
+      v1.q('[data-setup-step="qa"]').dataset.stepState === "done" &&
+      !v1.q('[data-setup-step="wrapUp"]') &&
+      !v1.q("#wrapUp") && !!v1.q("#mirrorWaitingView") &&
+      v1.q("#mirrorWaitingView").textContent.includes(s0.name) &&
+      v1.q("#mirrorWaitingView").textContent.includes(s2.name);
 
-    v2.q("#wrapUp").click();
+    // s0 and s2 finish their own steps; Wrap up then shows for all three, and the first press ends the trial
+    passCablesAndSoundViaRules(g3, s0);
+    passCablesAndSoundViaRules(g3, s2);
+    passMicDeckQaViaRules(g3, team3, s0, ctx3.advanceMs);
+    passMicDeckQaViaRules(g3, team3, s2, ctx3.advanceMs);
+    [v0, v1, v2].forEach(v => v.render());
+    const wrapForAllOk = [s0, s1, s2].every(p => stepFor(g3, p) === "wrapUp") &&
+      [v0, v1, v2].every(v => !!v.q("#mirrorWrapUpStep") && !!v.q("#wrapUp") && !v.q("#mirrorWaitingView") &&
+        v.q('[data-setup-step="wrapUp"]').dataset.stepState === "live");
+    v0.q("#wrapUp").click();
     const stAfterWrap = g3.mirrorSetupTeam(team3);
-    const wrapText = v2.text();
+    const wrapText = v0.text();
     finishLv3Round(g3);
-    const wrapAndEndLv3Ok = stAfterWrap.wrappedUp === true &&
+    const wrapAndEndLv3Ok = wrapForAllOk &&
+      stAfterWrap.wrappedUp === true &&
       g3.didRun("runTrial") &&
-      /Score \\d+ of 7/.test(wrapText) &&
+      /Score [0-9]+ of 7/.test(wrapText) &&
       !LEAK_RE.test(wrapText) &&
       !HARDCODED_TEAMS_RE.test(wrapText) &&
-      v2.flags().every(f => f !== "OK") &&
+      v0.flags().every(f => f !== "OK") &&
       g3.level === 3 && g3.step === "intermission";
 
-    // 3. Full 5-step + wrap up handoff through real UI for 1, 2, and 3 Setup players
+    // 3. Full 5 steps + wrap up through the real UI for 1, 2, and 3 Setup players, all working at the same time
+    const stepIds = {
+      cables: "#mirrorCablesStep",
+      sound: "#mirrorSoundStep",
+      mic: "#mirrorMicStep",
+      deck: "#mirrorDeckStep",
+      qa: "#mirrorQaStep",
+      wrapUp: "#mirrorWrapUpStep",
+      waiting: "#mirrorWaitingView",
+    };
     const playAllSetupSteps = setupCount => {
       const size = setupCount === 1 ? 3 : setupCount === 2 ? 4 : 5;
       const onOpenFloor = setupCount === 1
@@ -1858,165 +1965,124 @@ async function mirrorStep6c2Cases() {
       const g = ctx.game, team = ctx.team;
       const slots = g.mirrorSetupSlots(team);
       if (slots.length !== setupCount) return false;
+      const players = slots.map(sl => team.members.find(p => p.id === sl.playerId));
       const views = {};
-      for (const sl of slots) {
-        const pl = team.members.find(p => p.id === sl.playerId);
-        views[sl.playerId] = mountView(g, pl, team);
+      const seen = {};
+      for (const p of players) {
+        views[p.id] = mountView(g, p, team);
+        seen[p.id] = [];
       }
-      const syncAllViews = () => { for (const sl of slots) views[sl.playerId].render(); };
-      const checkGates = (expectedStep, expectedOwnerId) => {
-        const stepId = {
-          cables: "#mirrorCablesStep",
-          sound: "#mirrorSoundStep",
-          mic: "#mirrorMicStep",
-          deck: "#mirrorDeckStep",
-          qa: "#mirrorQaStep",
-          wrapUp: "#mirrorWrapUpStep",
-        }[expectedStep];
-        for (const sl of slots) {
-          const vw = views[sl.playerId];
-          const text = vw.text();
-          if (LEAK_RE.test(text) || HARDCODED_TEAMS_RE.test(text) || vw.flags().some(f => f === "OK")) return false;
-          if (sl.playerId === expectedOwnerId) {
-            if (!vw.q(stepId) || vw.q("#mirrorWaitingView")) return false;
-          } else {
-            if (vw.q(stepId) || !vw.q("#mirrorWaitingView")) return false;
-          }
-        }
-        return true;
+      let gatesOk = true;
+      const checkGate = p => {
+        const vw = views[p.id];
+        vw.render();
+        const step = stepFor(g, p);
+        const text = vw.text();
+        if (LEAK_RE.test(text) || HARDCODED_TEAMS_RE.test(text) || vw.flags().some(f => f === "OK")) gatesOk = false;
+        if (!stepIds[step] || !vw.q(stepIds[step])) gatesOk = false;
+        if (step !== "waiting" && vw.q("#mirrorWaitingView")) gatesOk = false;
+        if (step === "waiting" && vw.q("#wrapUp")) gatesOk = false;
+        if (seen[p.id][seen[p.id].length - 1] !== step) seen[p.id].push(step);
       };
-
-      const seenSteps = [];
-      for (let stepGuard = 0; stepGuard < 20 && !g.didRun("runTrial"); stepGuard++) {
-        syncAllViews();
-        const st = g.mirrorSetupTeam(team);
-        const curStep = st.currentStep;
-        const ownerId = st.currentPlayerId;
-        const ownerSlot = slots.find(s => (curStep === "wrapUp" ? s.slotIndex === slots.length - 1 : s.steps.includes(curStep)));
-        if (!ownerSlot || ownerSlot.playerId !== ownerId) return false;
-        if (!checkGates(curStep, ownerId)) return false;
-        seenSteps.push(curStep + ":" + ownerSlot.slotIndex);
-        const ov = views[ownerId];
-
-        if (curStep === "cables") {
-          for (let k = 0; k < 200 && g.mirrorSetupTeam(team).currentStep === "cables"; k++) {
-            const hit = ov.q('[data-cable-item][data-in-frame="1"]');
-            if (hit) {
-              const b = ov.q('[data-cable-port="' + hit.dataset.cableItem + '"]');
-              if (b && !b.disabled) { b.click(); continue; }
-            }
-            ov.tick();
+      players.forEach(checkGate);
+      const startedTogether = players.every(p => seen[p.id][0] === "cables");
+      for (let k = 0; k < 3000; k++) {
+        let anyActive = false;
+        for (const p of players) {
+          if (EP.MirrorData.setupSteps.includes(stepFor(g, p))) {
+            anyActive = true;
+            actOnce(g, team, ctx.advanceMs, p, views[p.id], false);
           }
-        } else if (curStep === "sound") {
-          for (let k = 0; k < 400 && g.mirrorSetupTeam(team).currentStep === "sound"; k++) {
-            const lvl = Number((ov.q("#soundVal") || {}).textContent || 45);
-            if (lvl < 74) ov.q('[data-sound-gain="' + (lvl <= 68 ? "10" : "5") + '"]').click();
-            else if (lvl > 85) ov.q('[data-sound-gain="-10"]').click();
-            ctx.advanceMs(250);
-            ov.tick();
-          }
-        } else if (curStep === "mic") {
-          driveMicClean(g, team, ov, ctx.advanceMs);
-        } else if (curStep === "deck") {
-          ov.q('[data-file="' + signedIdx + '"]').click();
-        } else if (curStep === "qa") {
-          for (let k = 0; k < 5 && g.mirrorSetupTeam(team).currentStep === "qa"; k++) {
-            const qst = g.mirrorSetupTeam(team);
-            const qItem = EP.MirrorData.qaItems[qst.qa.order[qst.qa.index]];
-            ov.q('[data-qa="' + qItem.correctIndex + '"]').click();
-          }
-        } else if (curStep === "wrapUp") {
-          ov.q("#wrapUp").click();
+          checkGate(p);
         }
+        if (!anyActive || g.didRun("runTrial")) break;
+        ctx.advanceMs(250); // one shared clock step per round, so working in parallel takes no longer than working alone
       }
-
-      const expectedSplit = setupCount === 1
-        ? ["cables:0", "sound:0", "mic:0", "deck:0", "qa:0", "wrapUp:0"]
-        : setupCount === 2
-        ? ["cables:0", "sound:0", "mic:0", "deck:1", "qa:1", "wrapUp:1"]
-        : ["cables:0", "sound:0", "mic:1", "deck:1", "qa:2", "wrapUp:2"];
-      const lastView = views[slots[slots.length - 1].playerId];
+      const allWrapOk = players.every(p => stepFor(g, p) === "wrapUp" && !!views[p.id].q("#wrapUp"));
+      const lastView = views[players[players.length - 1].id];
+      if (allWrapOk) lastView.q("#wrapUp").click();
       const endResultOk = g.didRun("runTrial") &&
-        /Score \\d+ of 7/.test(lastView.text()) &&
+        /Score [0-9]+ of 7/.test(lastView.text()) &&
         !LEAK_RE.test(lastView.text()) &&
         lastView.flags().every(f => f !== "OK");
       finishLv3Round(g);
-      return JSON.stringify(seenSteps) === JSON.stringify(expectedSplit) &&
+      const expectedSteps = JSON.stringify(["cables", "sound", "mic", "deck", "qa", "wrapUp"]);
+      const ok = startedTogether && gatesOk && allWrapOk &&
+        players.every(p => JSON.stringify(seen[p.id].filter(s => s !== "waiting")) === expectedSteps) &&
         endResultOk && g.level === 3 && g.step === "intermission";
+      return { ok, startedTogether, gatesOk, allWrapOk, endResultOk, seen: players.map(p => seen[p.id].join(">")), end: g.level + ":" + g.step };
     };
 
     const split1FullOk = playAllSetupSteps(1);
     const split2FullOk = playAllSetupSteps(2);
     const split3FullOk = playAllSetupSteps(3);
 
-    // 4. Bot-owned mic, deck, and Q&A steps run on schedule with hiccups shown (plus bot automatic wrapUp)
+    // 4. Bots on the Setup Crew run mic, deck, and Q&A on their own schedule, in parallel, with hiccups shown (plus bot wrap up)
     const testBotHiccupOnStep = targetStep => {
+      const doneAtMs = EP.MirrorData.bots.setupMilestones.find(m => m.step === targetStep).seconds * 1000;
+      const idx = EP.MirrorData.setupSteps.indexOf(targetStep);
       for (let seed = 1; seed <= 120; seed++) {
         const ctx = enterShowtime(5, { allHumans: false, seed });
         const g = ctx.game, team = ctx.team;
         const human = team.members[0];
         const slots = g.mirrorSetupSlots(team);
-        if (!slots || slots.length !== 3) continue;
-        if (targetStep === "mic" || targetStep === "deck") {
-          if (slots[0].playerId !== human.id || !slots[1].isBot) continue;
-          passCablesAndSoundViaRules(g, team);
-          if (targetStep === "deck") ctx.advanceMs(6000);
-        } else {
-          if (!slots[2].isBot) continue;
-          if (slots[0].isBot) ctx.advanceMs(10000);
-          else passCablesAndSoundViaRules(g, team);
-          if (slots[1].isBot) ctx.advanceMs(12000);
-          else passMicAndDeckViaRules(g, team, ctx);
-        }
+        if (!slots || slots.length !== 3 || !slots.some(s => s.playerId === human.id)) continue;
+        ctx.advanceMs(doneAtMs - 1000);
         const stBefore = g.mirrorSetupTeam(team);
-        if (!stBefore || stBefore.currentStep !== targetStep || stBefore.currentPlayerId === human.id) continue;
         const snapBefore = g.toJSON();
         const savedNow = ctx.getNow();
-        ctx.advanceMs(6000);
+        ctx.advanceMs(2000);
         const stProbe = g.mirrorSetupTeam(team);
-        if (!stProbe || !stProbe.completedSteps.includes(targetStep) || stProbe.botHiccups !== stBefore.botHiccups + 1) continue;
+        const botBefore = stBefore.runs.find(r => {
+          if (r.playerId === human.id || r.completedSteps.includes(targetStep)) return false;
+          const after = stProbe.runs.find(q => q.playerId === r.playerId);
+          return after.completedSteps.includes(targetStep) && after.botHiccups === r.botHiccups + 1;
+        });
+        if (!botBefore) continue;
+        const botSlot = slots.find(s => s.playerId === botBefore.playerId);
 
         let pNow = savedNow;
         const pGame = EP.Game.fromJSON(snapBefore, { clock: () => pNow, hooks: EP.Bots.hooks });
         const pTeam = pGame.teams[0];
         const pHuman = pTeam.members[0];
-        const botOwner = slots.find(s => s.steps.includes(targetStep));
-        const vWait = mountView(pGame, pHuman, pTeam);
-        const waitLabel = targetStep === "qa" ? "Q&A" : targetStep === "mic" ? "Mic" : "Deck";
-        const beforeOk = !!vWait.q("#mirrorWaitingView") &&
-          vWait.q("#mirrorWaitingView").textContent.includes(botOwner.name) &&
-          vWait.q("#mirrorWaitingView").textContent.includes(waitLabel) &&
-          vWait.q('[data-setup-step="' + targetStep + '"]').dataset.stepState === "live" &&
-          !/bot/i.test(vWait.text());
+        const vHum = mountView(pGame, pHuman, pTeam);
+        const botRow = () => vHum.q('[data-crew-player="' + botSlot.playerId + '"]');
+        const beforeOk = !!vHum.q("#mirrorCablesStep") && !vHum.q("#mirrorWaitingView") &&
+          !!botRow() && botRow().textContent.includes(botSlot.name + " " + idx + " of 5") &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(vHum.text());
 
-        pNow += 6000;
+        pNow += 2000;
         pGame.tick();
-        vWait.tick();
+        vHum.tick();
         const stAfter = pGame.mirrorSetupTeam(pTeam);
-        const afterText = vWait.text();
-        const hiccupEl = vWait.q("#mirrorSetupHiccups");
-        const msgEl = vWait.q("#mirrorMsg");
-        const nextStep = targetStep === "mic" ? "deck" : targetStep === "deck" ? "qa" : "wrapUp";
-        const expectedTotalHiccupCost = stAfter.botHiccups * EP.MirrorData.bots.setupHiccupPenalty;
-        const afterOk = stAfter.completedSteps.includes(targetStep) &&
-          stAfter.currentStep === nextStep &&
-          stAfter.botHiccups === stBefore.botHiccups + 1 &&
-          stAfter.penalties === stBefore.penalties + EP.MirrorData.bots.setupHiccupPenalty &&
-          vWait.q('[data-setup-step="' + targetStep + '"]').dataset.stepState === "done" &&
-          vWait.q('[data-setup-step="' + nextStep + '"]').dataset.stepState === "live" &&
-          !!hiccupEl && hiccupEl.textContent.includes(String(expectedTotalHiccupCost)) &&
-          !!msgEl && msgEl.textContent.includes("after a hiccup") && msgEl.textContent.includes("3") &&
-          !/bot/i.test(afterText) && !LEAK_RE.test(afterText) && vWait.flags().every(f => f !== "OK");
+        const botAfter = stAfter.runs.find(r => r.playerId === botSlot.playerId);
+        const afterText = vHum.text();
+        const hiccupEl = vHum.q("#mirrorSetupHiccups");
+        const afterOk = botAfter.completedSteps.includes(targetStep) &&
+          botAfter.botHiccups === botBefore.botHiccups + 1 &&
+          botAfter.penalties === botBefore.penalties + EP.MirrorData.bots.setupHiccupPenalty &&
+          Math.abs(stAfter.penalties - stAfter.runs.reduce((s, r) => s + r.penalties, 0) / stAfter.runs.length) < 1e-9 &&
+          !!botRow() && botRow().textContent.includes(botSlot.name + " " + (idx + 1) + " of 5") &&
+          !!vHum.q("#mirrorCablesStep") && !vHum.q("#mirrorWaitingView") &&
+          !!hiccupEl && hiccupEl.textContent.includes(String(stAfter.botHiccups * EP.MirrorData.bots.setupHiccupPenalty)) &&
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(afterText) && !LEAK_RE.test(afterText) && vHum.flags().every(f => f !== "OK");
 
         let botWrapEndOk = true;
         if (targetStep === "qa") {
-          pNow += 6000;
+          // The human finishes their own 5 steps; a bot wraps up 6 s after every Setup player is done
+          passCablesAndSoundViaRules(pGame, pHuman);
+          passMicDeckQaViaRules(pGame, pTeam, pHuman, ms => { pNow += ms; pGame.tick(); });
+          const allDoneNow = pGame.mirrorSetupTeam(pTeam).allDone === true;
+          pNow += 5000;
           pGame.tick();
-          vWait.tick();
-          const endText = vWait.text();
-          botWrapEndOk = pGame.didRun("runTrial") &&
-            /Score \\d+ of 7/.test(endText) &&
-            !/bot/i.test(endText) && !LEAK_RE.test(endText);
+          const notWrappedYet = !pGame.didRun("runTrial");
+          pNow += 1500;
+          pGame.tick();
+          vHum.tick();
+          const endText = vHum.text();
+          botWrapEndOk = allDoneNow && notWrappedYet && pGame.didRun("runTrial") &&
+            /Score [0-9]+ of 7/.test(endText) &&
+            !/(^|[^a-z])bots?([^a-z]|$)/i.test(endText) && !LEAK_RE.test(endText);
         }
         return { ok: beforeOk && afterOk && botWrapEndOk, seed };
       }
@@ -2055,16 +2121,16 @@ async function mirrorStep6c2Cases() {
   })()`);
 
   check("Seeded mic sequence, deck file order/reshuffle, and Q&A content repeat deterministically for the same seed", res.seededContentOk);
-  check("Mic screen shows only for its owner and non-owners see waiting view or Dance placeholder", res.micOwnerGateOk);
+  check("Mic screen shows for the player on Mic while teammates stay on their own steps; dancers see the lane", res.micOwnerGateOk);
   check("Mic check flashes sequence for round 1 ticks, hides behind ?, and re-enables buttons", res.micFlashInitialOk && res.stillFlashingAt8 && res.micHiddenAt9Ok);
-  check("Mic wrong tap reports -4 penalty, updates attention bar, re-flashes new order, and right taps update frame", res.micWrongOk && res.retryStillFlashing && res.retryHiddenOk && res.micHitAndWaitOk && res.micDoneFrameOk);
-  check("Deck step auto-reshuffles on schedule, reports wrong file -6 with spite reshuffle, and hands off on signed deck", res.deckAutoShuffleOk && res.deckWrongOk && res.deckDoneHandoffOk);
-  check("Q&A reports wrong (-5), countdown warning/timeout (-5), and right answer (+5 recovery) then opens wrap up for last slot", res.qaWrongOk && res.qaTimeoutOk && res.qaRightAndWrapGateOk);
-  check("Wrap up shows only for last Setup owner, calls G.mirrorWrapUp, and finishes Level 3 cleanly without leaks", res.wrapAndEndLv3Ok);
-  check("All 5 Setup steps and wrap up hand off cleanly for 1, 2, and 3 Setup players without leaks", res.split1FullOk && res.split2FullOk && res.split3FullOk);
-  check("Bot-owned mic step runs on schedule with hiccup cost shown and no bot tag", res.botMicCase && res.botMicCase.ok);
-  check("Bot-owned deck step runs on schedule with hiccup cost shown and no bot tag", res.botDeckCase && res.botDeckCase.ok);
-  check("Bot-owned Q&A step runs with hiccup cost shown and bot wrap up finishes Level 3 cleanly", res.botQaCase && res.botQaCase.ok);
+  check("Mic wrong tap costs that player 4 (team averages it), re-flashes a new order, and right taps update the frame", res.micWrongOk && res.retryStillFlashing && res.retryHiddenOk && res.micHitAndWaitOk && res.micDoneFrameOk);
+  check("Deck step auto-reshuffles on schedule, wrong file costs 6 with spite reshuffle, and the signed deck moves that player to Q&A", res.deckAutoShuffleOk && res.deckWrongOk && res.deckDoneHandoffOk);
+  check("Q&A reports wrong (-5), countdown warning/timeout (-5), and right answer (+5 recovery); a player done first waits with no Wrap up", res.qaWrongOk && res.qaTimeoutOk && res.qaRightAndWrapGateOk);
+  check("Wrap up shows for every Setup player once all are done; the first press finishes Level 3 cleanly without leaks", res.wrapAndEndLv3Ok);
+  check("All 5 Setup steps and wrap up run at the same time for 1, 2, and 3 Setup players without leaks", res.split1FullOk.ok && res.split2FullOk.ok && res.split3FullOk.ok, JSON.stringify([res.split1FullOk, res.split2FullOk, res.split3FullOk].map(r => r.ok ? "ok" : r)));
+  check("Bot on the Setup Crew finishes Mic on its own schedule with hiccup cost shown and no bot tag", res.botMicCase && res.botMicCase.ok);
+  check("Bot on the Setup Crew finishes Deck on its own schedule with hiccup cost shown and no bot tag", res.botDeckCase && res.botDeckCase.ok);
+  check("Bot on the Setup Crew finishes Q&A with hiccup cost shown, and a bot wraps up 6 s after everyone is done", res.botQaCase && res.botQaCase.ok);
 }
 
 async function mirrorStep6dCases() {
@@ -2232,6 +2298,18 @@ async function mirrorStep6dCases() {
       for (let i = 1; i <= 10; i++) { ctx1.advanceMs(250); flushRaf(1000 + i * 250); } // tick = 10 -> note 1 in perfect zone
       const n1 = vDance1.q('[data-note-zone="perfect"]');
       const dir1 = n1 ? n1.dataset.noteDir : null;
+
+      // Colored keys: legend top right with keys and colors, colored circle notes, an empty target circle, colored touch buttons
+      const DD = EP.MirrorData.dance;
+      const legendItems = vDance1.qa("#danceLegend [data-legend-dir]");
+      const legendOk = legendItems.length === 4 &&
+        DD.arrows.every(a => { const el = vDance1.q('#danceLegend [data-legend-dir="' + a + '"]'); return !!el && el.dataset.legendColor === DD.noteColors[a] && el.textContent.includes(DD.keyLabels[a]) && !!el.querySelector(".ddot.c-" + DD.noteColors[a]); });
+      const laneNotes = vDance1.qa("#lane [data-note-id]");
+      const notesColoredOk = laneNotes.length > 0 && !!vDance1.q("#lane #danceTarget") && vDance1.q("#lane #danceTarget").children.length === 0 &&
+        laneNotes.every(el => el.dataset.noteColor === DD.noteColors[el.dataset.noteDir] && el.classList.contains("c-" + el.dataset.noteColor) && el.classList.contains("dnote"));
+      const padBtns = vDance1.qa("#dancePad button[data-dance]");
+      const touchButtonsOk = padBtns.length === 4 &&
+        padBtns.every(b => b.dataset.keyColor === DD.noteColors[b.dataset.dance] && b.classList.contains("c-" + b.dataset.keyColor));
       if (dir1) {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: KEY_BY_DIR[dir1], bubbles: true, cancelable: true }));
       }
@@ -2277,6 +2355,25 @@ async function mirrorStep6dCases() {
         vDance1.q("#danceCam").textContent.includes("missed note") &&
         vDance1.q('[data-dancer="' + d0.id + '"]').classList.contains("stumble");
       vDance1.cleanup();
+
+      // Wrong color: tapping a button of another color while a note sits in the circle counts as a miss (-2), not off-beat
+      const ctxWrong = enterShowtime(4, { allHumans: true, seed: 640 });
+      const gW = ctxWrong.game, tW = ctxWrong.team;
+      const dW = tW.members.find(p => gW.mirrorRole(p) === "dance");
+      const dWOther = tW.members.find(p => gW.mirrorRole(p) === "dance" && p.id !== dW.id);
+      if (dWOther) dWOther.idle = true;
+      gW.hooks = {};
+      const vW = mountView(gW, dW, tW);
+      flushRaf(1000);
+      for (let i = 1; i <= 10; i++) { ctxWrong.advanceMs(250); flushRaf(1000 + i * 250); }
+      const nW = vW.q('[data-note-zone="perfect"]');
+      const wrongDirW = nW ? DD.arrows.find(a => a !== nW.dataset.noteDir) : null;
+      if (wrongDirW) vW.q('[data-dance="' + wrongDirW + '"]').click();
+      const sW = gW.mirrorDanceTeam(tW).dancers.find(d => d.playerId === dW.id);
+      const wrongKeyMissOk = !!wrongDirW && sW.misses === 1 && sW.strays === 0 && sW.penalties === 2 && sW.boost === 0 &&
+        vW.q("#danceMisses").textContent === "1" && vW.q("#danceStrays").textContent === "0" &&
+        vW.q("#danceCam").textContent.includes("wrong color");
+      vW.cleanup();
 
       // 3. Tempo ramp (6 -> 5 after 20 notes -> 4 after 40 notes) and max 2 identical arrows in a row
       const ctxTempo = enterShowtime(4, { allHumans: true, seed: 641 });
@@ -2410,7 +2507,7 @@ async function mirrorStep6dCases() {
         botProgressOk = bAfter.boost > 0 &&
           !!bEl && bEl.textContent.includes("+" + bAfter.boost + " / 45") &&
           !!vBot.q('[data-dancer="' + bDancerRec.playerId + '"] svg') &&
-          !/bot/i.test(txt) && !LEAK_RE.test(txt) && vBot.flags().every(f => f !== "OK");
+          !/(^|[^a-z])bots?([^a-z]|$)/i.test(txt) && !LEAK_RE.test(txt) && vBot.flags().every(f => f !== "OK");
         vBot.cleanup();
         if (botProgressOk) break;
       }
@@ -2432,21 +2529,28 @@ async function mirrorStep6dCases() {
         headerHTML: "", attentionBarHTML: "", onRender: () => {},
       });
       const zeroDirectSafe = !directFallback.html.includes('id="lane"') && !directFallback.isLoopRunning();
-      for (const port of EP.MirrorData.ports) gZ.mirrorCableHit(pZ, port);
-      gZ.mirrorSoundHeld(pZ);
-      while (gZ.mirrorSetupTeam(tZ).currentStep === "mic") {
-        const st = gZ.mirrorSetupTeam(tZ);
-        if (st.mic.flashing && st.mic.hideAt !== null) {
-          ctxZero.setNow(st.mic.hideAt);
-          gZ.tick();
+      // Every Setup player runs their own 5 steps; this plays one player's own run through the rules.
+      const finishOwnRun = (g, t, p, setNow) => {
+        const own = () => g.mirrorSetupTeam(t).runs.find(r => r.playerId === p.id);
+        const step = () => g.mirrorSetupView(p).currentStep;
+        if (step() === "cables") for (const port of EP.MirrorData.ports) g.mirrorCableHit(p, port);
+        if (step() === "sound") g.mirrorSoundHeld(p);
+        for (let guard = 0; guard < 50 && step() === "mic"; guard++) {
+          const r = own();
+          if (r.mic.flashing && r.mic.hideAt !== null) {
+            setNow(r.mic.hideAt);
+            g.tick();
+          }
+          const r2 = own();
+          g.mirrorMicTap(p, r2.mic.sequence[r2.mic.index]);
         }
-        gZ.mirrorMicTap(pZ, st.mic.sequence[st.mic.index]);
-      }
-      gZ.mirrorPickFile(pZ, EP.MirrorData.files.findIndex(f => f.correct));
-      while (gZ.mirrorSetupTeam(tZ).currentStep === "qa") {
-        const st = gZ.mirrorSetupTeam(tZ);
-        gZ.mirrorAnswerQa(pZ, EP.MirrorData.qaItems[st.qa.order[st.qa.index]].correctIndex);
-      }
+        if (step() === "deck") g.mirrorPickFile(p, EP.MirrorData.files.findIndex(f => f.correct));
+        for (let guard = 0; guard < 5 && step() === "qa"; guard++) {
+          const r = own();
+          g.mirrorAnswerQa(p, EP.MirrorData.qaItems[r.qa.order[r.qa.index]].correctIndex);
+        }
+      };
+      finishOwnRun(gZ, tZ, pZ, ctxZero.setNow);
       gZ.mirrorWrapUp(pZ);
       const zeroTrialDone = gZ.didRun("runTrial");
       finishLv3Round(gZ);
@@ -2461,21 +2565,8 @@ async function mirrorStep6dCases() {
       const slotsWE = gWE.mirrorSetupSlots(tWE);
       const own0 = tWE.members.find(p => p.id === slotsWE[0].playerId);
       const own1 = tWE.members.find(p => p.id === slotsWE[slotsWE.length - 1].playerId);
-      for (const port of EP.MirrorData.ports) gWE.mirrorCableHit(own0, port);
-      gWE.mirrorSoundHeld(own0);
-      while (gWE.mirrorSetupTeam(tWE).currentStep === "mic") {
-        const st = gWE.mirrorSetupTeam(tWE);
-        if (st.mic.flashing && st.mic.hideAt !== null) {
-          ctxWrapEnd.setNow(st.mic.hideAt);
-          gWE.tick();
-        }
-        gWE.mirrorMicTap(own0, st.mic.sequence[st.mic.index]);
-      }
-      gWE.mirrorPickFile(own1, EP.MirrorData.files.findIndex(f => f.correct));
-      while (gWE.mirrorSetupTeam(tWE).currentStep === "qa") {
-        const st = gWE.mirrorSetupTeam(tWE);
-        gWE.mirrorAnswerQa(own1, EP.MirrorData.qaItems[st.qa.order[st.qa.index]].correctIndex);
-      }
+      finishOwnRun(gWE, tWE, own0, ctxWrapEnd.setNow);
+      finishOwnRun(gWE, tWE, own1, ctxWrapEnd.setNow);
       const dViewWE = vWE.view();
       gWE.mirrorWrapUp(own1);
       vWE.tick();
@@ -2566,7 +2657,7 @@ async function mirrorStep6dCases() {
           const loopStartedOnStage = !!document.querySelector("#lane") && rafQueue.size === 1 &&
             typeof S.trialUI.mirror._danceCleanup === "function";
           const danceLaneText = (document.querySelector("#stage") || {}).textContent || "";
-          const danceLaneClean = !LEAK_RE.test(danceLaneText) && !/bot/i.test(danceLaneText) &&
+          const danceLaneClean = !LEAK_RE.test(danceLaneText) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(danceLaneText) &&
             [...document.querySelectorAll("#stage .flag")].every(el => el.textContent.trim() !== "OK");
 
           // Attendance popup open: arrow key closes popup and never hits dance lane
@@ -2615,7 +2706,7 @@ async function mirrorStep6dCases() {
             !document.querySelector("#lane") &&
             /Score \\d+ of 7/.test(trialEndText) &&
             !LEAK_RE.test(trialEndText) &&
-            !/bot/i.test(trialEndText);
+            !/(^|[^a-z])bots?([^a-z]|$)/i.test(trialEndText);
 
           // Complete Level 3 Glitch Report -> Gift Window -> Stats Update -> Intermission
           goForward(); document.querySelector("#readyGo").click(); // -> Glitch Report (step 8)
@@ -2663,6 +2754,10 @@ async function mirrorStep6dCases() {
         goodHitOk,
         strayOk,
         missOk,
+        legendOk,
+        notesColoredOk,
+        touchButtonsOk,
+        wrongKeyMissOk,
         tempoRampOk,
         boostCapOk,
         avg1Ok,
@@ -2689,6 +2784,10 @@ async function mirrorStep6dCases() {
 
   check("Dance Crew player sees rhythm lane and Setup Crew player does not", res.setupNoLaneOk && res.danceSeesLaneOk);
   check("Dance hit (keyboard PERFECT +3, pad good +2), stray (-1), and miss (-2) report to rules and update boost and attention", res.perfectHitOk && res.goodHitOk && res.strayOk && res.missOk);
+  check("Dance legend shows each key and its color", res.legendOk);
+  check("Dance notes are colored circles that match their key, with an empty target circle", res.notesColoredOk);
+  check("Colored touch buttons under the lane match the legend", res.touchButtonsOk);
+  check("A wrong color key in the circle counts as a miss (-2), not off-beat", res.wrongKeyMissOk);
   check("Rhythm lane ramps tempo at 20 and 40 notes and never spawns 3 identical arrows in a row", res.tempoRampOk);
   check("Dance boost stops at the rules cap of 45", res.boostCapOk);
   check("Team dance average and attention match the rules for 1, 2, and 3 dancers", res.avg1Ok && res.avg2Ok && res.avg3Ok);
@@ -2751,29 +2850,32 @@ async function mirrorStep6eCases() {
     };
 
     const driveSetupAndWrap = (game, team, { extraMiss = false, secLeft = 50, advanceTo = null } = {}) => {
-      const guardMax = 40;
+      // Every Setup player has their own run: play whichever run still has a step left, then wrap up.
+      const guardMax = 150;
       for (let i = 0; i < guardMax; i++) {
         const st = game.mirrorSetupTeam(team);
         if (!st || st.wrappedUp || game.didRun("runTrial")) break;
-        const pid = st.currentPlayerId;
-        const step = st.currentStep;
+        const c = st.crew.find(x => EP.MirrorData.setupSteps.includes(x.currentStep)) || st.crew.find(x => x.currentStep === "wrapUp");
+        if (!c) break;
+        const pid = c.playerId;
+        const step = c.currentStep;
+        const run = st.runs.find(r => r.playerId === pid);
         if (step === "cables") {
-          if (extraMiss && st.cables.sparks === 0) game.mirrorCableMiss(pid, EP.MirrorData.ports[0]);
-          const rem = EP.MirrorData.ports.filter(p => !st.cables.connected.includes(p));
+          if (extraMiss && st.runs.every(r => r.cables.sparks === 0)) game.mirrorCableMiss(pid, EP.MirrorData.ports[0]);
+          const rem = EP.MirrorData.ports.filter(p => !run.cables.connected.includes(p));
           if (rem.length) game.mirrorCableHit(pid, rem[0]);
         } else if (step === "sound") {
           game.mirrorSoundHeld(pid);
         } else if (step === "mic") {
-          if (st.mic.flashing && advanceTo && st.mic.hideAt !== null) {
-            advanceTo(st.mic.hideAt);
+          if (run.mic.flashing && advanceTo && run.mic.hideAt !== null) {
+            advanceTo(run.mic.hideAt);
             game.tick();
           }
-          const seq = st.mic.sequence;
-          game.mirrorMicTap(pid, seq[st.mic.index]);
+          game.mirrorMicTap(pid, run.mic.sequence[run.mic.index]);
         } else if (step === "deck") {
           game.mirrorPickFile(pid, EP.MirrorData.files.find(f => f.correct).name);
         } else if (step === "qa") {
-          const qa = game.round.trial.currentQaFor(team);
+          const qa = game.round.trial.currentQaFor(team, pid);
           game.mirrorAnswerQa(pid, qa.correctIndex);
         } else if (step === "wrapUp") {
           game.mirrorWrapUp(pid, { showtimeSecondsLeft: secLeft });
@@ -2841,7 +2943,7 @@ async function mirrorStep6eCases() {
     const ltA1 = gA.mirrorLobbyTeam(tA1);
     const sumA1Ok = !!boxA1.querySelector("#mirrorTeamSummary") &&
       boxA1.querySelector("#mirrorSumLobby").textContent.includes("Passed (" + ltA1.players.length + " of " + ltA1.players.length) &&
-      boxA1.querySelector("#mirrorSumSetup").textContent.includes("5 of 5 steps done (wrapped up)") &&
+      boxA1.querySelector("#mirrorSumSetup").textContent.includes(stA1.crew.map(c => c.name + " 5 of 5").join(", ") + " (wrapped up)") &&
       boxA1.querySelector("#mirrorSumSetup").textContent.includes("1 hiccup") &&
       boxA1.querySelector("#mirrorSumDance").textContent.includes(dcA1.dancers.length + " dancer") &&
       boxA1.querySelector("#mirrorSumDance").textContent.includes("+" + formatBoost(dcA1.avgBoost)) &&
@@ -2850,7 +2952,7 @@ async function mirrorStep6eCases() {
     const winLossA1Ok = !!mineA1 &&
       textA1.includes("Team " + (mineA1.won ? "WIN" : "LOSS") + ". Score " + mineA1.base + " of 7.") &&
       !boxA1.querySelector("#mirrorLobbyFailed");
-    const cleanA1 = !LEAK_RE.test(textA1) && !HARDCODED_TEAMS_RE.test(textA1) && !/bot/i.test(textA1) &&
+    const cleanA1 = !LEAK_RE.test(textA1) && !HARDCODED_TEAMS_RE.test(textA1) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(textA1) &&
       [...boxA1.querySelectorAll(".flag")].every(el => el.textContent.trim() !== "OK");
 
     // Own team failed lobby view
@@ -2869,7 +2971,7 @@ async function mirrorStep6eCases() {
       boxA2.querySelector("#mirrorSumSetup").textContent.includes("lobby failed") &&
       boxA2.querySelector("#mirrorSumDance").textContent.includes("lobby failed") &&
       !boxA2.querySelector("#mirrorTieRule") &&
-      !LEAK_RE.test(textA2) && !HARDCODED_TEAMS_RE.test(textA2) && !/bot/i.test(textA2);
+      !LEAK_RE.test(textA2) && !HARDCODED_TEAMS_RE.test(textA2) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(textA2);
 
     // B. Attention-0 failure result screen and 0-dancer team summary
     let bNow = 13000000;
@@ -2894,7 +2996,7 @@ async function mirrorStep6eCases() {
     bNow = gB.timer.deadline - 5000;
     gB.tick();
     const sB2 = gB.mirrorSetupTeam(tB2).currentPlayerId;
-    for (let i = 0; i < 6 && gB.mirrorFailReason(tB2) !== "attention"; i++) gB.mirrorCableMiss(sB2, "HDMI");
+    for (let i = 0; i < 12 && gB.mirrorFailReason(tB2) !== "attention"; i++) gB.mirrorCableMiss(sB2, "HDMI");
 
     const vB1 = MirrorView.screen({
       game: gB, me: tB1.members[0], team: tB1, state: {}, attrName: "Focus",
@@ -2933,10 +3035,24 @@ async function mirrorStep6eCases() {
       let gC = new EP.Game({ teams: cTeams, rng: EP.Rng.seeded(653), clock: () => cNow, hooks: EP.Bots.hooks });
 
       // Play Levels 1, 2, 3 with distinct outcomes for cTeams[0]: L1 WIN, L2 LOSS, L3 WIN (trialWins === 2)
-      // Level 1: cTeams[0] scores 7, cTeams[1] scores 6, others lower -> cTeams[0] WIN
+      // Level 1 Fallout Shelter: every cTeams[0] player packs the full solution (7), cTeams[1] packs 4 bags,
+      // others place nothing (no clock tick, so bots never act) -> cTeams[0] WIN
+      const fillShelter = (g, p, n) => {
+        const v = g.shelterView(p);
+        const sh = EP.SHELTER.BANK.find(b => JSON.stringify(b.blocked) === JSON.stringify(v.blocked));
+        for (const s of sh.solution.slice(0, n)) {
+          const minR = Math.min(...s.cells.map(c => c[0])), minC = Math.min(...s.cells.map(c => c[1]));
+          const want = s.cells.map(c => (c[0] - minR) + "," + (c[1] - minC)).sort().join(" ");
+          for (let turn = 0; turn < 4; turn++) {
+            const got = EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[s.shape], turn).map(c => c[0] + "," + c[1]).sort().join(" ");
+            if (got === want) { g.shelterPlace(p, s.shape, turn, minR, minC); break; }
+          }
+        }
+      };
       gC.startNextRound(); gC.advance(); gC.advance();
-      gC.setSopScore(cTeams[0], 7); gC.setSopScore(cTeams[1], 6); gC.setSopScore(cTeams[2], 1); gC.setSopScore(cTeams[3], 0);
-      gC.runTrial();
+      for (const p of cTeams[0].members) fillShelter(gC, p, 99);
+      for (const p of cTeams[1].members) fillShelter(gC, p, 4);
+      gC.closeShelter();
       gC.endTrial(); gC.endGlitchReport(); gC.advance(); gC.advance(); gC.lockIn(); gC.advance();
       gC.computeEarnings(); gC.placeAllRemaining(); gC.finishRound();
 
@@ -3045,7 +3161,7 @@ async function mirrorStep6eCases() {
         !!document.querySelector("#nextLevel") &&
         !document.querySelector("#navNext").disabled &&
         document.querySelector("#navNext").textContent.includes("Start Level 4");
-      pdcNoLeakOk = !LEAK_RE.test(pdcText) && !HARDCODED_TEAMS_RE.test(pdcText) && !/bot/i.test(pdcText);
+      pdcNoLeakOk = !LEAK_RE.test(pdcText) && !HARDCODED_TEAMS_RE.test(pdcText) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(pdcText);
 
       // Check every boardStatus() state renders cleanly (Active, At risk, Glitching, Idle, Stuck; never OK)
       const origGlitches = ME.glitches, origIdle = ME.idle, origAttrs = { ...ME.attrs }, origHearts = ME.hearts.count;
@@ -3166,17 +3282,17 @@ async function devJumpCases() {
         next(); ready(); await sleep(15); // -> Open Floor (ready check)
         const ofStep = w.eval('({ gStep: G.step, sStep: S.step, hasWorld: !!document.querySelector("#world") })');
         finishTimedStep("openFloor"); await sleep(15); // -> Trial
-        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", sop: !!document.querySelector("#check"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), bug: !!document.querySelector("#bugCode"), sub5: G.board().submissions.some(s => s.level === 5) })');
+        const tr = w.eval('({ gStep: G.step, sStep: S.step, stage: (document.querySelector("#stage") || {}).textContent || "", hud: (document.querySelector("#hud") || {}).textContent || "", shelter: !!document.querySelector("#shGrid") && !!document.querySelector("#shRotate"), sb: !!document.querySelector("#splitBoard") && !!document.querySelector("#splitNotesFeed"), mirLobby: !!document.querySelector("#mirrorSignalBtn") && !!document.querySelector("#lobbyCd"), autoBtn: !!document.querySelector("#runAuto"), judged: !!(document.querySelector("#subDraft") || document.querySelector("#castVote")), bb: !!document.querySelector("#bbPageLive"), bug: !!document.querySelector("#bugCode"), sub5: G.board().submissions.some(s => s.level === 5) })');
         if (!ofStep.hasWorld || ofStep.gStep !== "openFloor" || tr.gStep !== "trial" || tr.sStep !== 7 || !noScreenLeak(lv, tr.stage, tr.hud)) {
           allSevenWorked = false;
           sevenDetail += ` step${lv}`;
         }
-        if (lv === 1 && !tr.sop) { allSevenWorked = false; sevenDetail += " sop1"; }
+        if (lv === 1 && !tr.shelter) { allSevenWorked = false; sevenDetail += " shelter1"; }
         if (lv === 2 && !tr.sb) { allSevenWorked = false; sevenDetail += " sb2"; }
         if (lv === 3) {
           level3IsMirrorLobby = tr.mirLobby && tr.stage.includes("PRESENTATION DAY") &&
             !tr.autoBtn && !tr.stage.includes("coming in Step") &&
-            w.eval('G.mirrorPhase() === "lobby"') && !/bot/i.test(tr.stage);
+            w.eval('G.mirrorPhase() === "lobby"') && !/(^|[^a-z])bots?([^a-z]|$)/i.test(tr.stage);
           if (!level3IsMirrorLobby) { allSevenWorked = false; sevenDetail += " mir3"; }
         }
         if (lv === 4) {
@@ -3334,7 +3450,7 @@ async function mirrorStep8Cases() {
     const noOk = () => [...document.querySelectorAll("#stage .flag")].every(el => el.textContent.trim() !== "OK");
     const stageClean = () => {
       const txt = (document.querySelector("#stage") || {}).textContent || "";
-      return !LEAK_RE.test(txt) && !/bot/i.test(txt) && noOk();
+      return !LEAK_RE.test(txt) && !/(^|[^a-z])bots?([^a-z]|$)/i.test(txt) && noOk();
     };
     const rankTableMatches = game => {
       const rank = game.trialRanking();
@@ -3526,16 +3642,26 @@ async function mirrorStep8Cases() {
         }
       }
       mountStage(setupSess.game, setupSess.me, setupSess.team, 7);
-      for (let sec = 0; sec < 30; sec++) {
-        const st = G.mirrorSetupTeam(myTeam());
-        if (st && st.currentStep === "deck") break;
-        tNow += 1000;
-        const c = G.tick();
-        if (c.length) afterClose(c); else drawTimer();
+      // The player runs their own 5 steps from showtime: pass their own Cables, Sound and Mic through Game to reach their own Deck
+      const myRun = () => G.mirrorSetupTeam(myTeam()).runs.find(r => r.playerId === ME.id);
+      const ownSetupStepOnStage = !!document.querySelector("#mirrorCablesStep") && !document.querySelector("#mirrorWaitingView");
+      for (const port of EP.MirrorData.ports) G.mirrorCableHit(ME, port);
+      G.mirrorSoundHeld(ME);
+      for (let k = 0; k < 200 && G.mirrorSetupView(ME).currentStep === "mic"; k++) {
+        if (G.mirrorSetupView(ME).mic.flashing) {
+          tNow += 250;
+          const c = G.tick();
+          if (c.length) afterClose(c);
+          continue;
+        }
+        const r = myRun();
+        G.mirrorMicTap(ME, r.mic.sequence[r.mic.index]);
       }
+      drawTimer();
       const wrongFileIdx = EP.MirrorData.files.findIndex(f => !f.correct);
       document.querySelector('[data-file="' + wrongFileIdx + '"]').click();
-      const stBeforeDeck = G.mirrorSetupTeam(myTeam());
+      const stBeforeDeck = myRun();
+      const teamPenBeforeDeck = G.mirrorSetupTeam(myTeam()).penalties;
       const attBeforeDeck = Math.round(G.mirrorAttention(myTeam()));
       const snapSetup = JSON.parse(JSON.stringify(G.toJSON()));
       if (currentTrialView && currentTrialView.cleanup) currentTrialView.cleanup();
@@ -3546,10 +3672,12 @@ async function mirrorStep8Cases() {
       const relSetupMe = relSetupG.players.find(p => p.id === setupSess.me.id);
       const relSetupTeam = relSetupG.teamOf(relSetupMe);
       mountStage(relSetupG, relSetupMe, relSetupTeam, 7);
-      const stAfterDeck = G.mirrorSetupTeam(myTeam());
+      const stAfterDeck = myRun();
       const domOrderAfter = [...document.querySelectorAll("[data-file]")].map(b => Number(b.dataset.file));
       const wrongBtnAfter = document.querySelector('[data-file="' + wrongFileIdx + '"]');
-      const midSetupReloadOk = G.mirrorPhase() === "showtime" &&
+      const midSetupReloadOk = ownSetupStepOnStage && G.mirrorPhase() === "showtime" &&
+        G.mirrorSetupTeam(myTeam()).penalties === teamPenBeforeDeck &&
+        JSON.stringify(stAfterDeck.completedSteps) === JSON.stringify(stBeforeDeck.completedSteps) &&
         !!document.querySelector("#mirrorDeckStep") &&
         JSON.stringify(domOrderAfter) === JSON.stringify(stBeforeDeck.deck.fileOrder) &&
         JSON.stringify(stAfterDeck.deck.fileOrder) === JSON.stringify(stBeforeDeck.deck.fileOrder) &&
@@ -3564,13 +3692,20 @@ async function mirrorStep8Cases() {
       const signedIdx = EP.MirrorData.files.findIndex(f => f.correct);
       document.querySelector('[data-file="' + signedIdx + '"]').click();
       for (let q = 0; q < EP.MirrorData.qaItems.length; q++) {
-        const stQ = G.mirrorSetupTeam(myTeam());
-        if (!stQ || stQ.currentStep !== "qa") break;
+        const stQ = myRun();
+        if (!stQ || G.mirrorSetupView(ME).currentStep !== "qa") break;
         const item = EP.MirrorData.qaItems[stQ.qa.order[stQ.qa.index]];
         document.querySelector('[data-qa="' + item.correctIndex + '"]').click();
       }
+      // Done first: wait for the rest of the Setup Crew, then Wrap up shows for this player too
+      const waitedForCrew = G.mirrorSetupView(ME).currentStep === "waiting" && !!document.querySelector("#mirrorWaitingView") && !document.querySelector("#wrapUp");
+      for (let sec = 0; sec < 60 && G.mirrorSetupView(ME).currentStep !== "wrapUp"; sec++) {
+        tNow += 1000;
+        const c = G.tick();
+        if (c.length) afterClose(c); else drawTimer();
+      }
       document.querySelector("#wrapUp").click();
-      const setupTrialResultOk = G.didRun("runTrial") &&
+      const setupTrialResultOk = waitedForCrew && G.didRun("runTrial") &&
         !!document.querySelector("#mirrorResult") &&
         rankTableMatches(G) &&
         !document.querySelector("#navNext").disabled &&
@@ -3778,7 +3913,7 @@ async function mirrorStep8Cases() {
       sendJump(1); // backward jump 3 -> 1
       const back1Ok = G !== oldG && G !== jump3G &&
         G.level === 1 && G.step === "briefing" && S.step === 5 &&
-        document.querySelector("#stage").textContent.includes("Boot Up: Team Week") &&
+        document.querySelector("#stage").textContent.includes("Fallout Shelter: Team Week") &&
         stageClean();
 
       return {
@@ -4016,10 +4151,8 @@ async function timerBannerAndSyncCases() {
 
       simNow = G.timer.deadline;
       afterClose(G.tick());
-      G.activity(ME); // -> SOP Trial
-      G.setSopBoard(ME, EP.Trial.SopTrial.STEPS);
+      G.activity(ME); // -> Fallout Shelter Trial (120s, closes at its timer)
       render();
-      document.querySelector("#check").click();
       simNow = G.timer.deadline;
       afterClose(G.tick());
       G.activity(ME);
@@ -4258,9 +4391,9 @@ async function mirrorStep3aSeedCases() {
     };
 
     try {
-      const a = runTrace(3101);
-      const b = runTrace(3101);
-      const c = runTrace(3109);
+      const a = runTrace(3103);   // seeds where the human holds the first Setup slot (moved when Level 1 became Fallout Shelter)
+      const b = runTrace(3103);
+      const c = runTrace(3107);
 
       // Verify mid-showtime Game save/reload continues exact nextCable and nextSoundSpike/Jitter via Game
       let nowS = 31000000;
@@ -4334,7 +4467,7 @@ async function mirrorStep3bDeadlineCases() {
       let simNow = 35000000;
       const sess = EP.Bots.soloGame({
         me: { name: "Step3b", type: "coop", spend: EP.Bots.typicalSpend("coop") },
-        rng: EP.Rng.seeded(3200),
+        rng: EP.Rng.seeded(3207),   // the human holds the first Setup slot (moved when Level 1 became Fallout Shelter)
         hooks: EP.Bots.hooks,
       });
       const g = sess.game;
@@ -4388,10 +4521,10 @@ async function mirrorStep3bDeadlineCases() {
       const lvl0 = Number((box.querySelector("#soundVal") || {}).textContent);
       for (let i = 0; i < 15; i++) view.tick();
       const viewTickOnlyNoChangeOk = Number((box.querySelector("#soundVal") || {}).textContent) === lvl0 &&
-        g.mirrorSetupTeam(team).currentStep === "sound";
+        g.mirrorSetupView(owner).currentStep === "sound";
 
       // G.tick() drives Sound hold -> Mic -> Deck -> Q&A cleanly
-      for (let i = 0; i < 80 && g.mirrorSetupTeam(team).currentStep === "sound"; i++) {
+      for (let i = 0; i < 80 && g.mirrorSetupView(owner).currentStep === "sound"; i++) {
         const curLvl = Number((box.querySelector("#soundVal") || {}).textContent);
         if (curLvl < 74) box.querySelector('[data-sound-gain="' + (curLvl <= 68 ? "10" : "5") + '"]').click();
         else if (curLvl > 85) box.querySelector('[data-sound-gain="-10"]').click();
@@ -4399,7 +4532,7 @@ async function mirrorStep3bDeadlineCases() {
         g.tick();
         view.tick();
       }
-      const soundHeldByGameTickOk = g.mirrorSetupTeam(team).currentStep === "mic";
+      const soundHeldByGameTickOk = g.mirrorSetupView(owner).currentStep === "mic";
 
       // View.tick() alone does not hide Mic flash; G.tick() hides it
       for (let i = 0; i < 15; i++) view.tick();
@@ -4611,25 +4744,30 @@ async function step5CleanupCases() {
       afterClose(G.tick());
       G.activity(ME);
 
-      // 3. SOP Trial (timed 60s): Back off, Submit SOP saves board + shows waiting state without closing timer
+      // 3. Fallout Shelter Trial (timed 120s): Back off, placing a bag on the screen saves it without closing the timer
       const back7Ok = checkBackBlocked(7);
-      for (const stepText of EP.Trial.SopTrial.STEPS) {
-        const idx = sopPile().indexOf(stepText);
-        if (idx >= 0) {
-          const btn = document.querySelector('[data-pile="' + idx + '"]');
-          if (btn) btn.click();
+      const shv = G.shelterView(ME);
+      const shUsed = new Set(shv.blocked.map(c => c[0] + "," + c[1]));
+      let shSpot = null;
+      for (let i = 0; i < shv.tray.length && !shSpot; i++) {
+        const cells = EP.FalloutShelterTrial.turnCells(shv.tray[i].cells, 0);
+        const hc = Math.min(...cells.filter(c => c[0] === 0).map(c => c[1])); // handle: leftmost cell in the top row
+        for (let row = 0; row < shv.rows && !shSpot; row++) for (let col = 0; col < shv.cols && !shSpot; col++) {
+          if (cells.every(c => c[0] + row < shv.rows && c[1] + col < shv.cols && !shUsed.has((c[0] + row) + "," + (c[1] + col)))) shSpot = { i, row, col: col + hc };
         }
       }
-      document.querySelector("#check").click();
-      const sopWaitOk = G.step === "trial" && !G.didRun("runTrial") &&
-        G.timerView() && G.timerView().name === "sop" &&
+      if (shSpot) {
+        document.querySelector('[data-sh-bag="' + shSpot.i + '"]').click();
+        document.querySelector('[data-sh-cell="' + shSpot.row + "," + shSpot.col + '"]').click();
+      }
+      const shelterWaitOk = !!shSpot && G.step === "trial" && !G.didRun("runTrial") &&
+        G.timerView() && G.timerView().name === "shelter" &&
         !document.querySelector("#banner").hidden &&
-        !!document.querySelector("#sopWait") &&
-        S.sop.submitted === true;
+        G.shelterView(ME).placed.length === 1;
       simNow = G.timer.deadline;
       afterClose(G.tick());
       G.activity(ME);
-      const sopClosedOnTimer = G.didRun("runTrial");
+      const shelterClosedOnTimer = G.didRun("runTrial");
 
       // Advance untimed trial result -> Glitch Report (timed 30s)
       goForward();
@@ -4689,7 +4827,7 @@ async function step5CleanupCases() {
       goForward();
       document.querySelector("#readyGo").click(); // -> openFloor
       simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // -> trial
-      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close sop
+      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close shelter
       goForward();
       document.querySelector("#readyGo").click(); // -> glitchReport
       G.activity(ME);
@@ -4734,7 +4872,7 @@ async function step5CleanupCases() {
         preGameBackOk: back1Ok && back2Ok && back3Ok && back4Ok,
         liveBackOffOk: back5Ok && back6Ok && back7Ok && back8Ok && back9Ok && backGradOk,
         openFloorWaitOk: ofClicksBlocked && ofStillOpen,
-        sopWaitOk: sopWaitOk && sopClosedOnTimer,
+        shelterWaitOk: shelterWaitOk && shelterClosedOnTimer,
         glitchReportWaitOk: grWaitOk && accWaitOk,
         giftHookOk,
         statsWaitOk: statsWaitOk && statsClosedOnTimer,
@@ -4752,7 +4890,7 @@ async function step5CleanupCases() {
   check("Back button allowed on pre-game steps 1..4", res.preGameBackOk);
   check("Back button disabled and does not change S.step on live round steps 5..9", res.liveBackOffOk);
   check("Open Floor click does not close Open Floor before timer", res.openFloorWaitOk);
-  check("Submit SOP saves board and waits for SOP timer", res.sopWaitOk);
+  check("Placing a Fallout Shelter bag saves it and waits for the shelter timer", res.shelterWaitOk);
   check("Glitch Report Accuse and Skip save choice and wait for timer", res.glitchReportWaitOk);
   check("Human-to-bot gift is answered via Bots.hooks.onGift", res.giftHookOk);
   check("Stats Update Lock In saves points and waits for timer", res.statsWaitOk);
@@ -4789,9 +4927,9 @@ async function step6SplitBriefCleanupCases() {
     const rejectIntermission = rejectedOutside(true);
     g.startNextRound(); // Level 1 briefing
     g.advance();        // Level 1 openFloor
-    g.advance();        // Level 1 trial (SOP)
-    const rejectLevel1Sop = rejectedOutside(true);
-    g.closeSop();
+    g.advance();        // Level 1 trial (Fallout Shelter)
+    const rejectLevel1Shelter = rejectedOutside(true);
+    g.closeShelter();
     g.endTrial();       // glitchReport
     g.endGlitchReport(); g.advance(); g.advance(); g.lockIn(); g.advance();
     g.computeEarnings(); g.placeAllRemaining(); g.finishRound();
@@ -4848,7 +4986,7 @@ async function step6SplitBriefCleanupCases() {
     const rejectAfterClose = rejectedOutside(false);
 
     return {
-      rejectOutsideOk: rejectIntermission && rejectLevel1Sop && rejectBriefing && rejectOpenFloor && rejectAfterClose,
+      rejectOutsideOk: rejectIntermission && rejectLevel1Shelter && rejectBriefing && rejectOpenFloor && rejectAfterClose,
       actionsOk: noteOk.ok && noteOk.notesLeft === 2 && noteOtherOk.ok && board0Ok.ok && board1Ok.ok && lock1Ok.ok && lock1Ok.lockOrder === 1,
       privacyOk: cardsDisjoint && hidesOtherTeam && preCloseHidden && postCloseShown,
     };
@@ -4925,11 +5063,72 @@ async function level5BlindBuildCases() {
     return found;
   } + ")(" + JSON.stringify(want) + ")");
   check("other role screen shape on a stub view (" + want + ")", stubOk);
+  /* Pinned hints on stub builder views: each pin is { text, old } per setting. */
+  const pinsOn = feed => JSON.parse(w.eval("(" + function (feed, twistAt) {
+    const values = { header: { color: 50, align: 50, size: 50 }, hero: { color: 60, align: 60, size: 60 } };
+    const view = { done: false, kind: "blindBuild", level: 5, role: "builder", secondsLeft: 100, timeSeconds: 150, maxScore: 100, teamWon: false, winnersCount: 0, ranking: null, mine: null,
+      section: { id: "header", settings: ["color", "align", "size"] }, values, feed, twist: twistAt != null, twistAt };
+    const G2 = { level: 5, blindBuildView: () => view, blindBuildSetSlider: () => ({ ok: true }), blindBuildSendHint: () => ({ ok: true }) };
+    const scr = BlindBuildView.screen({ game: G2, me: {}, state: {}, onRender: () => {}, header: () => "", costHint: () => "" });
+    const box = document.createElement("div"); box.innerHTML = scr.html; document.body.appendChild(box);
+    const out = {};
+    box.querySelectorAll("[data-bb-pin]").forEach(el => {
+      const pin = el.querySelector(".bb-pin");
+      out[el.dataset.bbPin] = { text: el.textContent.replace(/\s+/g, " ").trim(), old: !!(pin && pin.classList.contains("bb-pinold")), html: el.innerHTML };
+    });
+    out._tools = box.querySelector(".bb-tools").textContent;
+    document.body.removeChild(box);
+    return JSON.stringify(out);
+  } + ")(" + JSON.stringify(feed.list) + "," + JSON.stringify(feed.twistAt == null ? null : feed.twistAt) + ")"));
+  const h = (at, sectionId, setting, word, trend) => ({ at, sectionId, setting, word, trend: trend || null });
+  const p0 = pinsOn({ list: [] });
+  check("pins: before any hint every slider shows 'No hint yet'", ["color", "align", "size"].every(s => p0[s] && p0[s].text === "No hint yet" && !p0[s].old), JSON.stringify([p0.color, p0.align, p0.size].map(x => x && x.text)));
+  const feedA = [h(1000, "header", "color", "close"), h(2000, "header", "align", "far"), h(2500, "hero", "size", "correct"), h(3000, "header", "color", "very close", "closer")];
+  const p1 = pinsOn({ list: feedA });
+  check("pins: each slider shows its latest word and trend; a newer hint replaces the pin",
+    p1.color.text === "very close · closer" && p1.align.text === "far" && !p1.color.old && !p1.align.old, p1.color.text + " / " + p1.align.text);
+  check("pins: another builder's hints never pin on your sliders", p1.size.text === "No hint yet", p1.size.text);
+  const p2 = pinsOn({ list: feedA, twistAt: 2500 });
+  check("pins: a hint from before the change is gray with a 'before the change' tag",
+    p2.align.old && p2.align.text === "far before the change", p2.align.text);
+  check("pins: a hint after the change shows normally", !p2.color.old && p2.color.text === "very close · closer", p2.color.text);
+  const p3 = pinsOn({ list: feedA.concat([h(4000, "header", "align", "close", "closer")]), twistAt: 2500 });
+  check("pins: a newer hint after the change replaces the gray pin", !p3.align.old && p3.align.text === "close · closer", p3.align.text);
+  const p4 = pinsOn({ list: feedA, twistAt: 5000 });
+  check("pins: the gray mark depends only on time, never singling out what moved",
+    p4.color.old && p4.align.old && !p4.size.old && p4.color.text === "very close · closer before the change", JSON.stringify([p4.color.text, p4.align.text]));
+  check("pins: no section or setting name and no 'moved' in any pin",
+    [p1, p2, p3, p4].every(p => ["color", "align", "size"].every(s => !/header|hero|form|footer|color|align|size|moved/i.test(p[s].text))) && !/moved/i.test(p4._tools));
+  const p2again = pinsOn({ list: feedA, twistAt: 2500 });
+  check("pins: the same view gives the same pins (a reload shows the same)", ["color", "align", "size"].every(s => p2again[s].html === p2[s].html));
+  let livePinsOk = null;
+  if (role === "builder") {
+    const own2 = w.eval("G.blindBuildView(ME).section.id");
+    livePinsOk = () => {
+      const v = w.eval("JSON.stringify(G.blindBuildView(ME))"), view = JSON.parse(v);
+      const latest = {};
+      for (const f of view.feed) if (f.sectionId === own2) latest[f.setting] = f;
+      return ["color", "align", "size"].every(s => {
+        const el = $("[data-bb-pin=" + s + "]");
+        if (!el) return false;
+        const pin = el.querySelector(".bb-pin"), f = latest[s];
+        if (!f) return el.textContent.trim() === "No hint yet";
+        const old = view.twistAt != null && f.at < view.twistAt;
+        return el.textContent.includes(f.word) && pin.classList.contains("bb-pinold") === old;
+      });
+    };
+    check("live builder: three pins match the latest feed hint per own slider", livePinsOk());
+  }
   /* Change of mind: tick at start + 95 s (the game clock is not patched). */
   w.eval("G.tick(G.round.trial.endsAt - 55000)");
   let popup = false;
   for (let i = 0; i < 20 && !popup; i++) { await sleep(150); popup = !!$(".bb-twist"); }
   check("the change-of-mind popup shows after G.tick(start + 95 s)", popup);
+  if (role === "builder") {
+    await sleep(300);
+    check("live builder after the change: pins gray out exactly for hints sent before it", w.eval("G.blindBuildView(ME).twistAt") != null && livePinsOk());
+    check("live builder after the change: the page never says what moved", !/moved/i.test($("#stage").textContent));
+  }
   if (popup) {
     const txt = $(".bb-twist").textContent;
     check("the popup names no section or setting", /Client changed their mind/.test(txt) && !/header|hero|form|footer|color|align|font|size/i.test(txt), txt.trim().slice(0, 60));
@@ -4988,6 +5187,165 @@ async function level6BugBashCases() {
   check("Bug Bash trial result does not show the standings tie line", !res.includes("Tied teams share a place."));
 }
 
+/* Level 1 Fallout Shelter screen. The test reaches it through a normal Level 1 (dev jump, Open Floor,
+   trial step). The test reads the decoy and one fitting layout from the trial itself; the screen
+   only gets them from shelterView after close. */
+async function level1ShelterCases() {
+  w.eval('devJump(1);'); await sleep(30);
+  next(); ready(); await sleep(20);              // -> Open Floor (ready check)
+  finishTimedStep("openFloor"); await sleep(30); // -> trial step (Fallout Shelter)
+  check("Level 1 trial step is Fallout Shelter with its 120 s timer, reached with no test swap",
+    w.eval('G.level === 1 && G.step === "trial" && G.round.trialKind === "shelter" && G.timerView().name === "shelter" && G.timerView().secondsLeft === 120'));
+  const view = () => w.eval("JSON.parse(JSON.stringify(G.shelterView(ME)))");
+  const ui = () => w.eval("({ sel: S.trialUI.shSel, turn: S.trialUI.shTurn })");
+  let sv = view();
+  const cell = (r, c) => $('[data-sh-cell="' + r + "," + c + '"]');
+  check("Fallout Shelter screen mounts from trial-registry.js: a 5 by 6 grid of buttons",
+    !!$("#shGrid") && sv.rows === 5 && sv.cols === 6 && $$("#shGrid [data-sh-cell]").length === 30 && $$("#shGrid .sh-cell").every(b => b.tagName === "BUTTON"));
+  check("blocked cells are drawn as disabled crates",
+    sv.blocked.length > 0 && $$("#shGrid .sh-blocked").length === sv.blocked.length && sv.blocked.every(([r, c]) => cell(r, c) && cell(r, c).disabled && !!cell(r, c).querySelector(".sh-crate")));
+  const trayBtns = () => $$("#shTray [data-sh-bag]");
+  check("the tray shows 7 bag buttons in the view's order, each with its size",
+    trayBtns().length === 7 && sv.tray.length === 7 && sv.tray.every((b, i) => trayBtns()[i].textContent.includes(b.size + " cells") && trayBtns()[i].textContent.includes("Bag " + (i + 1))));
+  check("free floor, live floor line and timer show",
+    $("#stage").textContent.includes("Free floor: " + sv.freeCount + " cells") && $("#shFloor").textContent === "Floor: 0 of " + sv.freeCount + " cells" && /^\d+:\d\d$/.test($("#shTmr").textContent.trim()));
+  const secret = w.eval("(() => { const v = G.round.trial.viewFor(ME, { done: true }); return { decoy: v.decoy, solution: v.solution }; })()");
+  const live = $("#stage").innerHTML;
+  check("before close the page holds no decoy name, no solution and no live score",
+    !/decoy|never fit|shSolution|shDecoy|Your score/i.test(live) && !live.includes(secret.decoy) && !sv.decoy && !sv.solution && sv.score === undefined);
+
+  /* Pick one bag of the fitting layout and work out its turn, top-left corner, and the cell to tap
+     (its handle: the leftmost filled cell in its top row). */
+  const target = w.eval("(() => { const s = " + JSON.stringify(secret.solution[0]) + "; const minR = Math.min(...s.cells.map(x => x[0])), minC = Math.min(...s.cells.map(x => x[1])); const want = JSON.stringify(s.cells.map(([r, c]) => [r - minR, c - minC]).sort((a, b) => a[0] - b[0] || a[1] - b[1])); let turn = -1; for (let t = 0; t < 4 && turn < 0; t++) if (JSON.stringify(EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[s.bag], t)) === want) turn = t; return { bag: s.bag, turn, row: minR, col: minC, size: s.cells.length }; })()");
+  const tH = shelterHandleOf(w.eval("EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[" + JSON.stringify(target.bag) + "], " + target.turn + ")"));
+  const tapR = target.row + tH[0], tapC = target.col + tH[1];
+  const bi = sv.tray.findIndex(b => b.id === target.bag);
+  w.eval("window.__shCalls = []; (() => { const p = G.shelterPlace.bind(G), u = G.shelterPickUp.bind(G); G.shelterPlace = (...a) => { __shCalls.push(['place', a[1], a[2], a[3], a[4]]); return p(...a); }; G.shelterPickUp = (...a) => { __shCalls.push(['pickUp', a[1]]); return u(...a); }; })()");
+  const calls = () => w.eval("JSON.parse(JSON.stringify(__shCalls))");
+  trayBtns()[bi].click(); await sleep(20);
+  check("tapping a tray bag selects it (turn 0)", ui().sel === bi && ui().turn === 0 && trayBtns()[bi].classList.contains("sel") && !$("#shRotate").disabled);
+  $("#shRotate").click(); await sleep(20);
+  const afterRotate = ui().turn;
+  d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true })); await sleep(20);
+  check("Rotate and the R key each turn the selected bag 90 degrees (screen only)", afterRotate === 1 && ui().turn === 2 && calls().length === 0);
+  while (ui().turn !== target.turn) { $("#shRotate").click(); await sleep(15); }
+  /* Hover preview: see-through bag on the floor, red where it would not fit. */
+  cell(tapR, tapC).dispatchEvent(new w.MouseEvent("mouseenter")); await sleep(10);
+  const goodPrev = $$("#shGrid .sh-prev").length === target.size && !$("#shGrid .sh-prev-bad");
+  cell(4, 5).dispatchEvent(new w.MouseEvent("mouseenter")); await sleep(10);
+  const badPrev = !!$("#shGrid .sh-prev-bad");
+  $("#shGrid").dispatchEvent(new w.MouseEvent("mouseleave")); await sleep(10);
+  check("hover shows a see-through preview that turns red where the bag would not fit", goodPrev && badPrev && !$("#shGrid .sh-prev"));
+  cell(tapR, tapC).click(); await sleep(30);
+  sv = view();
+  const c1 = calls();
+  check("tapping a cell sends one shelterPlace with the bag, turn, row and col",
+    c1.length === 1 && JSON.stringify(c1[0]) === JSON.stringify(["place", target.bag, target.turn, target.row, target.col]) && sv.placed.some(p => p.bag === target.bag));
+  check("the placed bag shows on the grid and as placed in the tray; the floor line updates",
+    $$("#shGrid .sh-bag").length === target.size && trayBtns()[bi].classList.contains("placed") && /Placed/.test(trayBtns()[bi].textContent) && $("#shFloor").textContent === "Floor: " + target.size + " of " + sv.freeCount + " cells");
+  const placedCell = sv.placed.find(p => p.bag === target.bag).cells[0];
+  cell(placedCell[0], placedCell[1]).click(); await sleep(30);
+  const c2 = calls();
+  check("tapping a placed bag sends one shelterPickUp and keeps the bag selected",
+    c2.length === 2 && JSON.stringify(c2[1]) === JSON.stringify(["pickUp", target.bag]) && view().placed.length === 0 && ui().sel === bi && ui().turn === target.turn);
+  /* A spot the rules refuse: the bag sticks out past the bottom right corner. */
+  cell(4, 5).click(); await sleep(30);
+  check("a refused move shows the rules' reason in one short line",
+    calls().length === 3 && !!$("#shMsg") && $("#shMsg").textContent === "That bag does not fit inside the floor there." && view().placed.length === 0);
+  check("refusal message sits above the shelter grid inside the floor panel",
+    !!$("#shMsg") && !!$("#shGrid") && $("#shMsg").parentElement === $("#shGrid").parentElement &&
+    !!($("#shMsg").compareDocumentPosition($("#shGrid")) & w.Node.DOCUMENT_POSITION_FOLLOWING));
+  cell(tapR, tapC).click(); await sleep(30);   // put it back for the result screen
+  w.eval("ME.idle = true; render();"); await sleep(20);
+  check("idle: \"You can't act right now.\" and the grid, tray and Rotate are locked",
+    $("#shLocked") && $("#shLocked").textContent.includes("You can't act right now.") && $$("#shGrid [data-sh-cell]").every(b => b.disabled) && trayBtns().every(b => b.disabled) && $("#shRotate").disabled);
+  w.eval("ME.idle = false; G.activity(ME); delete G.shelterPlace; delete G.shelterPickUp; render();"); await sleep(20);
+  finishTimedStep("shelter"); await sleep(40);
+  sv = view();
+  const res = $("#stage").innerHTML;
+  const di = sv.tray.findIndex(b => b.id === sv.decoy);
+  check("result: your score out of 7, your final grid and the team ranking",
+    sv.done && new RegExp("Your score: " + sv.score + " of 7").test($("#shScore").textContent) && !!$("#shFinal") && $$("#shFinal .sh-bag").length === target.size && /Team (WIN|LOSS)\. Score \d+ of 7/.test(res) && $$("#stage table.levels tbody tr").length === sv.ranking.length && !$("#navNext").disabled);
+  check("result: the decoy (\"This bag never fit\") and one correct layout as a second grid",
+    !!$("#shDecoy") && /This bag never fit/.test($("#shDecoy").textContent) && $("#shDecoy").textContent.includes("Bag " + (di + 1)) && !!$("#shSolution") && $$("#shSolution .sh-cell").length === 30 && $$("#shSolution .sh-bag").length === sv.freeCount);
+}
+
+/* Level 1 Fallout Shelter tap handle (screen only). Each bag's handle is the leftmost filled cell in its
+   top row, in its current turn; tapping a floor cell puts the handle there, so the tapped cell is always
+   part of the bag. Checked for an L bag (L4, in every shelter) and a T bag (T4 or T5), in all 4 turns:
+   the shelterPlace call, the hover preview, and the handle dot in the tray and in the preview. */
+async function level1ShelterHandleCases() {
+  w.eval('devJump(1);'); await sleep(30);
+  next(); ready(); await sleep(20);              // -> Open Floor (ready check)
+  finishTimedStep("openFloor"); await sleep(30); // -> trial step (Fallout Shelter)
+  const view = () => w.eval("JSON.parse(JSON.stringify(G.shelterView(ME)))");
+  const ui = () => w.eval("({ sel: S.trialUI.shSel, turn: S.trialUI.shTurn })");
+  const sv = view();
+  const cell = (r, c) => $('[data-sh-cell="' + r + "," + c + '"]');
+  const trayBtns = () => $$("#shTray [data-sh-bag]");
+  const turnCellsOf = (bag, t) => w.eval("EP.FalloutShelterTrial.turnCells(EP.SHELTER.SHAPES[" + JSON.stringify(bag) + "], " + t + ")");
+  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  const onShelter = !!sv && !!sv.tray && sv.canAct && w.eval('G.step === "trial" && G.round.trialKind === "shelter"');
+  const lBag = onShelter ? sv.tray.find(b => b.id === "L4") : null;
+  const tBag = onShelter ? sv.tray.find(b => b.id === "T4" || b.id === "T5") : null;
+  w.eval("window.__shCalls = []; (() => { const p = G.shelterPlace.bind(G); G.shelterPlace = (...a) => { __shCalls.push([a[1], a[2], a[3], a[4]]); return p(...a); }; })()");
+  const calls = () => w.eval("JSON.parse(JSON.stringify(__shCalls))");
+  const rows = [];
+  for (const bag of [lBag, tBag]) {
+    if (!bag) continue;
+    const bi = sv.tray.findIndex(b => b.id === bag.id);
+    trayBtns()[bi].click(); await sleep(15);     // select the bag (turn 0)
+    for (let turn = 0; turn < 4; turn++) {
+      while (ui().turn !== turn) { $("#shRotate").click(); await sleep(10); }
+      const cells = turnCellsOf(bag.id, turn);
+      const h = shelterHandleOf(cells);
+      /* Tray dot: only on the selected bag, at its handle cell in this turn. */
+      const dots = $$("#shTray .sh-handle");
+      const trayDotOk = dots.length === 1 && trayBtns()[bi].contains(dots[0]) &&
+        +dots[0].getAttribute("cx") === h[1] * 10 + 5 && +dots[0].getAttribute("cy") === h[0] * 10 + 5;
+      /* Hover each floor cell until the preview is the whole bag and not red. */
+      let spot = null;
+      for (let r = 0; r < sv.rows && !spot; r++) for (let c = 0; c < sv.cols && !spot; c++) {
+        const b = cell(r, c);
+        if (!b || b.disabled) continue;
+        b.dispatchEvent(new w.MouseEvent("mouseenter"));
+        const prev = $$("#shGrid .sh-prev").map(x => x.dataset.shCell);
+        if (prev.length === cells.length && !$("#shGrid .sh-prev-bad")) spot = { r, c, prev, dots: $$("#shGrid .sh-prev-handle").map(x => x.dataset.shCell) };
+      }
+      if (!spot) { rows.push({ bag: bag.id, turn, noSpot: true }); continue; }
+      const before = calls().length;
+      cell(spot.r, spot.c).click(); await sleep(20);
+      const call = calls()[before];
+      const covers = call ? cells.map(([r, c]) => (r + call[2]) + "," + (c + call[3])) : [];
+      const placed = view().placed.find(p => p.bag === bag.id);
+      const placedCells = placed ? placed.cells.map(([r, c]) => r + "," + c) : [];
+      const tap = spot.r + "," + spot.c;
+      rows.push({
+        bag: bag.id, turn, handle: h, tap,
+        callOk: !!call && calls().length === before + 1 && call[0] === bag.id && call[1] === turn,
+        tapInBag: covers.includes(tap) && placedCells.includes(tap),
+        previewOk: same(spot.prev, covers) && same(placedCells, covers),
+        prevDotOk: spot.dots.length === 1 && spot.dots[0] === tap,
+        trayDotOk,
+      });
+      cell(spot.r, spot.c).click(); await sleep(20); // pick it back up; it stays selected in this turn
+    }
+    if (ui().sel === bi) { trayBtns()[bi].click(); await sleep(10); } // put the bag down
+  }
+  w.eval("delete G.shelterPlace; render();"); await sleep(20);
+  const done = rows.filter(x => !x.noSpot);
+  const detail = JSON.stringify(rows);
+  check("Shelter handle: the tray holds an L bag (L4) and a T bag (T4 or T5)", onShelter && !!lBag && !!tBag);
+  check("Shelter handle: for an L and a T bag in each of the 4 turns, tapping a cell sends shelterPlace so the tapped cell is one of the bag's cells",
+    rows.length === 8 && done.length === 8 && done.every(x => x.callOk && x.tapInBag), detail);
+  check("Shelter handle: the hover preview covers exactly the cells the placement covers",
+    done.length === 8 && done.every(x => x.previewOk), detail);
+  check("Shelter handle: the handle dot shows on the selected tray bag and on the tapped cell in the preview, and leaves the tray when no bag is selected",
+    done.length === 8 && done.every(x => x.trayDotOk && x.prevDotOk) && $$("#shTray .sh-handle").length === 0 && view().placed.length === 0, detail);
+  check("Shelter handle: some turns put the handle away from the bag's left column (the old top-left rule is gone)",
+    done.some(x => x.handle[1] > 0));
+}
+
 /* Level 7 previews (in progress, dev only): the Host's riddle on the map, and the win and lose
    cutscenes. They open from the dev keys, never change the game, and Skip ends each cutscene. */
 async function level7PreviewCases() {
@@ -5001,7 +5359,7 @@ async function level7PreviewCases() {
   check("Ctrl+Shift+8 opens the Host on the map with his speech box",
     !!hp && !!hp.querySelector('svg[aria-label="Marc, the Host"]') && /Marc/.test(hp.querySelector(".vnh").textContent) && /Welcome, intern! Rules in a riddle/.test(hp.querySelector(".vnl").textContent));
   $("#hostNext").click(); await sleep(30);
-  check("Continue shows the second rules line (skip, the 8:30 clock)", /8:30/.test($("#hostPrev .vnl").textContent) && !/Done/.test($("#hostNext").textContent));
+  check("Continue shows the second rules line (skip, the 10:00 clock)", /10:00/.test($("#hostPrev .vnl").textContent) && !/Done/.test($("#hostNext").textContent));
   $("#hostNext").click(); await sleep(30);
   check("Continue shows the riddle that points to All Skate", /skates with no wheels/.test($("#hostPrev .vnl").textContent) && /Done/.test($("#hostNext").textContent));
   $("#hostNext").click(); await sleep(30);
@@ -5049,13 +5407,13 @@ async function level7GauntletCases() {
     $(`[data-gt-rew="${k}"]`).click(); await sleep(15);
     $("#gtSettle").click(); await sleep(25);
   };
-  check("Level 7: no trial window; the Gauntlet runs on the map at Graduation with its 8:30 timer",
+  check("Level 7: no trial window; the Gauntlet runs on the map at Graduation with its 10:00 timer",
     w.eval('S.step === 9 && G.step === "graduation" && G.timer.name === "gauntlet"') && !!$("#world") && !!$("#gtClue") && !$("#gauntletPlaceholder"));
   check("the glitch plays and the Host's intro shows in the NPC dialog style", !!$(".gt-glitch") && !!$(".gt-host .vn") && /Welcome, intern! Rules in a riddle/.test($(".gt-host .vnl").textContent) && !!$('.gt-host svg[aria-label="Marc, the Host"]') && /Marc/.test($(".gt-host .vnh").textContent));
   check("movement and Investigate wait while the Host talks", w.eval("GauntletView.freeze() && !useAction().ok"));
   for (let i = 0; i < 3; i++) { $("#gtHostNext").click(); await sleep(20); }
   check("closing the Host shows the first clue on the Clue panel (clue, mistakes, time left)",
-    !$(".gt-host") && /skates with no wheels/.test($("#gtClueText").textContent) && /Mistakes here/.test($("#gtClue").textContent) && /8:30|8:2\d/.test($("#gtTime").textContent), $("#gtTime").textContent);
+    !$(".gt-host") && /skates with no wheels/.test($("#gtClueText").textContent) && /Mistakes here/.test($("#gtClue").textContent) && /10:00|9:5\d/.test($("#gtTime").textContent), $("#gtTime").textContent);
 
   /* rooms: Investigate only in the current room */
   w.eval('GauntletView.devPlaceInRoom("kitchen")');
@@ -5080,7 +5438,7 @@ async function level7GauntletCases() {
   for (const t of order) { $(`[data-gt-team="${t}"]`).click(); await sleep(8); }
   $("#gtCheck").click(); await sleep(25);
   check("solved: the settle chooser shows pay and reward per stat, current stats and the gaps to graduate",
-    !!$(".gt-settle") && $$("[data-gt-pay]").length === 5 && $$("[data-gt-rew]").length === 5 && !!$(".gt-stats") && /To graduate/.test($(".gt-stats").textContent) && /Total \d+ of 26/.test($(".gt-total").textContent) && /Pay 1 from/.test($(".gt-settle").textContent) && /Add 1 to/.test($(".gt-settle").textContent));
+    !!$(".gt-settle") && $$("[data-gt-pay]").length === 5 && $$("[data-gt-rew]").length === 5 && !!$(".gt-stats") && /To graduate/.test($(".gt-stats").textContent) && /Total \d+ of 23/.test($(".gt-total").textContent) && /Pay 1 from/.test($(".gt-settle").textContent) && /Add 1 to/.test($(".gt-settle").textContent));
   await settle();
   check("Confirm calls Game: All Skate settled, the next room is Reception", me().rooms[1].status === "settled" && gv().currentRoom === "reception" && !$(".gt-settle"), ($("#gtMsg") || {}).textContent || me().rooms[1].status);
   check("ATTEMPT_01 fades in near All Skate with its line, and the clue moves on",
@@ -5152,11 +5510,11 @@ async function level7GauntletCases() {
   $$("[data-gt-skippay]").find(b => +b.textContent.replace(/\D/g, "") >= 2).click(); await sleep(25);
   check("the skip chooser calls Game: Wellness skipped, High Tea is next", me().rooms[5].status === "skipped" && gv().currentRoom === "hightea" && !$(".gt-ov"));
 
-  /* JV at 180 s */
+  /* JV at 270 s */
   place("hightea"); await sleep(20);
   check("High Tea: the sponsor, the opening story, the fact story and the flowchart; only connected boxes are clickable",
-    !!$(".gt-p-escapeLoop") && !!$(".gt-sponsor svg") && /When I wrote my first SOP/.test($(".gt-quote").textContent) && !!$(".gt-story") && $$("[data-gt-fbox]").length >= 8 && $$("[data-gt-fbox]:not([disabled])").length === 1);
-  at(180); await sleep(30);
+    !!$(".gt-p-escapeLoop") && !!$(".gt-sponsor svg") && /In the shelter, one bag never fit/.test($(".gt-quote").textContent) && !!$(".gt-story") && $$("[data-gt-fbox]").length >= 8 && $$("[data-gt-fbox]:not([disabled])").length === 1);
+  at(270); await sleep(30);
   const wins = () => $$(".gt-win").length;
   check("JV pops on screen with 5 fake windows that block everything else", !!$(".gt-jvsprite") && /JV/.test($(".gt-jvsprite").textContent) && wins() === 5 && w.eval("GauntletView.freeze() && !useAction().ok") && !$(".gt-p-escapeLoop"));
   const trap = me();
@@ -5169,12 +5527,12 @@ async function level7GauntletCases() {
   }
   check("every window closed: the map works again", wins() === 0 && !w.eval("GauntletView.freeze()"));
 
-  /* B at 360 s: open a puzzle first so the scatter closes it */
+  /* B at 450 s: open a puzzle first so the scatter closes it */
   place("hightea"); await sleep(20);
-  at(360); await sleep(30);
-  const v360 = gv();
+  at(450); await sleep(30);
+  const v450 = gv();
   check("B pops on screen with the line, the avatar moves to the scatter room, and the puzzle closes",
-    !!$(".gt-b") && $(".gt-b").textContent.includes("Are you having a meeting while I'm in a meeting?") && w.eval("roomAt(S.pos.x, S.pos.y)") === v360.scatter && !$(".gt-p-escapeLoop") && !w.eval("S.trialUI.gt.open"), v360.scatter);
+    !!$(".gt-b") && $(".gt-b").textContent.includes("Are you having a meeting while I'm in a meeting?") && w.eval("roomAt(S.pos.x, S.pos.y)") === v450.scatter && !$(".gt-p-escapeLoop") && !w.eval("S.trialUI.gt.open"), v450.scatter);
   check("the coin result shows with a stat chooser, and other actions wait", !!$(".gt-coin") && /[+−]2/.test($(".gt-coinface").textContent) && $$("[data-gt-coin]").length === 5 && w.eval("GauntletView.freeze()"));
   const ck = w.eval("(() => { const c = G.gauntletView(ME).coin; return A.map(a => a.k).find(k => c > 0 ? ME.max(k) - ME.attrs[k] >= c : ME.attrs[k] >= 3) || 'focus'; })()");
   $(`[data-gt-coin="${ck}"]`).click(); await sleep(25);
@@ -5216,7 +5574,7 @@ async function level7GauntletCases() {
   check("walking into a new room as a ghost calls the ghost-room method", gv().ghostRoom === "kitchen");
 
   /* other ghosts */
-  at(420); await sleep(40);
+  at(510); await sleep(40);
   const others = w.eval("G.gauntletView(ME).ghosts.filter(g => g.name !== ME.name)");
   const drawn = $$("#gtGhosts .gt-ghost");
   const inRooms = drawn.every(el => { const m = /translate\(([\d.]+) ([\d.]+)\)/.exec(el.getAttribute("transform")); const g = others.find(o => o.name === el.dataset.gtGhost); return m && g && w.eval(`inPoly(${m[1]}, ${m[2]}, WROOMS.find(r => r.id === ${JSON.stringify(g.room)}).pts)`); });
@@ -5282,7 +5640,7 @@ async function level7EndingCases() {
   check("the cutscene only reads the game: nothing to act on while it plays", w.eval("GauntletView.freeze() && !useAction().ok"));
   $("#xcsSkip").click(); await sleep(40);
   check("Skip ends it; the player is back on the map as a crowned ghost while the timer runs", !$(".xcs") && !w.eval("G.over") && !!$("#wme .gt-me-ghost") && !!$("#wme .gt-crown") && /You got out/.test($("#gtClueText").textContent));
-  at(511); await sleep(40);
+  at(601); await sleep(40);
   check("the timer closes: the game reaches its end screen (no second cutscene)", !$(".xcs") && /Game over/.test($("#stage").textContent) && /You exited Floor 60/.test($("#stage").textContent) && /Graduated/.test($("#stage").textContent));
   const fin = $("#stage").innerHTML;
   check("the final results show no exact scores, no other players' stats and no bot flags", !/isBot|\bbot\b|Score \d|score \d/i.test(fin) && $$("#stage table.levels").length === 2 && !/data-attr|"attrs"/.test(fin));
@@ -5296,12 +5654,12 @@ async function level7EndingCases() {
   check("the lose cutscene plays through to the elevator arrival scene", elev && /Floor 60|▲/.test($(".xcs").textContent));
   const ended = await waitFor(() => !$(".xcs"), 8000);
   check("after it ends, a ghost with a halo on the map while the timer runs", ended && !w.eval("G.over") && !!$("#wme .gt-me-ghost") && !!$("#wme .gt-halo") && /Contract renewed/.test($("#gtClueText").textContent));
-  at(511); await sleep(40);
+  at(601); await sleep(40);
   check("the timer closes: end screen, Contract renewed", /Game over/.test($("#stage").textContent) && /Contract renewed/.test($("#stage").textContent) && !$(".xcs"));
 
   /* 3. the timer ends before the player finishes (no completed secret path: that would still win) */
   await start(); w.eval("ME.pathDone = false;");
-  at(511); await sleep(40);
+  at(601); await sleep(40);
   check("timeout before finishing: the lose cutscene plays and the end screen waits", !!$(".xcs") && $(".xcs").dataset.outcome === "lose" && !!$("#gtEndHold") && !/Game over/.test($("#stage").textContent),
     JSON.stringify({ xcs: !!$(".xcs"), hold: !!$("#gtEndHold"), over: w.eval("G.over"), step: w.eval("S.step"), gstep: w.eval("G.step"), fin: w.eval("(G.gauntletView(ME) || {}).finished"), seen: w.eval("JSON.stringify(S.trialUI.gt && S.trialUI.gt.cutSeen)"), stage: $("#stage").textContent.slice(0, 80) }));
   $("#xcsSkip").click(); await sleep(40);
@@ -5310,7 +5668,7 @@ async function level7EndingCases() {
   /* 4. a cutscene still playing when the timer ends */
   await start(); await toConf(); graduating();
   $("#gtBuzzer").click(); await sleep(40);                  // the cutscene runs in real time...
-  at(511); await sleep(60);                                 // ...while the game clock jumps past the deadline
+  at(601); await sleep(60);                                 // ...while the game clock jumps past the deadline
   check("the timer ends mid-cutscene: the cutscene keeps playing and the end screen waits", !!$(".xcs") && $(".xcs").dataset.outcome === "win" && w.eval("G.over") && !!$("#gtEndHold") && !/Game over/.test($("#stage").textContent));
   await sleep(600);
   check("still playing a moment later (never cut off by the timer)", !!$(".xcs") && !!$("#gtEndHold"));
@@ -5341,7 +5699,7 @@ async function step7JudgedCleanupCases() {
     const rejectIntermission = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
     g.startNextRound(); // L1 briefing
     g.advance();        // L1 openFloor
-    g.advance();        // L1 sop
+    g.advance();        // L1 shelter
     const rejectLevel1 = g.castVote(h1, [ps[4].id, ps[8].id, ps[9].id]).ok === false;
 
     g.jumpToLevel(6);
@@ -5455,9 +5813,9 @@ async function step8PlayerReadsCases() {
       G.activity(ME);
       goForward();
       document.querySelector("#readyGo").click(); // -> openFloor
-      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // -> sop
-      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close sop (timed out)
-      const sopTimedOutSummary = G.roundSummary(ME).sopTimedOut === true;
+      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // -> shelter
+      simNow = G.timer.deadline; afterClose(G.tick()); G.activity(ME); // close shelter (at its timer)
+      const shelterDone = G.shelterView(ME).done === true && typeof G.shelterView(ME).score === "number";
       goForward();
       document.querySelector("#readyGo").click(); // -> glitchReport (pays trial costs)
       G.activity(ME);
@@ -5466,28 +5824,26 @@ async function step8PlayerReadsCases() {
       G.accuse(ME, mateTarget);
       const accPreReload = G.roundSummary(ME).accusation;
 
-      // Save and reload mid-round keeps trialPayment, accusation result, and sopTimedOut
+      // Save and reload mid-round keeps trialPayment, accusation result, and the closed shelter result
       const savedMid = G.toJSON();
       const GReload = Game.fromJSON(savedMid, { clock: () => simNow, hooks: Bots.hooks, tick: false });
       const meReload = GReload.players.find(p => p.id === ME.id);
       const sumReload = GReload.roundSummary(meReload);
-      const saveReloadOk = sopTimedOutSummary &&
+      const saveReloadOk = shelterDone &&
         !!paymentPreReload &&
         JSON.stringify(sumReload.trialPayment) === JSON.stringify(paymentPreReload) &&
-        sumReload.sopTimedOut === true &&
+        JSON.stringify(GReload.shelterView(meReload)) === JSON.stringify(G.shelterView(ME)) &&
         sumReload.accusation.done === true &&
         sumReload.accusation.target === accPreReload.target &&
         sumReload.accusation.result === accPreReload.result &&
         sumReload.accusation.safe === accPreReload.safe;
 
-      // Older saves missing trialPayments, sopTimedOut, and accusations[].safe load cleanly
+      // Older saves missing trialPayments and accusations[].safe load cleanly
       const oldData = JSON.parse(JSON.stringify(savedMid));
       delete oldData.round.trialPayments;
-      delete oldData.round.sopTimedOut;
       oldData.round.accusations.forEach(a => { delete a.safe; });
       const GOld = Game.fromJSON(oldData, { clock: () => simNow, hooks: Bots.hooks, tick: false });
       const oldSaveOk = JSON.stringify(GOld.round.trialPayments) === "{}" &&
-        GOld.round.sopTimedOut === false &&
         GOld.round.accusations.every(a => a.safe === false);
 
       // Advance to Stats Update to verify live Bug 6 preview before Lock In
@@ -5532,9 +5888,8 @@ async function step8PlayerReadsCases() {
       const wrongReceiver = gPriv.answerGiftByIndex(pIndep, 1, true);
       const ansOk = gPriv.answerGiftByIndex(pCoop2, 1, true);
       gPriv.advance(); // trial
-      gPriv.submitSop(pCoop, EP.Trial.SopTrial.STEPS);
-      gPriv.closeSop();
-      const sopInTimeOk = gPriv.roundSummary(pCoop).sopTimedOut === false;
+      gPriv.closeShelter();
+      const shelterScoredOk = typeof gPriv.shelterView(pCoop).score === "number";
       gPriv.endTrial(); // glitchReport
       gPriv.accuse(pCoop, pContra);
 
@@ -5552,7 +5907,7 @@ async function step8PlayerReadsCases() {
         noDraftOk: noDraftMatch && noDraftTextOk,
         saveReloadOk,
         oldSaveOk,
-        sopInTimeOk,
+        shelterScoredOk,
         privacyOk,
       };
     } finally {
@@ -5571,7 +5926,7 @@ async function step8PlayerReadsCases() {
 
   check("Stats Update ability text previews draft points live and reverts before Lock In", res.liveDraftOk);
   check("abilityLines() with no draft matches abilityLines(null) and baseline format", res.noDraftOk);
-  check("Save and reload mid-round keeps trialPayments, accusation result, and sopTimedOut (and loads old saves cleanly)", res.saveReloadOk && res.oldSaveOk && res.sopInTimeOk);
+  check("Save and reload mid-round keeps trialPayments, accusation result, and the shelter result (and loads old saves cleanly)", res.saveReloadOk && res.oldSaveOk && res.shelterScoredOk);
   check("roundSummary(p), giftOptions(p), and sabotageOptions(p) hide other players' stats, hearts, and types", res.privacyOk);
   check("game.js and world-map.js contain no stale round copies or direct Round/Gift/Sabotage calls", screensClean);
 }
@@ -5620,15 +5975,11 @@ async function step9AnomaliesCases() {
     const afterReceptionTwice = w.eval('({ list: G.anomaliesFor(ME), hudCount: anomaliesFound() })');
     const hud2 = hudAnomText();
 
-    // Advance to Level 1 SOP, leave out endless step, close SOP timer -> "loop" added, HUD & Glitch Report show 3/3
+    // Advance through Level 1 Fallout Shelter (no anomaly tied to it): HUD & Glitch Report show 2/2
     finishTimedStep("openFloor"); await sleep(20);
-    for (const stepText of w.eval('EP.Trial.SopTrial.STEPS')) {
-      const btn = $$("[data-pile]").find(b => b.textContent.includes(stepText));
-      if (btn) btn.click();
-    }
-    $("#check").click(); await sleep(10);
-    finishTimedStep("sop"); await sleep(20);
-    const afterSop = w.eval('({ list: G.anomaliesFor(ME), hudCount: anomaliesFound() })');
+    await shelterPlaceOneByUI();
+    finishTimedStep("shelter"); await sleep(20);
+    const afterShelter = w.eval('({ list: G.anomaliesFor(ME), hudCount: anomaliesFound() })');
     const hud3 = hudAnomText();
     next(); ready(); await sleep(20); // -> Glitch Report (ready check)
     const foundTags = $$(".report .clue .tag.s").map(el => el.textContent.trim());
@@ -5638,22 +5989,22 @@ async function step9AnomaliesCases() {
       pendingBeforeSession,
       afterSessionOk: afterSession.pendingL === false &&
         JSON.stringify(afterSession.list) === '["L"]' &&
-        afterSession.hudCount === 1 && hud1 === "1/3",
+        afterSession.hudCount === 1 && hud1 === "1/2",
       receptionTwiceOk: JSON.stringify(afterReceptionTwice.list) === '["L","id"]' &&
-        afterReceptionTwice.hudCount === 2 && hud2 === "2/3",
-      sopAndReportOk: JSON.stringify(afterSop.list) === '["L","id","loop"]' &&
-        afterSop.hudCount === 3 && hud3 === "3/3" && hud3Report === "3/3" &&
-        foundTags.length === 3 && foundTags.includes("ERROR") && foundTags.includes("WATCHER") && foundTags.includes("LOOP"),
+        afterReceptionTwice.hudCount === 2 && hud2 === "2/2",
+      shelterAndReportOk: JSON.stringify(afterShelter.list) === '["L","id"]' &&
+        afterShelter.hudCount === 2 && hud3 === "2/2" && hud3Report === "2/2" &&
+        foundTags.length === 2 && foundTags.includes("ERROR") && foundTags.includes("WATCHER") && !foundTags.includes("LOOP"),
     };
   } finally {
     w.eval('elevTimers.forEach(clearTimeout); elevTimers = []; endSession(); S = fresh(); render();');
   }
 
   check("Sign-in ERROR transfers to Player on creation and Reception check-in twice records WATCHER once", !!res && res.pendingBeforeSession && res.afterSessionOk && res.receptionTwiceOk);
-  check("HUD and Glitch Report anomaly counts match G.anomaliesFor(ME).length (including LOOP)", !!res && res.sopAndReportOk);
+  check("HUD and Glitch Report anomaly counts match G.anomaliesFor(ME).length (2 anomalies, no LOOP)", !!res && res.shelterAndReportOk);
 }
 
-/* Step 10: empty Split Brief Lock In, Bug 1 focus fix, idle Setup gating, sign-in helpers, and SOP empty submit. */
+/* Step 10: empty Split Brief Lock In, Bug 1 focus fix, idle Setup gating, sign-in helpers, and Fallout Shelter pick up and empty floor. */
 async function step10RuleChecksCases() {
   const gameSrc = fs.readFileSync(path.join(repo, "game.js"), "utf8");
   const noInlineSignIn = !/\/\^\[@\s\]\+@icstars\\\.org\//.test(gameSrc) && !/jc\s*!==\s*"CYCLE60"/.test(gameSrc);
@@ -5676,29 +6027,25 @@ async function step10RuleChecksCases() {
       !c3.ok && !!c3.reason && c4.ok && c4.value === "TEAM9" && !c5.ok;
   })()`);
 
-  let sopRes = null;
+  let shelterRes = null;
   let sbRes = null;
   try {
-    // 1. Level 1 SOP: Submit disabled on empty board, Game.submitSop rejects [], closeSop scores 0 with endlessOut false
+    // 1. Level 1 Fallout Shelter: place a bag and tap it to pick it up again; an empty floor scores 0 (no decoy point)
     w.eval('devJump(1);'); await sleep(20);
     next(); ready(); await sleep(10); // -> Open Floor (ready check)
-    finishTimedStep("openFloor"); await sleep(20); // -> Level 1 SOP Trial
-    const sopEmptyDisabled = !!$("#check") && $("#check").disabled === true;
-    const sopRejects = w.eval(`(() => {
-      const rArr = G.submitSop(ME, []);
-      const rCur = G.submitSop(ME);
-      return !rArr.ok && !!rArr.reason && !rCur.ok && !!rCur.reason && !G.canSubmitSop(ME);
-    })()`);
-    $("[data-pile]").click(); await sleep(10);
-    const sopOneEnabled = !!$("#check") && $("#check").disabled === false && w.eval("G.canSubmitSop(ME)") === true;
-    $("[data-built]").click(); await sleep(10);
-    const sopClearedDisabled = !!$("#check") && $("#check").disabled === true;
+    finishTimedStep("openFloor"); await sleep(20); // -> Level 1 Fallout Shelter Trial
+    const placedSpot = await shelterPlaceOneByUI();
+    const placedOk = !!placedSpot && w.eval("G.shelterView(ME).placed.length") === 1;
+    const ownCell = w.eval('(() => { const p = G.shelterView(ME).placed[0]; return p ? p.cells[0][0] + "," + p.cells[0][1] : ""; })()');
+    const ownBtn = ownCell ? $('[data-sh-cell="' + ownCell + '"]') : null;
+    if (ownBtn) { ownBtn.click(); await sleep(10); }
+    const pickedUpOk = !!ownBtn && w.eval("G.shelterView(ME).placed.length") === 0;
     const closeEmptyOk = w.eval(`(() => {
-      G.closeSop();
-      const rs = G.roundSummary(ME);
-      return rs && rs.sopResult && rs.sopResult.score === 0 && rs.sopResult.endlessOut === false;
+      G.closeShelter();
+      const v = G.shelterView(ME);
+      return !!v && v.done === true && v.score === 0 && !!v.decoy && Array.isArray(v.solution);
     })()`);
-    sopRes = sopEmptyDisabled && sopRejects && sopOneEnabled && sopClearedDisabled && closeEmptyOk;
+    shelterRes = placedOk && pickedUpOk && closeEmptyOk;
 
     // 2. Level 2 Split Brief: #splitLockBtn disabled on empty board, 1 task enables it, Bug 1 3rd note focus fix
     w.eval('devJump(2);'); await sleep(20);
@@ -5751,60 +6098,59 @@ async function step10RuleChecksCases() {
   }
 
   check("Game.checkEmail and Game.checkJoinCode match sign-in rules and game.js keeps no inline copy", noInlineSignIn && authCheck);
-  check("SOP Submit stays disabled on empty board, Game.submitSop rejects [], and closeSop still scores 0", !!sopRes);
+  check("Fallout Shelter screen places a bag, a tap picks it up, and an empty floor scores 0", !!shelterRes);
   check("#splitLockBtn disables on empty board and 3rd note never focuses #splitLockBtn", !!sbRes);
 }
 
 /* Step 11: scoring/ranking moved to Game, shared standings places, and stat tie-order hints (Bug 7). */
 async function step11ScoringAndStandingsCases() {
   const gameSrc = fs.readFileSync(path.join(repo, "game.js"), "utf8");
+  const trialRegSrc = fs.readFileSync(path.join(repo, "trial-registry.js"), "utf8");
   const sbSrc = fs.readFileSync(path.join(repo, "splitbrief-view.js"), "utf8");
+  const shelterSrc = fs.readFileSync(path.join(repo, "shelter-view.js"), "utf8");
   const cleanTextRe = /ties:|tie rule|bonus|influence|exact/i;
 
   const gameResultSlice = [
-    gameSrc.match(/function trialResultHTML[\s\S]*?\n\}/)?.[0] || "",
-    gameSrc.match(/function trialSopScreen[\s\S]*?\n\}/)?.[0] || "",
-    gameSrc.match(/function trialAutoScreen[\s\S]*?\n\}/)?.[0] || "",
-    gameSrc.match(/function finalResultsScreen[\s\S]*?\n\}/)?.[0] || "",
-    gameSrc.match(/function milestoneCompleteScreen[\s\S]*?\n\}/)?.[0] || "",
+    trialRegSrc.match(/function trialResultHTML[\s\S]*?\n\}/)?.[0] || "",
+    trialRegSrc.match(/function trialAutoScreen[\s\S]*?\n\}/)?.[0] || "",
+    trialRegSrc.match(/function finalResultsScreen[\s\S]*?\n\}/)?.[0] || "",
+    trialRegSrc.match(/function milestoneCompleteScreen[\s\S]*?\n\}/)?.[0] || "",
   ].join("\n");
   const noScoreMathInResults =
     !/const\s+shownScore\b/.test(gameSrc) &&
-    !/SOP\[i\]\s*===\s*t/.test(gameSrc) &&
+    !/const\s+shownScore\b/.test(trialRegSrc) &&
     !/Math\.round|\.sort\(/.test(gameResultSlice) &&
+    !/Math\.round|\.sort\(/.test(shelterSrc) &&
     !/Math\.round|\.sort\(|SBT\.score/.test(sbSrc);
 
   let tieLabelOk = false;
   let sharedPlacesOk = false;
   let hintsOk = false;
-  let sopAndAutoOk = false;
+  let shelterAndAutoOk = false;
   let splitResultOk = false;
   let standingsScreensOk = false;
   let noLeakWordsOk = true;
 
   try {
-    // 1. Level 1 SOP result view + Glitch Report & Gift Window stat tie-order hints
+    // 1. Level 1 Fallout Shelter result view (rounded team score, your score, the decoy and one layout) + Glitch Report & Gift Window stat tie-order hints
     w.eval('devJump(1);'); await sleep(20);
     next(); ready(); await sleep(10); // -> Open Floor (ready check)
-    finishTimedStep("openFloor"); await sleep(20); // -> SOP Trial
-    w.eval(`(() => {
-      const steps = EP.Trial.SopTrial.STEPS;
-      G.setSopBoard(ME, [steps[0], steps[2]]);
-      G.closeSop();
-      render();
-    })()`);
+    finishTimedStep("openFloor"); await sleep(20); // -> Fallout Shelter Trial
+    await shelterPlaceOneByUI();
+    w.eval('G.closeShelter(); render();');
     await sleep(15);
-    const sopCheck = w.eval(`(() => {
+    const shelterCheck = w.eval(`(() => {
       const tv = G.trialResultView(myTeam());
-      const cards = [...document.querySelectorAll(".built .scard")];
+      const v = G.shelterView(ME);
+      const text = document.querySelector("#stage").textContent;
       return {
-        ok: !!tv && tv.done && typeof tv.shownScore === "number" &&
-          JSON.stringify(tv.sopStepCorrect) === "[true,false]" &&
-          cards.length === 2 && cards[0].classList.contains("right") && cards[1].classList.contains("wrong"),
-        text: document.querySelector("#stage").textContent,
+        ok: !!tv && tv.done && typeof tv.shownScore === "number" && text.includes("Score " + tv.shownScore + " of 7") &&
+          !!document.querySelector("#shScore") && document.querySelector("#shScore").textContent.includes("Your score: " + v.score + " of 7") &&
+          !!document.querySelector("#shDecoy") && !!document.querySelector("#shSolution") && !!document.querySelector("#shFinal"),
+        text,
       };
     })()`);
-    if (cleanTextRe.test(sopCheck.text)) noLeakWordsOk = false;
+    if (cleanTextRe.test(shelterCheck.text)) noLeakWordsOk = false;
 
     next(); ready(); await sleep(15); // -> Glitch Report (ready check)
     const tieLabel = w.eval('({ inst: G.statTieOrderLabel(), stat: EP.Game.statTieOrderLabel() })');
@@ -5889,7 +6235,7 @@ async function step11ScoringAndStandingsCases() {
     const autoRes = w.eval('({ tv: G.trialResultView(myTeam()), text: document.querySelector("#stage").textContent })');
     if (cleanTextRe.test(autoRes.text)) noLeakWordsOk = false;
     check("Geek Week trial result does not show the standings tie line", !autoRes.text.includes("Tied teams share a place."));
-    sopAndAutoOk = sopCheck.ok && !!autoRes.tv && autoRes.tv.done &&
+    shelterAndAutoOk = shelterCheck.ok && !!autoRes.tv && autoRes.tv.done &&
       autoRes.text.includes("Score " + autoRes.tv.shownScore + " of " + autoRes.tv.maxScore);
 
     // 5. Level 7 Final Results shared places + tie note
@@ -5922,22 +6268,19 @@ async function step11ScoringAndStandingsCases() {
   check("G.teamStandings() returns shared place numbers (1, 1, 3, 4) preserving order inside ties", sharedPlacesOk);
   check("Sprint 1 Complete, Presentation Day Complete, and Final Results show shared places and 'Tied teams share a place.'", standingsScreensOk);
   check("Gift and Accusation hints show stat tie order from Game.statTieOrderLabel()", tieLabelOk && hintsOk);
-  check("G.trialResultView and G.splitBriefView supply rounded scores/SOP flags with no Math.round or sort( in result code", noScoreMathInResults && sopAndAutoOk && splitResultOk);
+  check("G.trialResultView, G.shelterView and G.splitBriefView supply rounded scores with no Math.round or sort( in result code", noScoreMathInResults && shelterAndAutoOk && splitResultOk);
   check("Step 11 and Level 3 result screen text contains no 'ties:', 'tie rule', 'bonus', 'influence', or 'exact'", noLeakWordsOk);
 }
 
-/* Step 12: SOP pile order from Game.sopOrder(), protoNameStore localStorage helper, Bots.devBuild, and dead ghostHop removal. */
+/* Step 12: no SOP pile code left (Fallout Shelter tray order comes from the rules), protoNameStore localStorage helper, Bots.devBuild, and dead ghostHop removal. */
 async function step12CleanupCases() {
   const fs = require("fs");
   const path = require("path");
   const root = path.join(__dirname, "..");
   const gameSrc = fs.readFileSync(path.join(root, "game.js"), "utf8");
   const mapSrc = fs.readFileSync(path.join(root, "world-map.js"), "utf8");
-  const sopSection = gameSrc.match(/function trialSopScreen[\s\S]*?\n\}/)?.[0] || "";
-
-  const noSopRandom = !/Math\.random/.test(sopSection) &&
-    !/\bconst\s+shuffle\b/.test(gameSrc) &&
-    sopSection.includes("G.sopOrder()");
+  const noSopCode = !/function trialSopScreen|sopPile|sopOrder|setSopBoard|submitSop/.test(gameSrc) &&
+    !/\bconst\s+shuffle\b/.test(gameSrc);
 
   const lsLines = gameSrc.split(/\r?\n/).map((line, i) => ({ line, num: i + 1 })).filter(x => /\blocalStorage\b/.test(x.line));
   const protoBlock = gameSrc.match(/\/\/ prototype-only: replaced by Base44 login\r?\nconst protoNameStore\s*=\s*\{[\s\S]*?\n\};/)?.[0] || "";
@@ -5948,31 +6291,23 @@ async function step12CleanupCases() {
   const noTypicalSpendInGame = !/typicalSpend/.test(gameSrc) && gameSrc.includes("EP.Bots.devBuild(");
   const noGhostHop = !/ghostHop/.test(mapSrc) && !/setInterval/.test(mapSrc);
 
-  let sopDeterminismOk = false;
+  let shelterTrayOk = false;
   let devJump2Ok = false;
   let nameStoreOk = false;
   try {
     w.eval('devJump(1);'); await sleep(20);
     next(); ready(); await sleep(15); // Open Floor (ready check)
-    finishTimedStep("openFloor"); await sleep(15); // -> SOP Trial
-    const sopCheck = w.eval(`(() => {
-      const r0 = G.rng.getState();
-      const firstPile = S.sop.pile.slice();
-      const fromRule = G.sopOrder();
-      const r1 = G.rng.getState();
-      const cards = [...document.querySelectorAll("[data-pile]")];
-      if (cards.length) cards[0].click();
-      return {
-        rUnchanged: r0 === r1,
-        matchesRule: JSON.stringify(firstPile) === JSON.stringify(fromRule) && firstPile.length === 7,
-        boardCount: G.sopBoard(myTeam()).length,
-      };
+    finishTimedStep("openFloor"); await sleep(15); // -> Fallout Shelter Trial
+    const shCheck = w.eval(`(() => {
+      const r0 = JSON.stringify(G.rng.getState());
+      const tray1 = JSON.stringify(G.shelterView(ME).tray.map(b => b.id));
+      render();
+      const tray2 = JSON.stringify(G.shelterView(ME).tray.map(b => b.id));
+      const r1 = JSON.stringify(G.rng.getState());
+      const btns = [...document.querySelectorAll("[data-sh-bag]")];
+      return { rUnchanged: r0 === r1, sameTray: tray1 === tray2, drawn: btns.length === 7 && G.shelterView(ME).tray.length === 7 };
     })()`);
-    await sleep(15);
-    $("#reset").click(); await sleep(15);
-    const afterReset = w.eval('({ pile: S.sop.pile.slice(), expected: G.sopOrder(), boardLen: G.sopBoard(myTeam()).length })');
-    sopDeterminismOk = sopCheck.rUnchanged && sopCheck.matchesRule && sopCheck.boardCount === 1 &&
-      afterReset.boardLen === 0 && JSON.stringify(afterReset.pile) === JSON.stringify(afterReset.expected);
+    shelterTrayOk = shCheck.rUnchanged && shCheck.sameTray && shCheck.drawn;
 
     const dbCheck = w.eval(`(() => {
       const d1 = EP.Bots.devBuild(null, {});
@@ -5995,7 +6330,7 @@ async function step12CleanupCases() {
     errors.push(String(e.message || e));
   }
 
-  check("Step 12: game.js has no Math.random in SOP pile code and G.sopOrder() is deterministic with 0 Rng draws", noSopRandom && sopDeterminismOk);
+  check("Step 12: game.js has no SOP pile code, and the Fallout Shelter tray draws the same order with 0 Rng draws", noSopCode && shelterTrayOk, JSON.stringify({ noSopCode, shelterTrayOk }));
   check("Step 12: localStorage appears only in protoNameStore (with prototype-only comment) and preserves display name", lsOnlyInProto && nameStoreOk);
   check("Step 12: dev jump to Level 2 works via Bots.devBuild and dead ghostHop interval is removed from world-map.js", noTypicalSpendInGame && devJump2Ok && noGhostHop, JSON.stringify({ noTypicalSpendInGame, devJump2Ok, noGhostHop }));
 }
@@ -6265,7 +6600,7 @@ async function step2bTeamSwitchCases() {
       const allSkateUpdatedOk = t1.filter(m => m !== me).every(m => allSkateTxt.includes(m.name)) && !allSkateTxt.includes("T0a");
 
       S.room = "kitchen"; S.panel = "room"; render();
-      const kitchenTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+      const kitchenTxt = (document.querySelector(".wpanel .roster") || {}).textContent || "";
       const kitchenUpdatedOk = t1.filter(m => m !== me).every(m => kitchenTxt.includes(m.name)) && !kitchenTxt.includes("T0a");
 
       S.room = "breakout"; S.panel = "room"; render();
@@ -6277,15 +6612,37 @@ async function step2bTeamSwitchCases() {
       const openBeforeEnd = SWITCH.isOpen();
       simNow = g.timer.deadline;
       const closed1 = g.tick();
-      afterClose(closed1); // -> trial (SOP)
+      afterClose(closed1); // -> trial (Fallout Shelter)
       const closedOnOfEnd = !SWITCH.isOpen() && document.querySelector("#switchBtn").hidden === true && S.step === 7;
 
-      // SOP trial reads new team (Team Wren)
-      document.querySelector("[data-pile]").click();
-      const sopUsesNewTeam = g.sopBoard(teams[1]).length === 1 && g.sopBoard(teams[0]).length === 0;
+      // Fallout Shelter trial reads new team (Team Wren)
+      const shSpotOf = v => {
+        const used = new Set(v.blocked.map(c => c[0] + "," + c[1]));
+        v.placed.forEach(x => x.cells.forEach(c => used.add(c[0] + "," + c[1])));
+        const onFloor = new Set(v.placed.map(x => x.bag));
+        for (let i = 0; i < v.tray.length; i++) {
+          if (onFloor.has(v.tray[i].id)) continue;
+          const cells = EP.FalloutShelterTrial.turnCells(v.tray[i].cells, 0);
+          const hc = Math.min(...cells.filter(c => c[0] === 0).map(c => c[1])); // handle: leftmost cell in the top row
+          for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
+            if (cells.every(c => c[0] + row < v.rows && c[1] + col < v.cols && !used.has((c[0] + row) + "," + (c[1] + col)))) return { i, bag: v.tray[i].id, row, col, tapCol: col + hc };
+          }
+        }
+        return null;
+      };
+      const shPlaceByClick = v => {
+        const s = shSpotOf(v);
+        if (!s) return null;
+        document.querySelector('[data-sh-bag="' + s.i + '"]').click();
+        document.querySelector('[data-sh-cell="' + s.row + "," + s.tapCol + '"]').click();
+        return s;
+      };
+      const placedOnScreen = !!shPlaceByClick(g.shelterView(me)) && g.shelterView(me).placed.length === 1;
       simNow = g.timer.deadline;
-      afterClose(g.tick()); // closeSop -> trial done
-      const sopResultOk = (document.querySelector("#stage").textContent || "").includes("Team Wren");
+      afterClose(g.tick()); // closeShelter -> trial done
+      const mineRow = (g.shelterView(me).ranking || []).find(r => r.isMine);
+      const shelterUsesNewTeam = placedOnScreen && !!mineRow && mineRow.teamName === "Team Wren";
+      const shelterResultOk = (document.querySelector("#stage").textContent || "").includes("Team Wren");
 
       // All-hands (V[8]) Glitch Report reads new team and teammates
       g.endTrial();
@@ -6325,7 +6682,7 @@ async function step2bTeamSwitchCases() {
         openOk, listsAllTeams, noLeaksInPopup, mapBlockedWhileOpen, escClosedOk,
         blockedFullOk, giftPendingBefore, switchedToWren, giftDeclinedOnSwitch, popupUpdatedOk, blockedSabOk, blockedMinOk,
         hudTeamOk, boardLiveOk, mapUpdatedOk, allSkateUpdatedOk, kitchenUpdatedOk, breakoutUpdatedOk,
-        openBeforeEnd, closedOnOfEnd, sopUsesNewTeam, sopResultOk, glitchReportUpdatedOk, statsCopyOk, badgeUpdatedOk,
+        openBeforeEnd, closedOnOfEnd, shelterUsesNewTeam, shelterResultOk, glitchReportUpdatedOk, statsCopyOk, badgeUpdatedOk,
       };
     })()`);
   } finally {
@@ -6335,8 +6692,1713 @@ async function step2bTeamSwitchCases() {
   check("Step 2b: Switch popup lists teams/sizes/Your team, hides private data, blocks map keys, closes on Esc", !!res && res.openOk && res.listsAllTeams && res.noLeaksInPopup && res.mapBlockedWhileOpen && res.escClosedOk, JSON.stringify(res));
   check("Step 2b: Blocked switches show Game reason and valid switch auto-declines pending gift", !!res && res.blockedFullOk && res.giftPendingBefore && res.switchedToWren && res.giftDeclinedOnSwitch && res.popupUpdatedOk && res.blockedSabOk && res.blockedMinOk, JSON.stringify(res));
   check("Step 2b: Switch popup closes when Open Floor ends", !!res && res.openBeforeEnd && res.closedOnOfEnd, JSON.stringify(res));
-  check("Step 2b: A-17 live reads update HUD, Board, Badge, Map, All Skate, Kitchen, Breakout, SOP, and Glitch Report", !!res && res.hudTeamOk && res.boardLiveOk && res.badgeUpdatedOk && res.mapUpdatedOk && res.allSkateUpdatedOk && res.kitchenUpdatedOk && res.breakoutUpdatedOk && res.sopUsesNewTeam && res.sopResultOk && res.glitchReportUpdatedOk, JSON.stringify(res));
+  check("Step 2b: A-17 live reads update HUD, Board, Badge, Map, All Skate, Kitchen, Breakout, Fallout Shelter, and Glitch Report", !!res && res.hudTeamOk && res.boardLiveOk && res.badgeUpdatedOk && res.mapUpdatedOk && res.allSkateUpdatedOk && res.kitchenUpdatedOk && res.breakoutUpdatedOk && res.shelterUsesNewTeam && res.shelterResultOk && res.glitchReportUpdatedOk, JSON.stringify(res));
   check("Step 2b: Stats Update shows updated auto-place copy", !!res && res.statsCopyOk, JSON.stringify(res));
+}
+
+/* 2-team Fallout Shelter: each player packs their own floor, mid-trial save/load, 120 s scoring, and 2-team Ready Check. */
+async function shelterTwoTeamCases() {
+  const res = w.eval(`(() => {
+    const { Game, Team, Player, Bots, Rng } = EP;
+    let simNow = 3000000;
+    try {
+      const pA = new Player({ id: 0, name: "Alice", type: "coop", spend: Bots.typicalSpend("coop"), isBot: false });
+      const pB = new Player({ id: 1, name: "Bob", type: "indep", spend: Bots.typicalSpend("indep"), isBot: false });
+      const mkBots = (base, tag) => [0, 1, 2].map(i => Bots.makePlayer(base + i, tag + i, "coop"));
+      const tA = new Team({ id: 0, name: "Kestrel", members: [pA, ...mkBots(10, "KA")] });
+      const tB = new Team({ id: 1, name: "Wren", members: [pB, ...mkBots(20, "WB")] });
+      const tC = new Team({ id: 2, name: "Finch", members: [...mkBots(30, "FC"), Bots.makePlayer(33, "FC3", "contra")] });
+      const tD = new Team({ id: 3, name: "Heron", members: [...mkBots(40, "HD"), Bots.makePlayer(43, "HD3", "indep")] });
+      const shSpotOf = v => {
+        const used = new Set(v.blocked.map(c => c[0] + "," + c[1]));
+        v.placed.forEach(x => x.cells.forEach(c => used.add(c[0] + "," + c[1])));
+        const onFloor = new Set(v.placed.map(x => x.bag));
+        for (let i = 0; i < v.tray.length; i++) {
+          if (onFloor.has(v.tray[i].id)) continue;
+          const cells = EP.FalloutShelterTrial.turnCells(v.tray[i].cells, 0);
+          const hc = Math.min(...cells.filter(c => c[0] === 0).map(c => c[1])); // handle: leftmost cell in the top row
+          for (let row = 0; row < v.rows; row++) for (let col = 0; col < v.cols; col++) {
+            if (cells.every(c => c[0] + row < v.rows && c[1] + col < v.cols && !used.has((c[0] + row) + "," + (c[1] + col)))) return { i, bag: v.tray[i].id, row, col, tapCol: col + hc };
+          }
+        }
+        return null;
+      };
+      const shPlaceByClick = v => {
+        const s = shSpotOf(v);
+        if (!s) return null;
+        document.querySelector('[data-sh-bag="' + s.i + '"]').click();
+        document.querySelector('[data-sh-cell="' + s.row + "," + s.tapCol + '"]').click();
+        return s;
+      };
+
+      endSession();
+      S = fresh();
+      S.name = pA.name; S.type = pA.type.key; S.arrived = true; S.doorsDone = true; S.arr = "done"; S.maxStep = 7;
+      G = new Game({ teams: [tA, tB, tC, tD], rng: Rng.seeded(4242), clock: () => simNow, hooks: Bots.hooks });
+      G.start();
+      G.markReady(pA); G.markReady(pB);           // intermission -> briefing
+      G.markReady(pA); G.markReady(pB);           // briefing -> openFloor
+      simNow = G.timer.deadline;
+      G.tick(simNow);                             // openFloor -> trial (shelter)
+      G.activity(pA, simNow); G.activity(pB, simNow);
+
+      // View as Alice (Team A): place a bag on her own floor; the trial stays open until its 120 s timer
+      ME = pA; S.name = pA.name; S.type = pA.type.key; S.step = 7;
+      render();
+      const aSpot = shPlaceByClick(G.shelterView(pA));
+      const aPlacedOk = !!aSpot && G.shelterView(pA).placed.length === 1 &&
+        G.step === "trial" && !G.didRun("runTrial") && G.timerView() && G.timerView().name === "shelter";
+
+      // View as Bob (Team B): his own floor is empty and he can act
+      ME = pB; S.name = pB.name; S.type = pB.type.key;
+      render();
+      const bOwnFloorOk = G.shelterView(pB).placed.length === 0 && G.shelterView(pB).canAct === true &&
+        !!document.querySelector("#shGrid") && [...document.querySelectorAll("[data-sh-bag]")].every(b => !b.disabled);
+
+      // Save & load mid-trial: Alice's bag stays, Bob can still place
+      const aBefore = JSON.stringify(G.shelterView(pA).placed);
+      const snap = G.toJSON();
+      G = Game.fromJSON(snap, { clock: () => simNow, hooks: Bots.hooks, tick: false });
+      const pA2 = G.playerById(0);
+      const pB2 = G.playerById(1);
+      ME = pB2;
+      const bSpot = shSpotOf(G.shelterView(pB2));
+      const bPlace = bSpot ? G.shelterPlace(pB2, bSpot.bag, 0, bSpot.row, bSpot.col) : { ok: false };
+      const afterReloadOk = JSON.stringify(G.shelterView(pA2).placed) === aBefore &&
+        bPlace.ok === true && G.shelterView(pB2).placed.length === 1 && G.timerView().name === "shelter";
+
+      // Advance to the 120 s deadline: both floors score
+      simNow = G.timer.deadline;
+      afterClose(G.tick(simNow));
+      G.activity(pA2, simNow); G.activity(pB2, simNow);
+      const vA = G.shelterView(pA2), vB = G.shelterView(pB2);
+      const bothScoredOk = G.didRun("runTrial") && vA.done && vB.done &&
+        typeof vA.score === "number" && typeof vB.score === "number" && !!vA.decoy && !!vB.decoy;
+
+      // Ready Check appears for Alice and does not advance alone
+      ME = pA2; S.name = pA2.name; S.type = pA2.type.key;
+      render();
+      const aAllHandsEnabled = !document.querySelector("#navNext").disabled &&
+        document.querySelector("#navNext").textContent.includes("All-hands");
+      document.querySelector("#navNext").click();
+      const aPopBefore = !document.querySelector("#readyPop").hidden &&
+        document.querySelector("#readyCt").textContent.includes("14/16");
+      document.querySelector("#readyGo").click();
+      const aWaiting = G.step === "trial" && !G.didRun("payTrialCosts") &&
+        document.querySelector("#readyCt").textContent.includes("15/16") &&
+        document.querySelector("#readyGo").disabled === true;
+      closeReadyPop();
+
+      // Ready Check appears for Bob and advances after Bob clicks Ready
+      ME = pB2; S.name = pB2.name; S.type = pB2.type.key;
+      render();
+      const bAllHandsEnabled = !document.querySelector("#navNext").disabled &&
+        document.querySelector("#navNext").textContent.includes("All-hands");
+      document.querySelector("#navNext").click();
+      const bPopBefore = !document.querySelector("#readyPop").hidden &&
+        document.querySelector("#readyCt").textContent.includes("15/16");
+      document.querySelector("#readyGo").click();
+      const advancedAfterAllReady = G.step === "glitchReport" && G.didRun("payTrialCosts") &&
+        S.step === 8 && document.querySelector("#readyPop").hidden === true;
+
+      return {
+        aPlacedOk, bOwnFloorOk, afterReloadOk, bothScoredOk,
+        aAllHandsEnabled, aPopBefore, aWaiting,
+        bAllHandsEnabled, bPopBefore, advancedAfterAllReady,
+      };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "2-team Fallout Shelter: own floors, mid-trial save/load, 120s scoring, and Ready Check for both teams",
+    !!res && res.aPlacedOk && res.bOwnFloorOk && res.afterReloadOk && res.bothScoredOk &&
+      res.aAllHandsEnabled && res.aPopBefore && res.aWaiting &&
+      res.bAllHandsEnabled && res.bPopBefore && res.advancedAfterAllReady,
+    JSON.stringify(res)
+  );
+}
+
+/* Arrival tutorial and Level 1 Briefing attendance and Ready lines. */
+async function attendanceAndReadyCopyCases() {
+  const res = w.eval(`(() => {
+    const tutLine1 = "One rule before you start. Stay active. Go quiet for a minute and I check on you. Miss my check-in and you glitch.";
+    const tutLine2 = "When I ask if you're Ready, answer. The floor waits for everyone.";
+    const briefLine1 = "Stay active. After 60 seconds with no input, a check-in pops up. Answer it within 15 seconds or you glitch.";
+    const briefLine2 = "When asked, press Ready. The game waits for everyone.";
+    try {
+      endSession();
+      S = fresh();
+      S.email = "tester@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "CopyCheck";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+
+      S.step = 4;
+      S.maxStep = 4;
+      S.arrived = false;
+      S.doorsDone = true;
+      S.arr = "admin";
+      S.arrLine = 0;
+      render();
+
+      const seenAdmin = [];
+      for (let i = 0; i < 20 && S.arr === "admin"; i++) {
+        seenAdmin.push((document.querySelector(".vn .vnl") || {}).textContent || "");
+        document.querySelector("#navNext").click();
+      }
+      const adminOk = seenAdmin.length === ADMIN_LINES.length &&
+        seenAdmin[seenAdmin.length - 3] === "You chose your work style. Your orientation lead will brief you now." &&
+        seenAdmin[seenAdmin.length - 2] === tutLine1 &&
+        seenAdmin[seenAdmin.length - 1] === tutLine2 &&
+        S.arr === "role";
+
+      S.arrived = true;
+      S.arr = "done";
+      render();
+      document.querySelector("#navNext").click();
+      const rbtn = document.querySelector("#readyGo");
+      if (rbtn && !rbtn.disabled) rbtn.click();
+
+      const memoText = (document.querySelector("#stage .memo") || {}).textContent || "";
+      const prevEnd = "Your team's average decides the ranking.";
+      const iPrev = memoText.indexOf(prevEnd);
+      const iB1 = memoText.indexOf(briefLine1);
+      const iB2 = memoText.indexOf(briefLine2);
+      const briefOk = S.step === 5 && G.level === 1 && G.step === "briefing" &&
+        iPrev >= 0 && iB1 > iPrev && iB2 > iB1 &&
+        memoText.trim().endsWith(briefLine2);
+
+      return { adminOk, briefOk, adminCount: seenAdmin.length, memoText };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Arrival tutorial shows both attendance and Ready lines as ADMIN_0's last two lines",
+    !!res && res.adminOk,
+    res ? `adminCount=${res.adminCount}` : "no result"
+  );
+  check(
+    "Level 1 Briefing shows both attendance and Ready lines at the end of the memo",
+    !!res && res.briefOk,
+    res ? res.memoText : "no result"
+  );
+}
+
+/* Open Floor floating gift banner anywhere on Floor 60, single prompt in Kitchen, and Kitchen sent status from Game. */
+async function openFloorGiftBannerCases() {
+  const res = w.eval(`(() => {
+    try {
+      endSession();
+      S = fresh();
+      S.email = "tester@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "GiftMap";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+      G.start();
+      G.startNextRound();
+      G.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+
+      const mates = myTeam().mates(ME).filter(m => m.isBot && !m.isStuck());
+      const bot1 = mates[0];
+      const bot2 = mates[1] || mates[0];
+
+      // Case 1: Kitchen panel closed, pending gift shows in #world floating banner; clicking Accept clears it.
+      S.panel = false;
+      S.room = "allskate";
+      const r1 = G.gift(bot1, ME, 1);
+      render();
+      const worldEl1 = document.querySelector("#world");
+      const worldTxt1 = worldEl1 ? worldEl1.textContent : "";
+      const banner1 = document.querySelector("#world #wgift");
+      const count1 = worldTxt1.split("Accept or Decline").length - 1;
+      const shownClosedOk = r1.ok && r1.gift.status === "pending" && !!worldEl1 && !!banner1 &&
+        !document.querySelector(".wpanel") &&
+        worldTxt1.includes("Gift from " + bot1.name) && count1 === 1;
+
+      const acceptBtn = document.querySelector('#world [data-ans][data-yes="1"]');
+      if (acceptBtn) acceptBtn.click();
+      const worldTxtAfter = (document.querySelector("#world") || {}).textContent || "";
+      const acceptedClearedOk = r1.gift.status === "accepted" &&
+        !document.querySelector("#wgift") &&
+        !worldTxtAfter.includes("Accept or Decline");
+
+      // Case 2: Kitchen panel open, pending gift prompt shows exactly once (GIFT_RULE in roster also mentions "Accept or Decline").
+      S.room = "kitchen";
+      S.panel = "room";
+      const r2 = G.gift(bot2, ME, 1);
+      render();
+      const worldTxt2 = (document.querySelector("#world") || {}).textContent || "";
+      const count2 = worldTxt2.split("Gift from " + bot2.name).length - 1;
+      const kitchenOnceOk = r2.ok && r2.gift.status === "pending" &&
+        !document.querySelector("#wgift") &&
+        !!document.querySelector(".wpanel") &&
+        count2 === 1 &&
+        document.querySelectorAll('#world [data-ans][data-yes="1"]').length === 1;
+
+      // Case 3: Kitchen sender status reads G.giftOptions(ME).sent via giftMsg() even when S.of.msg is blank.
+      S.of.msg = "";
+      const r3 = G.gift(ME, bot2, 1);
+      render();
+      const sent = G.giftOptions(ME).sent;
+      const expectedSent = sent.length ? giftMsg(sent[0]) : "";
+      const panelTxt3 = (document.querySelector(".wpanel") || {}).textContent || "";
+      const sentStatusOk = r3.ok && S.of.msg === "" && !!expectedSent && panelTxt3.includes(expectedSent);
+
+      return { shownClosedOk, acceptedClearedOk, kitchenOnceOk, sentStatusOk, count1, count2, expectedSent };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Open Floor gift banner shows in #world when Kitchen panel is closed and clears on Accept",
+    !!res && res.shownClosedOk && res.acceptedClearedOk,
+    JSON.stringify(res)
+  );
+  check(
+    "Open Floor gift prompt shows exactly once when Kitchen panel is open",
+    !!res && res.kitchenOnceOk,
+    JSON.stringify(res)
+  );
+  check(
+    "Kitchen panel renders sent gift status from G.giftOptions(ME).sent even when S.of.msg is blank",
+    !!res && res.sentStatusOk,
+    JSON.stringify(res)
+  );
+}
+
+/* Online audit fixes: Level 0 Intermission attendance popup (fix 2), Open Floor team switch sig (fix 3),
+   #restart hidden online on L1-6 and shown on L7 & solo (fix 4), S.type sync (fix 5), and act/activity throttle (fix 1). */
+async function onlineFixesNetCases() {
+  // 1. Fix 2: Attendance popup shows in Level 0 Intermission (G.round === null) and stays hidden while paused.
+  const attL0 = w.eval(`(() => {
+    try {
+      let simNow = 20000000;
+      const p0 = new EP.Player({ id: 0, name: "AttL0", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const human2 = new EP.Player({ id: 1, name: "AttL0B", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const teams = EP.Team.deal([p0, human2], EP.Rng.seeded(206));
+      const g = new EP.Game({ teams, rng: EP.Rng.seeded(206), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = g;
+      ME = p0;
+      S = {
+        ...fresh(),
+        email: "att0@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 4,
+        maxStep: 4,
+      };
+      render();
+
+      const beforeStartPaused = G.round === null && G.attendancePausedFor(ME) === true;
+      simNow += 65000;
+      ATT.sync(G.pollAttendance());
+      const beforeStartQuiet = !ATT.isOpen();
+      ATT.sync([{ player: ME, state: "popup", msLeft: 15000 }]);
+      const pausedGuardOk = !ATT.isOpen();
+
+      G.start();
+      const startedL0Ok = G.round === null && G.step === "intermission" && !G.attendancePausedFor(ME);
+      simNow += 60000;
+      ATT.sync(G.pollAttendance());
+      const popOpensL0Ok = G.round === null && ATT.isOpen() && ATT.kind() === "popup" &&
+        (document.querySelector("#attSec") || {}).textContent === "15";
+
+      simNow += 1000;
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", bubbles: true, cancelable: true }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "a", code: "KeyA", bubbles: true, cancelable: true }));
+      const keyClearsL0Ok = !ATT.isOpen() && ME.lastActivity === simNow;
+
+      G.activity(human2);
+      simNow += 60000;
+      ATT.sync(G.pollAttendance());
+      const reopenedOk = ATT.isOpen() && ATT.kind() === "popup";
+      G.markReady(ME);
+      const readyPausedOk = G.round === null && G.attendancePausedFor(ME) === true;
+      ATT.sync(G.pollAttendance());
+      const readyClosesPopOk = !ATT.isOpen();
+
+      return {
+        beforeStartPaused,
+        beforeStartQuiet,
+        pausedGuardOk,
+        startedL0Ok,
+        popOpensL0Ok,
+        keyClearsL0Ok,
+        reopenedOk,
+        readyPausedOk,
+        readyClosesPopOk,
+      };
+    } finally {
+      ATT.close();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "Level 0 Intermission shows attendance popup with G.round === null and hides when paused or ready",
+    !!attL0 && attL0.beforeStartPaused && attL0.beforeStartQuiet && attL0.pausedGuardOk &&
+      attL0.startedL0Ok && attL0.popOpensL0Ok && attL0.keyClearsL0Ok &&
+      attL0.reopenedOk && attL0.readyPausedOk && attL0.readyClosesPopOk,
+    JSON.stringify(attL0)
+  );
+
+  // 2. Fix 3: onlineStateSig() in Open Floor (step 6) changes on team switch, join/leave, and member status change.
+  const sigRes = w.eval(`(() => {
+    try {
+      const sess = EP.Bots.soloGame({
+        me: { name: "SigMe", type: "coop", spend: EP.Bots.typicalSpend("coop") },
+        rng: EP.Rng.seeded(207),
+        hooks: EP.Bots.hooks,
+      });
+      G = sess.game;
+      ME = sess.me;
+      G.start();
+      G.startNextRound();
+      G.advance(); // openFloor
+      S = {
+        ...fresh(),
+        email: "sig@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 6,
+        maxStep: 6,
+      };
+      resetRoundUI();
+
+      const oldTeam = myTeam();
+      const otherTeam = G.teams.find(t => t !== oldTeam && t.size() < EP.Team.MAX);
+      const thirdTeam = G.teams.find(t => t !== oldTeam && t !== otherTeam);
+      const sig0 = onlineStateSig();
+
+      const sw1 = G.switchTeam(ME, otherTeam);
+      const sig1 = onlineStateSig();
+
+      const mateOut = otherTeam.mates(ME)[0];
+      const sw2 = G.switchTeam(mateOut, oldTeam);
+      const sig2 = onlineStateSig();
+
+      const joiner = thirdTeam.members[0];
+      const sw3 = G.switchTeam(joiner, otherTeam);
+      const sig3 = onlineStateSig();
+
+      joiner.idle = true;
+      const sig4 = onlineStateSig();
+
+      return {
+        ok: sw1.ok && sw2.ok && sw3.ok &&
+          sig0 !== sig1 && sig1 !== sig2 && sig2 !== sig3 && sig3 !== sig4,
+        sig0, sig1, sig2, sig3, sig4,
+      };
+    } finally {
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "onlineStateSig() updates in Open Floor when switching teams, teammates join/leave, or status changes",
+    !!sigRes && sigRes.ok,
+    JSON.stringify(sigRes)
+  );
+
+  // 3. Fix 4 (solo): #restart remains visible on Level 1-6 end screens and final results in solo mode.
+  const soloEndRes = w.eval(`(() => {
+    try {
+      const sess = EP.Bots.soloGame({
+        me: { name: "SoloEnd", type: "coop", spend: EP.Bots.typicalSpend("coop") },
+        rng: EP.Rng.seeded(208),
+        hooks: EP.Bots.hooks,
+      });
+      G = sess.game;
+      ME = sess.me;
+      S = {
+        ...fresh(),
+        email: "solo@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 9,
+        maxStep: 9,
+      };
+      G.start();
+      G.startNextRound();
+      G.advance();
+      G.advance();
+      G.runTrial();
+      G.endTrial();
+      G.endGlitchReport();
+      G.advance();
+      G.advance();
+      G.lockIn();
+      G.advance();
+      G.computeEarnings();
+      G.placeAllRemaining();
+      G.finishRound();
+      render();
+
+      const domHasRestart = !!document.querySelector("#restart");
+      const allMidHaveRestart = [1, 2, 3, 4, 5, 6].every(lv => END_SCREENS[lv]().includes('id="restart"'));
+
+      G.jumpToLevel(7);
+      G.advance();
+      G.placeAllRemaining();
+      G.closeGauntlet();
+      G.results();
+      const finalHasRestart = END_SCREENS[7]().includes('id="restart"');
+
+      return { domHasRestart, allMidHaveRestart, finalHasRestart };
+    } finally {
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "Solo mode keeps #restart (Back to sign-in) on Level 1-6 end screens and final results",
+    !!soloEndRes && soloEndRes.domHasRestart && soloEndRes.allMidHaveRestart && soloEndRes.finalHasRestart,
+    JSON.stringify(soloEndRes)
+  );
+
+  // 4. Online window checks: Fix 1 (act doesn't block sendActivity), Fix 4 (#restart hidden L1-6, shown L7), Fix 5 (S.type sync).
+  const rawHtml = fs.readFileSync(path.join(repo, "index.html"), "utf8");
+  const onlineHtml = rawHtml.replace(
+    /window\.BASE44_SDK_READY\s*=\s*import\([\s\S]*?\}\);/,
+    "/* test stubbed */"
+  );
+  const onlineErrors = [];
+  const ovc = new VirtualConsole();
+  ovc.on("jsdomError", e => {
+    const msg = String(e.message || e).split("\n")[0];
+    if (!isFontError(msg)) onlineErrors.push(msg);
+  });
+  ovc.on("error", e => onlineErrors.push("console.error " + e));
+
+  const sent = [];
+  let onMsg = null;
+  const onlineDom = new JSDOM(onlineHtml, {
+    url: "file:///" + repo.replace(/\\/g, "/") + "/index.html?room=FIXTEST",
+    runScripts: "dangerously",
+    resources: "usable",
+    pretendToBeVisual: true,
+    virtualConsole: ovc,
+    beforeParse(ow) {
+      ow.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => ({}) });
+      ow.confirm = () => true;
+      ow.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+      ow.HTMLElement.prototype.scrollTo = () => {};
+      if (!ow.HTMLFormElement.prototype.requestSubmit) {
+        ow.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new ow.Event("submit", { cancelable: true })); };
+      }
+      ow.BASE44_SDK = {
+        createClient: () => ({
+          auth: { isAuthenticated: async () => true },
+          actors: {
+            game: () => ({
+              connect: () => ({
+                subscribe: fn => { onMsg = fn; return { unsubscribe: () => {} }; },
+                send: msg => { sent.push(msg); },
+                close: () => {},
+              }),
+            }),
+          },
+        }),
+      };
+    },
+  });
+
+  try {
+    const ow = onlineDom.window, od = ow.document;
+    await new Promise(r => ow.addEventListener("load", r));
+    for (let i = 0; i < 20 && ow.NetClient.authStatus() !== "ready"; i++) await sleep(10);
+
+    ow.NetClient.connect("AutoPl");
+    ow.eval('S.step = 3; S.type = "coop";');
+
+    const srv1 = w.eval(`(() => {
+      const sess = EP.Bots.soloGame({
+        me: { name: "AutoPl", type: "contra", spend: EP.Bots.typicalSpend("contra") },
+        rng: EP.Rng.seeded(209),
+        hooks: EP.Bots.hooks,
+      });
+      window._srvFixGame = sess.game;
+      sess.game.start();
+      return sess.game.toJSON();
+    })()`);
+
+    onMsg({ t: "welcome", playerId: 0, serverNow: Date.now(), seq: 1, state: srv1 });
+    await sleep(10);
+    const fix5Ok = ow.eval('S.type === "contra" && ME.type.key === "contra"');
+    check("Online state handler updates S.type to match server's me.type (fix 5)", fix5Ok, ow.eval("S.type"));
+
+    sent.length = 0;
+    ow.eval("G.markReady(ME);");
+    ow.dispatchEvent(new ow.KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    ow.dispatchEvent(new ow.KeyboardEvent("keydown", { key: "b", bubbles: true }));
+    const actMsgs = sent.filter(m => m.t === "act" && m.m === "markReady");
+    const activityMsgs = sent.filter(m => m.t === "act" && m.m === "activity");
+    check(
+      "Game action proxy does not block sendActivity() while keeping 5s throttle (fix 1)",
+      actMsgs.length === 1 && activityMsgs.length === 1 && activityMsgs[0].a[0] === 0,
+      `act=${actMsgs.length}, activity=${activityMsgs.length}`
+    );
+
+    const srv2 = w.eval(`(() => {
+      const g = window._srvFixGame;
+      g.startNextRound();
+      g.advance();
+      g.advance();
+      g.runTrial();
+      g.endTrial();
+      g.endGlitchReport();
+      g.advance();
+      g.advance();
+      g.lockIn();
+      g.advance();
+      g.computeEarnings();
+      g.placeAllRemaining();
+      g.finishRound();
+      return g.toJSON();
+    })()`);
+    onMsg({ t: "state", serverNow: Date.now(), seq: 2, state: srv2 });
+    await sleep(10);
+    const onlineMidHidden = !od.querySelector("#restart") &&
+      [1, 2, 3, 4, 5, 6].every(lv => !ow.eval("END_SCREENS[" + lv + "]()").includes('id="restart"'));
+    check(
+      "Online Level 1-6 end screens hide #restart (Back to sign-in) (fix 4)",
+      onlineMidHidden && !!od.querySelector("#nextLevel"),
+      `restartInDom=${!!od.querySelector("#restart")}`
+    );
+
+    const srv3 = w.eval(`(() => {
+      const g = window._srvFixGame;
+      g.jumpToLevel(7);
+      g.advance();
+      g.placeAllRemaining();
+      g.closeGauntlet();
+      g.results();
+      delete window._srvFixGame;
+      return g.toJSON();
+    })()`);
+    onMsg({ t: "state", serverNow: Date.now(), seq: 3, state: srv3 });
+    await sleep(10);
+    if (od.querySelector("#xcsSkip")) od.querySelector("#xcsSkip").click();
+    const onlineFinalShown = ow.eval('G.over === true && END_SCREENS[7]().includes(\'id="restart"\')') &&
+      !!od.querySelector("#restart");
+    check("Online final results screen still shows #restart (fix 4)", onlineFinalShown);
+    check("Online mode test window had no console errors", onlineErrors.length === 0, onlineErrors.join(" | ") || "none");
+  } finally {
+    onlineDom.window.eval("if (typeof elevTimers !== 'undefined') { elevTimers.forEach(clearTimeout); elevTimers = []; }");
+    onlineDom.window.close();
+  }
+}
+
+/* Display fixes: attendance idle-only wording (fix 1), online sabotage drain from rules (fix 2),
+   Gift Window expiry notice on Stats Update (fix 3), and Open Floor gift banner on non-Kitchen panels (fix 4). */
+async function displayFixesCases() {
+  // 1. Attendance popup and miss wording on Briefing / Intermission vs Open Floor
+  const attCopy = w.eval(`(() => {
+    try {
+      let simNow = 30000000;
+      const p0 = new EP.Player({ id: 0, name: "AttCopy", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const p1 = new EP.Player({ id: 1, name: "AttCopyB", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const teams = EP.Team.deal([p0, p1], EP.Rng.seeded(311));
+      const g = new EP.Game({ teams, rng: EP.Rng.seeded(311), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = g;
+      ME = p0;
+      S = {
+        ...fresh(),
+        email: "attcopy@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 4,
+        maxStep: 4,
+      };
+      G.start();
+      render();
+
+      const readAtt = () => {
+        const title = (document.querySelector("#attT") || {}).textContent || "";
+        const box = document.querySelector("#attT") ? document.querySelector("#attT").parentElement.textContent : "";
+        const sec = (document.querySelector("#attSec") || {}).textContent || "";
+        return { title, box, sec };
+      };
+
+      // Intermission (L0) popup and 1st miss (counted: false); keep p1 active so step stays intermission
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+      const interPop = readAtt();
+      simNow += 15000;
+      ATT.sync(G.pollAttendance());
+      const interMiss = readAtt();
+
+      // Clear idle, move to Briefing -> popup and 1st miss (counted: false)
+      G.activity(ME);
+      G.activity(p1);
+      G.markReady(ME);
+      G.markReady(p1);
+      S.step = 5;
+      S.maxStep = 5;
+      render();
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+      const briefPop = readAtt();
+      simNow += 15000;
+      ATT.sync(G.pollAttendance());
+      const briefMiss = readAtt();
+
+      // Post-round Intermission online edge case: locked: true from prior round must still show idle-only copy
+      ATT.sync([{ player: ME, state: "missed", counted: false, pending: false, locked: true, stuck: false }]);
+      const briefLockedEdge = readAtt();
+
+      // Open Floor: glitch popup, 1st miss (pending), real 2nd miss (counted: false, pending: false, locked: false)
+      G.activity(ME);
+      G.activity(p1);
+      G.markReady(ME);
+      G.markReady(p1);
+      S.step = 6;
+      S.maxStep = 6;
+      render();
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+      const floorPop = readAtt();
+      simNow += 15000;
+      ATT.sync(G.pollAttendance());
+      const floorMiss1 = readAtt();
+      G.activity(ME);
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+      simNow += 15000;
+      ATT.sync(G.pollAttendance());
+      const floorMiss2 = readAtt();
+
+      // Solo / last-human miss on Briefing auto-advances to openFloor inside pollAttendance: still shows idle-only copy
+      const soloP = new EP.Player({ id: 0, name: "SoloAtt", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const soloG = new EP.Game({ teams: EP.Team.deal([soloP], EP.Rng.seeded(312)), rng: EP.Rng.seeded(312), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = soloG; ME = soloP;
+      G.start();
+      G.markReady(ME); // -> Briefing
+      S.step = 5; S.maxStep = 5; render();
+      simNow += 60000;
+      ATT.sync(G.pollAttendance()); // opens idle popup in Briefing
+      simNow += 15000;
+      ATT.sync(G.pollAttendance()); // misses -> auto-advances to openFloor
+      const soloBriefMiss = readAtt();
+
+      return { interPop, interMiss, briefPop, briefMiss, briefLockedEdge, floorPop, floorMiss1, floorMiss2, soloBriefMiss };
+    } finally {
+      ATT.close();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  const checkIdlePop = p => p && p.title === "Still there?" &&
+    p.box.includes("Press any key or click, or you'll be marked idle.") &&
+    p.sec === "15" &&
+    !/glitch|absent/i.test(p.box);
+  const checkIdleMiss = m => m &&
+    m.box.includes("You missed the check-in. You're marked idle until you act. No glitch.") &&
+    !/already missed one|absent/i.test(m.box);
+
+  check(
+    "Briefing and Intermission attendance popup and miss use idle-only wording (no glitch/absent)",
+    !!attCopy && checkIdlePop(attCopy.interPop) && checkIdleMiss(attCopy.interMiss) &&
+      checkIdlePop(attCopy.briefPop) && checkIdleMiss(attCopy.briefMiss) &&
+      checkIdleMiss(attCopy.briefLockedEdge) && checkIdleMiss(attCopy.soloBriefMiss),
+    JSON.stringify(attCopy)
+  );
+  check(
+    "Open Floor keeps glitch popup, pending miss, and real 2nd miss wording",
+    !!attCopy &&
+      attCopy.floorPop.box.includes("or you take a glitch") &&
+      attCopy.floorMiss1.box.includes("You are Glitching") &&
+      attCopy.floorMiss2.box.includes("You already missed one this round, so nothing more happens."),
+    JSON.stringify(attCopy ? { floorPop: attCopy.floorPop, floorMiss1: attCopy.floorMiss1, floorMiss2: attCopy.floorMiss2 } : null)
+  );
+
+  // 2. Fix 2 (local + online): Breakout Room sabotage drain reads saved rules record (1 when Composure blocks, else 2)
+  const sabLocal = w.eval(`(() => {
+    try {
+      const actor = new EP.Player({ id: 0, name: "SabAct", type: "contra", spend: EP.Bots.typicalSpend("contra") });
+      const shieldTarget = new EP.Player({ id: 1, name: "Shielded", type: "coop", spend: { focus: 0, initiative: 0, collab: 7, composure: 7, grit: 1 } });
+      const normalTarget = new EP.Player({ id: 2, name: "NormalT", type: "indep", spend: EP.Bots.typicalSpend("indep") });
+      const filler = EP.Bots.makePlayer(3, "FillA", "coop");
+      const team0 = new EP.Team({ id: 0, name: "Kestrel", members: [actor, shieldTarget, normalTarget, filler] });
+      const team1 = new EP.Team({ id: 1, name: "Wren", members: [4, 5, 6, 7].map(i => EP.Bots.makePlayer(i, "W" + i, "coop")) });
+
+      // Find a seed where Composure shield blocks on Shielded (drain 1) and does not block on NormalT (drain 2)
+      let seed1 = 1;
+      while (seed1 < 500) {
+        const gTest = new EP.Game({
+          teams: [new EP.Team({ id: 0, name: "K", members: [
+            new EP.Player({ id: 0, name: "A", type: "contra", spend: EP.Bots.typicalSpend("contra") }),
+            new EP.Player({ id: 1, name: "B", type: "coop", spend: { focus: 0, initiative: 0, collab: 7, composure: 7, grit: 1 } }),
+            new EP.Player({ id: 2, name: "C", type: "indep", spend: EP.Bots.typicalSpend("indep") }),
+          ] })],
+          rng: EP.Rng.seeded(seed1),
+          clock: () => 1000,
+        });
+        gTest.start();
+        gTest.startNextRound();
+        gTest.advance();
+        const r1 = gTest.sabotage(gTest.players[0], gTest.players[1]);
+        const r2 = gTest.sabotage(gTest.players[0], gTest.players[2]);
+        if (r1.ok && r1.drain === 1 && r2.ok && r2.drain === 2) break;
+        seed1++;
+      }
+
+      const g = new EP.Game({ teams: [team0, team1], rng: EP.Rng.seeded(seed1), clock: () => 1000, hooks: EP.Bots.hooks });
+      G = g;
+      ME = actor;
+      g.start();
+      g.startNextRound();
+      g.advance(); // openFloor
+      S = { ...fresh(), email: "sab@icstars.org", code: "CYCLE60", name: ME.name, type: ME.type.key, arrived: true, doorsDone: true, arr: "done", step: 6, maxStep: 6, room: "breakout", panel: "room" };
+      clearSabotageMsg();
+      render();
+      document.querySelector('[data-sab-id="' + shieldTarget.id + '"]').click();
+      const txt1 = (document.querySelector(".wpanel") || {}).textContent || "";
+
+      document.querySelector('[data-sab-id="' + normalTarget.id + '"]').click();
+      const txt2 = (document.querySelector(".wpanel") || {}).textContent || "";
+      const records = G.round.sabotages.map(s => ({ to: s.target.name, drain: s.drain }));
+      return {
+        seed1,
+        records,
+        hasShieldMsg: records[0] && records[0].drain === 1 && txt1.includes("You drained Shielded by 1. They won't know it was you."),
+        hasSecondMsg: records[1] && records[1].drain === 2 && txt2.includes("You drained NormalT by 2. They won't know it was you."),
+      };
+    } finally {
+      clearSabotageMsg();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "Breakout Room sabotage message reads saved drain (including Composure shield drain 1)",
+    !!sabLocal && sabLocal.hasShieldMsg && sabLocal.hasSecondMsg,
+    JSON.stringify(sabLocal)
+  );
+
+  // 3. Fix 4: Gift banner stays visible when non-Kitchen panels are open, and hides only for Kitchen room panel
+  const bannerPanels = w.eval(`(() => {
+    try {
+      endSession();
+      S = fresh();
+      S.email = "ban@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "BanMap";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+      G.start();
+      G.startNextRound();
+      G.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+
+      const mate = myTeam().mates(ME).find(m => m.isBot && !m.isStuck());
+      const rGift = G.gift(mate, ME, 1);
+
+      S.room = "breakout"; S.panel = "room"; render();
+      const onBreakout = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "allskate"; S.panel = "room"; render();
+      const onAllSkate = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "kitchen"; S.panel = "npc"; render();
+      const onRookInKitchen = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "kitchen"; S.panel = "ghost"; S.nearGhost = 0; render();
+      const onGhostInKitchen = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "kitchen"; S.panel = "other"; render();
+      const onOtherInKitchen = !!document.querySelector("#world #wgift") && !!document.querySelector(".wpanel");
+
+      S.room = "kitchen"; S.panel = "room"; render();
+      const hiddenInKitchen = !document.querySelector("#world #wgift") &&
+        ((document.querySelector(".wpanel") || {}).textContent || "").includes("Gift from " + mate.name);
+
+      return { ok: rGift.ok, onBreakout, onAllSkate, onRookInKitchen, onGhostInKitchen, onOtherInKitchen, hiddenInKitchen };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+  check(
+    "Open Floor gift banner shows with non-Kitchen panels open and hides only for Kitchen room panel",
+    !!bannerPanels && bannerPanels.ok && bannerPanels.onBreakout && bannerPanels.onAllSkate &&
+      bannerPanels.onRookInKitchen && bannerPanels.onGhostInKitchen && bannerPanels.onOtherInKitchen &&
+      bannerPanels.hiddenInKitchen,
+    JSON.stringify(bannerPanels)
+  );
+
+  // 4. Fix 2 & Fix 3 in Online mode: sabotage drain=1 from server snapshot + Gift Window expired notice on Stats Update
+  const rawHtml = fs.readFileSync(path.join(repo, "index.html"), "utf8");
+  const onlineHtml = rawHtml.replace(
+    /window\.BASE44_SDK_READY\s*=\s*import\([\s\S]*?\}\);/,
+    "/* test stubbed */"
+  );
+  const onlineErrors = [];
+  const ovc = new VirtualConsole();
+  ovc.on("jsdomError", e => {
+    const msg = String(e.message || e).split("\n")[0];
+    if (!isFontError(msg)) onlineErrors.push(msg);
+  });
+  ovc.on("error", e => onlineErrors.push("console.error " + e));
+
+  const sent = [];
+  let onMsg = null;
+  const onlineDom = new JSDOM(onlineHtml, {
+    url: "file:///" + repo.replace(/\\/g, "/") + "/index.html?room=DISPFIX",
+    runScripts: "dangerously",
+    resources: "usable",
+    pretendToBeVisual: true,
+    virtualConsole: ovc,
+    beforeParse(ow) {
+      ow.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => ({}) });
+      ow.confirm = () => true;
+      ow.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+      ow.HTMLElement.prototype.scrollTo = () => {};
+      if (!ow.HTMLFormElement.prototype.requestSubmit) {
+        ow.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new ow.Event("submit", { cancelable: true })); };
+      }
+      ow.BASE44_SDK = {
+        createClient: () => ({
+          auth: { isAuthenticated: async () => true },
+          actors: {
+            game: () => ({
+              connect: () => ({
+                subscribe: fn => { onMsg = fn; return { unsubscribe: () => {} }; },
+                send: msg => { sent.push(msg); },
+                close: () => {},
+              }),
+            }),
+          },
+        }),
+      };
+    },
+  });
+
+  try {
+    const ow = onlineDom.window, od = ow.document;
+    await new Promise(r => ow.addEventListener("load", r));
+    for (let i = 0; i < 20 && ow.NetClient.authStatus() !== "ready"; i++) await sleep(10);
+
+    ow.NetClient.connect("DispOnline");
+
+    const srvOpen = w.eval(`(() => {
+      const actor = new EP.Player({ id: 0, name: "DispOnline", type: "contra", spend: EP.Bots.typicalSpend("contra") });
+      const shield = new EP.Player({ id: 1, name: "ShieldMate", type: "coop", spend: { focus: 0, initiative: 0, collab: 7, composure: 7, grit: 1 } });
+      const mate2 = new EP.Player({ id: 2, name: "MateTwo", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const mate3 = new EP.Player({ id: 3, name: "MateThree", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const t0 = new EP.Team({ id: 0, name: "Kestrel", members: [actor, shield, mate2, mate3] });
+      const t1 = new EP.Team({ id: 1, name: "Wren", members: [4, 5, 6, 7].map(i => EP.Bots.makePlayer(i, "OW" + i, "coop")) });
+      let seed = 1;
+      while (seed < 500) {
+        const tg = new EP.Game({ teams: [new EP.Team({ id: 0, name: "K", members: [new EP.Player({ id: 0, name: "A", type: "contra", spend: EP.Bots.typicalSpend("contra") }), new EP.Player({ id: 1, name: "B", type: "coop", spend: { focus: 0, initiative: 0, collab: 7, composure: 7, grit: 1 } }), EP.Bots.makePlayer(2, "C", "coop")] })], rng: EP.Rng.seeded(seed), clock: () => 1000 });
+        tg.start(); tg.startNextRound(); tg.advance();
+        const tr = tg.sabotage(tg.players[0], tg.players[1]);
+        if (tr.ok && tr.drain === 1) break;
+        seed++;
+      }
+      const g = new EP.Game({ teams: [t0, t1], rng: EP.Rng.seeded(seed), clock: () => 1000 });
+      window._dispFixSrv = g;
+      g.start();
+      g.startNextRound();
+      g.advance(); // openFloor
+      return g.toJSON();
+    })()`);
+
+    onMsg({ t: "welcome", playerId: 0, serverNow: Date.now(), seq: 1, state: srvOpen });
+    await sleep(10);
+    ow.eval('S.room = "breakout"; S.panel = "room"; render();');
+    await sleep(10);
+    const sigBefore = ow.eval("onlineStateSig()");
+
+    sent.length = 0;
+    od.querySelector('[data-sab-id="1"]').click();
+    await sleep(10);
+    const sabActSent = sent.some(m => m.t === "act" && m.m === "sabotage");
+    const noPrematureBy2 = !od.body.textContent.includes("by 2");
+
+    const srvAfterSab = w.eval(`(() => {
+      const g = window._dispFixSrv;
+      const r = g.sabotage(g.players[0], g.players[1]);
+      if (!r.ok || r.drain !== 1) throw new Error("Expected drain 1 on server, got " + JSON.stringify(r));
+      return g.toJSON();
+    })()`);
+    onMsg({ t: "state", serverNow: Date.now(), seq: 2, state: srvAfterSab });
+    await sleep(10);
+    const sigAfter = ow.eval("onlineStateSig()");
+    const panelAfterSab = (od.querySelector(".wpanel") || {}).textContent || "";
+    check(
+      "Online sabotage avoids fake 'by 2' stub, updates sig, and shows real drain 1 from server state",
+      sabActSent && noPrematureBy2 && sigBefore !== sigAfter &&
+        panelAfterSab.includes("You drained ShieldMate by 1. They won't know it was you."),
+      JSON.stringify({ sabActSent, noPrematureBy2, sigChanged: sigBefore !== sigAfter, panelAfterSab })
+    );
+
+    // Fix 3: Gift sent during Gift Window goes unanswered -> Gift Window closes -> Stats Update shows expiry notice
+    const srvStatsExpired = w.eval(`(() => {
+      const g = window._dispFixSrv;
+      g.advance(); // trial
+      g.closeShelter();
+      g.endTrial(); // glitchReport
+      g.endGlitchReport();
+      g.advance(); // giftWindow
+      const gr = g.gift(g.players[0], g.players[2], 1);
+      if (!gr.ok) throw new Error("Expected gift in giftWindow to succeed: " + JSON.stringify(gr));
+      g.closeGiftWindow(); // expires unanswered gift, locks in, moves to statsUpdate, computes earnings
+      return g.toJSON();
+    })()`);
+    onMsg({ t: "state", serverNow: Date.now(), seq: 3, state: srvStatsExpired });
+    await sleep(10);
+    const expEl = od.querySelector("#expiredGifts");
+    const expTxt = expEl ? expEl.textContent : "";
+    check(
+      "Online Stats Update displays Gift Window expired gift notice from Game state",
+      !!expEl && expTxt.includes("MateTwo didn't answer in time. Your hearts came back."),
+      expTxt
+    );
+
+    // Negative check: when no gift expired, #expiredGifts does not render
+    w.eval("delete window._dispFixSrv;");
+    const noExpiredShown = w.eval(`(() => {
+      const sess = EP.Bots.soloGame({ me: { name: "NoExp", type: "coop", spend: EP.Bots.typicalSpend("coop") }, rng: EP.Rng.seeded(401) });
+      const g2 = sess.game;
+      g2.start(); g2.startNextRound(); g2.advance(); g2.advance(); g2.closeShelter(); g2.endTrial(); g2.endGlitchReport(); g2.advance(); g2.closeGiftWindow();
+      G = g2; ME = sess.me;
+      S = { ...fresh(), name: ME.name, type: ME.type.key, step: 9, maxStep: 9, arrived: true };
+      render();
+      const missing = !document.querySelector("#expiredGifts");
+      endSession(); S = fresh(); render();
+      return missing;
+    })()`);
+    check("Stats Update hides #expiredGifts when no sent gift expired", noExpiredShown);
+    check("Display fixes online test window had no console errors", onlineErrors.length === 0, onlineErrors.join(" | ") || "none");
+  } finally {
+    onlineDom.window.eval("if (typeof elevTimers !== 'undefined') { elevTimers.forEach(clearTimeout); elevTimers = []; }");
+    onlineDom.window.close();
+  }
+}
+
+/* Attendance popup stacking order: with Ready Check (or any step dialog) open, "Still there?" is on top. */
+async function attendanceStackingCases() {
+  const res = w.eval(`(() => {
+    const probes = [];
+    try {
+      let simNow = 31000000;
+      const p0 = new EP.Player({ id: 0, name: "AttStackA", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const p1 = new EP.Player({ id: 1, name: "AttStackB", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const teams = EP.Team.deal([p0, p1], EP.Rng.seeded(371));
+      const g = new EP.Game({ teams, rng: EP.Rng.seeded(371), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = g;
+      ME = p0;
+      S = {
+        ...fresh(),
+        email: "attstack@icstars.org",
+        code: "CYCLE60",
+        name: ME.name,
+        type: ME.type.key,
+        spend: EP.Bots.typicalSpend(ME.type.key),
+        arrived: true,
+        doorsDone: true,
+        arr: "done",
+        step: 4,
+        maxStep: 4,
+      };
+      G.start();
+      render();
+
+      readyUp("intermission");
+      simNow += 35000;
+      G.activity(p1);
+      simNow += 25000;
+      ATT.sync(G.pollAttendance());
+
+      const readyOv = document.querySelector("#readyPop");
+      const attOv = document.querySelector(".board-ov.att-ov");
+      const readyOpen = !!readyOv && !readyOv.hidden;
+      const attOpen = !!attOv && !attOv.hidden;
+      const bothOnBody = !!readyOv && !!attOv &&
+        readyOv.parentElement === document.body &&
+        attOv.parentElement === document.body;
+
+      const attCs = attOv ? getComputedStyle(attOv) : null;
+      const readyCs = readyOv ? getComputedStyle(readyOv) : null;
+      const attZ = attCs ? Number(attCs.zIndex) : NaN;
+      const readyZ = readyCs ? Number(readyCs.zIndex) : NaN;
+      const aboveReady = !!attCs && attCs.position === "fixed" &&
+        Number.isFinite(attZ) && Number.isFinite(readyZ) && attZ > readyZ;
+
+      const dialogClasses = ["board-ov", "bb-twist", "gt-ov", "gt-host", "hostprev", "xcs", "gt-b", "gt-jv"];
+      const dialogZ = {};
+      for (const cls of dialogClasses) {
+        const probe = document.createElement("div");
+        probe.className = cls;
+        document.body.appendChild(probe);
+        probes.push(probe);
+        dialogZ[cls] = Number(getComputedStyle(probe).zIndex);
+      }
+      const aboveAllDialogs = Number.isFinite(attZ) &&
+        dialogClasses.every(cls => Number.isFinite(dialogZ[cls]) && attZ > dialogZ[cls]);
+
+      // Answering the attendance popup via keydown closes only attendance and keeps Ready Check working
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }));
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true, cancelable: true }));
+      const attClosedAfterKey = !!attOv && attOv.hidden === true;
+      const readyStillOpen = !!readyOv && readyOv.hidden === false;
+      const notReadyBeforeClick = G.readyView(ME).iAmReady === false;
+      document.querySelector("#readyGo").click();
+      const readyAfterClick = G.readyView(ME).iAmReady === true;
+
+      return {
+        readyOpen, attOpen, bothOnBody, attZ, readyZ, aboveReady,
+        dialogZ, aboveAllDialogs,
+        attClosedAfterKey, readyStillOpen, notReadyBeforeClick, readyAfterClick,
+      };
+    } finally {
+      probes.forEach(p => { if (p.parentNode) p.parentNode.removeChild(p); });
+      ATT.close();
+      closeReadyPop();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Attendance popup renders above Ready Check box when both are open",
+    !!res && res.readyOpen && res.attOpen && res.bothOnBody && res.aboveReady,
+    JSON.stringify(res ? { readyOpen: res.readyOpen, attOpen: res.attOpen, attZ: res.attZ, readyZ: res.readyZ } : null)
+  );
+  check(
+    "Attendance popup z-index is higher than every step dialog overlay",
+    !!res && res.aboveAllDialogs,
+    JSON.stringify(res ? { attZ: res.attZ, dialogZ: res.dialogZ } : null)
+  );
+  check(
+    "Answering attendance popup over Ready Check only closes attendance and leaves Ready Check working",
+    !!res && res.attClosedAfterKey && res.readyStillOpen && res.notReadyBeforeClick && res.readyAfterClick,
+    JSON.stringify(res ? {
+      attClosedAfterKey: res.attClosedAfterKey,
+      readyStillOpen: res.readyStillOpen,
+      notReadyBeforeClick: res.notReadyBeforeClick,
+      readyAfterClick: res.readyAfterClick,
+    } : null)
+  );
+}
+
+/* Attendance check-in bug fixes (items 1, 4, 5, 6, 7): solo and online paths. */
+async function attendanceCheckinBugFixesCases() {
+  // 1. Solo path: item 1 (missed shown while paused, popup still hidden while paused)
+  //    and item 7 (Briefing miss jumping straight to Open Floor without open popup shows idle-only text)
+  const soloRes = w.eval(`(() => {
+    try {
+      let simNow = 40000000;
+      const p0 = new EP.Player({ id: 0, name: "SoloBug", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+      const g = new EP.Game({ teams: EP.Team.deal([p0], EP.Rng.seeded(411)), rng: EP.Rng.seeded(411), clock: () => simNow, hooks: EP.Bots.hooks });
+      G = g; ME = p0;
+      S = { ...fresh(), email: "solobug@icstars.org", code: "CYCLE60", name: ME.name, type: ME.type.key, spend: EP.Bots.typicalSpend(ME.type.key), arrived: true, doorsDone: true, arr: "done", step: 5, maxStep: 5 };
+      G.start();
+      G.markReady(ME); // -> Briefing (L1)
+      render();
+
+      const readAtt = () => ({
+        open: ATT.isOpen(),
+        kind: ATT.kind(),
+        box: document.querySelector("#attT") ? document.querySelector("#attT").parentElement.textContent : "",
+      });
+
+      // Item 7 (solo, no popup open when miss arrives): Briefing miss jumps straight to openFloor
+      ATT.close();
+      simNow += 60000;
+      G.checkAttendance(simNow); // opens popup on rules without rendering it in ATT
+      simNow += 15000;
+      const briefMissEvents = G.pollAttendance(); // misses -> auto-advances to openFloor
+      const jumpedToFloor = G.step === "openFloor" && ME.attendanceMissesThisRound === 0;
+      ATT.sync(briefMissEvents);
+      const soloBriefJump = readAtt();
+      ATT.close();
+      G.activity(ME);
+
+      // Item 1 (solo): move to paused step (glitchReport); popup stays hidden, missed still shows and stays open
+      G.advance(); // -> trial
+      G.runTrial();
+      G.endTrial(); // -> glitchReport (paused)
+      S.step = 8; S.maxStep = 8; render();
+      const isPaused = G.step === "glitchReport" && G.attendancePausedFor(ME) === true;
+      ATT.sync([{ player: ME, state: "popup", msLeft: 10000 }]);
+      const popupHiddenWhilePaused = !ATT.isOpen();
+      ATT.sync([{ player: ME, state: "missed", counted: true, pending: true, locked: false, stuck: false }]);
+      const missShownWhilePaused = readAtt();
+      ATT.sync([]);
+      const missStaysOpenWhilePaused = ATT.isOpen() && ATT.kind() === "missed";
+
+      return { jumpedToFloor, soloBriefJump, isPaused, popupHiddenWhilePaused, missShownWhilePaused, missStaysOpenWhilePaused };
+    } finally {
+      ATT.close();
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Solo: paused step hides attendance popup but still shows missed check-in dialog (item 1)",
+    !!soloRes && soloRes.isPaused && soloRes.popupHiddenWhilePaused &&
+      soloRes.missShownWhilePaused.open && soloRes.missShownWhilePaused.kind === "missed" &&
+      soloRes.missShownWhilePaused.box.includes("You are Glitching") && soloRes.missStaysOpenWhilePaused,
+    JSON.stringify(soloRes ? { isPaused: soloRes.isPaused, popupHiddenWhilePaused: soloRes.popupHiddenWhilePaused, missShownWhilePaused: soloRes.missShownWhilePaused, missStaysOpenWhilePaused: soloRes.missStaysOpenWhilePaused } : null)
+  );
+  check(
+    "Solo: Briefing miss jumping straight to Open Floor without open popup shows idle-only text (item 7)",
+    !!soloRes && soloRes.jumpedToFloor && soloRes.soloBriefJump.open &&
+      soloRes.soloBriefJump.box.includes("You're marked idle until you act. No glitch.") &&
+      !soloRes.soloBriefJump.box.includes("already missed one"),
+    JSON.stringify(soloRes ? { jumpedToFloor: soloRes.jumpedToFloor, soloBriefJump: soloRes.soloBriefJump } : null)
+  );
+
+  // 2. Online path: items 1, 4, 5, 6, 7 using real Game snapshots sent through NetClient
+  const rawHtml = fs.readFileSync(path.join(repo, "index.html"), "utf8");
+  const onlineHtml = rawHtml.replace(
+    /window\.BASE44_SDK_READY\s*=\s*import\([\s\S]*?\}\);/,
+    "/* test stubbed */"
+  );
+
+  const openOnlineWindow = async (roomName) => {
+    const winErrors = [];
+    const vc = new VirtualConsole();
+    vc.on("jsdomError", e => {
+      const msg = String(e.message || e).split("\n")[0];
+      if (!isFontError(msg)) winErrors.push(msg);
+    });
+    vc.on("error", e => winErrors.push("console.error " + e));
+    const sent = [];
+    let onMsg = null;
+    const dom = new JSDOM(onlineHtml, {
+      url: "file:///" + repo.replace(/\\/g, "/") + "/index.html?room=" + roomName,
+      runScripts: "dangerously",
+      resources: "usable",
+      pretendToBeVisual: true,
+      virtualConsole: vc,
+      beforeParse(ow) {
+        ow.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => ({}) });
+        ow.confirm = () => true;
+        ow.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+        ow.HTMLElement.prototype.scrollTo = () => {};
+        if (!ow.HTMLFormElement.prototype.requestSubmit) {
+          ow.HTMLFormElement.prototype.requestSubmit = function () { this.dispatchEvent(new ow.Event("submit", { cancelable: true })); };
+        }
+        ow.BASE44_SDK = {
+          createClient: () => ({
+            auth: { isAuthenticated: async () => true },
+            actors: {
+              game: () => ({
+                connect: () => ({
+                  subscribe: fn => { onMsg = fn; return { unsubscribe: () => {} }; },
+                  send: msg => { sent.push(msg); },
+                  close: () => {},
+                }),
+              }),
+            },
+          }),
+        };
+      },
+    });
+    const ow = dom.window;
+    await new Promise(r => ow.addEventListener("load", r));
+    for (let i = 0; i < 20 && ow.NetClient.authStatus() !== "ready"; i++) await sleep(10);
+    ow.NetClient.connect("OnlineAtt");
+    const close = () => {
+      ow.eval("if (typeof elevTimers !== 'undefined') { elevTimers.forEach(clearTimeout); elevTimers = []; }");
+      ow.close();
+    };
+    return { dom, ow, od: ow.document, sent, send: msg => onMsg(msg), errors: winErrors, close };
+  };
+
+  // Prepare authoritative server snapshots inside main window's EP
+  const snaps = w.eval(`(() => {
+    let simNow = 50000000;
+    const p0 = new EP.Player({ id: 0, name: "OnlineAtt", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+    const g = new EP.Game({ teams: EP.Team.deal([p0], EP.Rng.seeded(512)), rng: EP.Rng.seeded(512), clock: () => simNow, hooks: EP.Bots.hooks });
+    g.start();
+    g.markReady(p0); // -> Briefing (L1)
+    const briefStart = { now: simNow, state: g.toJSON() };
+
+    // Item 7 snapshot: Briefing miss auto-advances straight to openFloor
+    simNow += 60000;
+    g.checkAttendance(simNow); // popup in Briefing
+    simNow += 15000;
+    g.checkAttendance(simNow); // miss in Briefing -> jumps to openFloor
+    const briefJumpMiss = { now: simNow, state: g.toJSON() };
+
+    // Recover and open a real Open Floor popup (item 4)
+    g.activity(p0, simNow);
+    simNow += 60000;
+    g.checkAttendance(simNow); // popup open in Open Floor at T_pop1
+    const floorPopup1 = { now: simNow, state: g.toJSON() };
+
+    // Server clears popup on activity, then opens a second popup at T_pop2
+    g.activity(p0, simNow + 2000);
+    g.checkAttendance(simNow + 2000);
+    const floorCleared = { now: simNow + 2000, state: g.toJSON() };
+    simNow += 62000;
+    g.checkAttendance(simNow); // popup open at T_pop2
+    const floorPopup2 = { now: simNow, state: g.toJSON() };
+
+    // Item 6: 1st miss in Open Floor (pending)
+    simNow += 15000;
+    g.checkAttendance(simNow);
+    const floorMiss1 = { now: simNow, state: g.toJSON() };
+
+    // Item 6: 2nd miss in Open Floor while 1st miss is STILL pending
+    g.activity(p0, simNow + 1000);
+    simNow += 61000;
+    g.checkAttendance(simNow); // popup open
+    simNow += 15000;
+    g.checkAttendance(simNow); // 2nd miss -> counted: false, while attendancePending is still true
+    const floorMiss2 = { now: simNow, state: g.toJSON() };
+
+    // Fallback test snapshot: attendanceMissAt advances without a new log entry (still 1 miss this round, pending true)
+    const fallbackState = JSON.parse(JSON.stringify(floorMiss2.state));
+    fallbackState.players.find(p => p.id === 0).attendanceMissAt = simNow + 76000;
+    const floorMiss2Fallback = { now: simNow + 76000, state: fallbackState };
+
+    // Item 1 snapshot: fresh game where 1st miss happens in Open Floor and step immediately enters paused Glitch Report
+    let simNow2 = 60000000;
+    const q0 = new EP.Player({ id: 0, name: "OnlineAtt", type: "coop", spend: EP.Bots.typicalSpend("coop") });
+    const g2 = new EP.Game({ teams: EP.Team.deal([q0], EP.Rng.seeded(513)), rng: EP.Rng.seeded(513), clock: () => simNow2, hooks: EP.Bots.hooks });
+    g2.start();
+    g2.markReady(q0);
+    g2.markReady(q0); // -> openFloor
+    const pausedStart = { now: simNow2, state: g2.toJSON() };
+    simNow2 += 60000;
+    g2.checkAttendance(simNow2); // popup
+    simNow2 += 15000;
+    g2.checkAttendance(simNow2); // 1st miss (pending: true)
+    g2.advance(); // -> trial
+    g2.runTrial();
+    if (g2.step === "trial") g2.endTrial(); // -> glitchReport (paused)
+    const pausedWithMiss = { now: simNow2, state: g2.toJSON() };
+    const pausedWithStalePopup = JSON.parse(JSON.stringify(pausedWithMiss.state));
+    pausedWithStalePopup.players.find(p => p.id === 0).attendancePopupAt = simNow2;
+
+    return {
+      briefStart, briefJumpMiss, floorPopup1, floorCleared, floorPopup2,
+      floorMiss1, floorMiss2, floorMiss2Fallback,
+      pausedStart, pausedWithMiss, pausedWithStalePopup: { now: simNow2, state: pausedWithStalePopup },
+    };
+  })()`);
+
+  const readOnlineAtt = (ow, od) => ({
+    open: ow.eval("ATT.isOpen()"),
+    kind: ow.eval("ATT.kind()"),
+    box: od.querySelector("#attT") ? od.querySelector("#attT").parentElement.textContent : "",
+  });
+
+  // Online window A: items 7, 4, 6 (with log and fallback)
+  const winA = await openOnlineWindow("ATTFIXA");
+  try {
+    winA.send({ t: "welcome", playerId: 0, serverNow: snaps.briefStart.now, seq: 1, state: snaps.briefStart.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+
+    // Item 7 online: Briefing miss jumps straight to Open Floor with no popup currently open
+    winA.ow.eval("ATT.close();");
+    winA.send({ t: "state", serverNow: snaps.briefJumpMiss.now, seq: 2, state: snaps.briefJumpMiss.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const briefJumpOnline = readOnlineAtt(winA.ow, winA.od);
+    check(
+      "Online: Briefing miss jumping straight to Open Floor shows idle-only text (item 7)",
+      winA.ow.eval('G.step === "openFloor"') &&
+        briefJumpOnline.open && briefJumpOnline.kind === "missed" &&
+        briefJumpOnline.box.includes("You're marked idle until you act. No glitch.") &&
+        !briefJumpOnline.box.includes("already missed one"),
+      JSON.stringify(briefJumpOnline)
+    );
+    winA.ow.eval("ATT.close();");
+
+    // Item 4 online: dismiss popup -> polling before server updates does NOT flash popup back open -> new popup DOES open
+    winA.send({ t: "state", serverNow: snaps.floorPopup1.now, seq: 3, state: snaps.floorPopup1.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const pop1Open = winA.ow.eval('ATT.isOpen() && ATT.kind() === "popup"');
+    winA.od.querySelector("#attOk").click();
+    const closedRightAfterClick = !winA.ow.eval("ATT.isOpen()");
+    // Simulate 250 ms timer polls while waiting for server's next state
+    winA.ow.eval("drawTimer(); drawTimer();");
+    const stayedClosedBeforeServer = !winA.ow.eval("ATT.isOpen()");
+    winA.send({ t: "state", serverNow: snaps.floorCleared.now, seq: 4, state: snaps.floorCleared.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    winA.send({ t: "state", serverNow: snaps.floorPopup2.now, seq: 5, state: snaps.floorPopup2.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const pop2Opens = winA.ow.eval('ATT.isOpen() && ATT.kind() === "popup"');
+    check(
+      "Online: dismissing attendance popup does not flash it back open before server reply, and a later popup still opens (item 4)",
+      pop1Open && closedRightAfterClick && stayedClosedBeforeServer && pop2Opens,
+      JSON.stringify({ pop1Open, closedRightAfterClick, stayedClosedBeforeServer, pop2Opens })
+    );
+
+    // Item 6 online: 1st miss -> "You are Glitching"; 2nd miss while 1st still pending -> "You already missed one..."
+    winA.send({ t: "state", serverNow: snaps.floorMiss1.now, seq: 6, state: snaps.floorMiss1.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const miss1Online = readOnlineAtt(winA.ow, winA.od);
+    winA.ow.eval("ATT.close();");
+    winA.send({ t: "state", serverNow: snaps.floorMiss2.now, seq: 7, state: snaps.floorMiss2.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const miss2Online = readOnlineAtt(winA.ow, winA.od);
+    winA.ow.eval("ATT.close();");
+    // Also verify fallback path (when attendanceMissAt changes without a new log entry)
+    winA.send({ t: "state", serverNow: snaps.floorMiss2Fallback.now, seq: 8, state: snaps.floorMiss2Fallback.state });
+    await sleep(10);
+    winA.ow.eval("drawTimer();");
+    const miss2FallbackOnline = readOnlineAtt(winA.ow, winA.od);
+    check(
+      "Online: 2nd miss in one round while 1st is still pending shows already-missed text (item 6)",
+      miss1Online.box.includes("You are Glitching") &&
+        miss2Online.box.includes("You already missed one this round, so nothing more happens.") &&
+        !miss2Online.box.includes("You are Glitching") &&
+        miss2FallbackOnline.box.includes("You already missed one this round, so nothing more happens."),
+      JSON.stringify({ miss1: miss1Online.box, miss2: miss2Online.box, fallback: miss2FallbackOnline.box })
+    );
+    check("Online attendance test window A had no console errors", winA.errors.length === 0, winA.errors.join(" | ") || "none");
+  } finally {
+    winA.close();
+  }
+
+  // Online window B: item 5 (reload replays old miss) + item 6 after reload
+  const winB = await openOnlineWindow("ATTFIXB");
+  try {
+    winB.send({ t: "welcome", playerId: 0, serverNow: snaps.floorMiss1.now, seq: 1, state: snaps.floorMiss1.state });
+    await sleep(10);
+    winB.ow.eval("drawTimer();");
+    const reloadSuppressedOldMiss = !winB.ow.eval("ATT.isOpen()") && winB.ow.eval("G.pollAttendance().length === 0");
+    // A brand-new 2nd miss after reload still reports and still uses 2nd-miss text
+    winB.send({ t: "state", serverNow: snaps.floorMiss2.now, seq: 2, state: snaps.floorMiss2.state });
+    await sleep(10);
+    winB.ow.eval("drawTimer();");
+    const afterReloadMiss2 = readOnlineAtt(winB.ow, winB.od);
+    check(
+      "Online: reload welcome initializes lastReportedMissAt so old miss never replays, and a later 2nd miss still shows already-missed text (items 5 & 6)",
+      reloadSuppressedOldMiss && afterReloadMiss2.open &&
+        afterReloadMiss2.box.includes("You already missed one this round, so nothing more happens."),
+      JSON.stringify({ reloadSuppressedOldMiss, afterReloadMiss2 })
+    );
+    check("Online attendance test window B had no console errors", winB.errors.length === 0, winB.errors.join(" | ") || "none");
+  } finally {
+    winB.close();
+  }
+
+  // Online window C: item 1 (missed delivered and shown immediately while paused in Glitch Report; popup still hidden)
+  const winC = await openOnlineWindow("ATTFIXC");
+  try {
+    winC.send({ t: "welcome", playerId: 0, serverNow: snaps.pausedStart.now, seq: 1, state: snaps.pausedStart.state });
+    await sleep(10);
+    winC.ow.eval("drawTimer();");
+    winC.send({ t: "state", serverNow: snaps.pausedWithMiss.now, seq: 2, state: snaps.pausedWithMiss.state });
+    await sleep(10);
+    winC.ow.eval("drawTimer();");
+    const pausedMissOnline = readOnlineAtt(winC.ow, winC.od);
+    const inGlitchReportPaused = winC.ow.eval('G.step === "glitchReport" && ME.attendancePaused === true');
+    winC.ow.eval("ATT.close();");
+    winC.send({ t: "state", serverNow: snaps.pausedWithStalePopup.now, seq: 3, state: snaps.pausedWithStalePopup.state });
+    await sleep(10);
+    winC.ow.eval("drawTimer();");
+    const pausedPopupStillHidden = !winC.ow.eval("ATT.isOpen()");
+    check(
+      "Online: missed check-in is delivered and shown while paused in Glitch Report, while popup stays hidden (item 1)",
+      inGlitchReportPaused && pausedMissOnline.open && pausedMissOnline.kind === "missed" &&
+        pausedMissOnline.box.includes("You are Glitching") && pausedPopupStillHidden,
+      JSON.stringify({ inGlitchReportPaused, pausedMissOnline, pausedPopupStillHidden })
+    );
+    check("Online attendance test window C had no console errors", winC.errors.length === 0, winC.errors.join(" | ") || "none");
+  } finally {
+    winC.close();
+  }
+}
+
+async function hudStripTeamCases() {
+  const res = w.eval(`(() => {
+    try {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      S.email = "tester@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "HudStripper";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+      G.start();
+      G.startNextRound();
+      G.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+      render();
+
+      const itemsBefore = [...document.querySelectorAll("#hud .hud-strip .hud-items .hud-item")];
+      const firstBefore = itemsBefore[0] ? itemsBefore[0].querySelector("#hudStripTeam") : null;
+      const secondBefore = itemsBefore[1] ? itemsBefore[1].textContent.trim() : "";
+      const beforeTeamName = myTeam() ? myTeam().name : "";
+      const beforeStripTxt = firstBefore ? firstBefore.textContent.trim() : "";
+      const beforeDrawerTxt = (document.querySelector("#hudTeam") || {}).textContent || "";
+      const sigBefore = onlineStateSig();
+
+      const expandBtn = document.querySelector("#hudExpand");
+      if (expandBtn) expandBtn.click();
+      const openedOk = document.querySelector("#hud").classList.contains("open");
+      const collapseBtn = document.querySelector("#hudCollapse");
+      if (collapseBtn) collapseBtn.click();
+      const collapsedOk = !document.querySelector("#hud").classList.contains("open");
+
+      const switchBtn = document.querySelector("#switchBtn");
+      if (switchBtn) switchBtn.click();
+      const joinBtn = document.querySelector("#switchTable [data-join-team]");
+      if (joinBtn) joinBtn.click();
+      const closeBtn = document.querySelector("#switchClose");
+      if (closeBtn) closeBtn.click();
+
+      const itemsAfter = [...document.querySelectorAll("#hud .hud-strip .hud-items .hud-item")];
+      const firstAfter = itemsAfter[0] ? itemsAfter[0].querySelector("#hudStripTeam") : null;
+      const afterTeamName = myTeam() ? myTeam().name : "";
+      const afterStripTxt = firstAfter ? firstAfter.textContent.trim() : "";
+      const afterDrawerTxt = (document.querySelector("#hudTeam") || {}).textContent || "";
+      const sigAfter = onlineStateSig();
+
+      return {
+        beforeTeamName,
+        beforeStripTxt,
+        beforeDrawerTxt: beforeDrawerTxt.trim(),
+        secondBefore,
+        afterTeamName,
+        afterStripTxt,
+        afterDrawerTxt: afterDrawerTxt.trim(),
+        openedOk,
+        collapsedOk,
+        sigChanged: sigBefore !== sigAfter,
+        firstIsTeamBefore: !!firstBefore && beforeStripTxt === beforeTeamName && /^Team [A-Z]/.test(beforeStripTxt) && !beforeStripTxt.startsWith("Team Team") && beforeStripTxt === beforeDrawerTxt.trim(),
+        secondIsHearts: secondBefore.startsWith("Hearts"),
+        changedAfterSwitch: !!firstAfter && afterTeamName !== beforeTeamName && afterStripTxt === afterTeamName && /^Team [A-Z]/.test(afterStripTxt) && !afterStripTxt.startsWith("Team Team") && afterStripTxt === afterDrawerTxt.trim(),
+      };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "HUD strip shows player's exact team name first before Hearts",
+    !!res && res.firstIsTeamBefore && res.secondIsHearts && res.openedOk && res.collapsedOk,
+    JSON.stringify(res)
+  );
+  check(
+    "HUD strip team name and onlineStateSig update after a solo team switch",
+    !!res && res.changedAfterSwitch && res.sigChanged,
+    JSON.stringify(res)
+  );
+}
+
+async function giftInfoLineCases() {
+  const res = w.eval(`(() => {
+    try {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      S.email = "tester@icstars.org";
+      S.code = "CYCLE60";
+      S.name = "GiftLineTester";
+      S.type = "coop";
+      S.spend = EP.Bots.typicalSpend("coop");
+      newSession();
+      G.start();
+
+      const expectedLine = "Your gift goes to the stat they're glitching in, or else their lowest stat with room. If they can't use all of it, decline, or don't answer in time, your hearts come back.";
+      const expectedTie = "Tie order for lowest stat: " + EP.Game.statTieOrderLabel() + ".";
+
+      // Case 1: Kitchen panel locked (Intermission)
+      S.step = 4;
+      S.maxStep = 4;
+      S.arrived = true;
+      S.doorsDone = true;
+      S.arr = "done";
+      S.room = "kitchen";
+      S.panel = "room";
+      render();
+      const lockedPanelTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+
+      // Case 2: Kitchen panel open (Open Floor)
+      G.startNextRound();
+      G.advance(); // openFloor
+      S.step = 6;
+      S.maxStep = 6;
+      S.room = "kitchen";
+      S.panel = "room";
+      render();
+      const openPanelTxt = (document.querySelector(".wpanel") || {}).textContent || "";
+
+      // Case 3: Open Gift Window (V[8])
+      G.advance(); // trial
+      G.closeShelter();
+      G.endTrial();
+      G.skipAccusation(ME);
+      G.endGlitchReport();
+      G.advance(); // giftWindow
+      S.step = 8;
+      S.maxStep = 8;
+      S.panel = false;
+      render();
+      const gwStageTxt = (document.querySelector("#stage") || {}).textContent || "";
+
+      return {
+        lockedOk: lockedPanelTxt.includes(expectedLine) && lockedPanelTxt.includes(expectedTie) && !/Independent/i.test(lockedPanelTxt),
+        openOk: openPanelTxt.includes(expectedLine) && openPanelTxt.includes(expectedTie) && !/Independent/i.test(openPanelTxt),
+        gwStep: G.step,
+        gwOk: G.step === "giftWindow" && gwStageTxt.includes(expectedLine) && gwStageTxt.includes(expectedTie) && !/Independent/i.test(gwStageTxt),
+      };
+    } finally {
+      elevTimers.forEach(clearTimeout);
+      elevTimers = [];
+      endSession();
+      S = fresh();
+      render();
+    }
+  })()`);
+
+  check(
+    "Kitchen panel (open and locked) shows exact GIFT_INFO_LINE and tie order without mentioning Independent refusal",
+    !!res && res.lockedOk && res.openOk,
+    JSON.stringify(res)
+  );
+  check(
+    "Open Gift Window shows exact GIFT_INFO_LINE and tie order without mentioning Independent refusal",
+    !!res && res.gwOk,
+    JSON.stringify(res)
+  );
+}
+
+async function netErrorPositionCases() {
+  const res = w.eval(`(() => {
+    let el = null;
+    try {
+      showNetError("That spot is blocked.");
+      el = document.querySelector("#netErr");
+      const hud = document.querySelector("#hud");
+      const att = document.querySelector(".board-ov.att-ov");
+      const cs = el ? getComputedStyle(el) : null;
+      const hudCs = hud ? getComputedStyle(hud) : null;
+      const attCs = att ? getComputedStyle(att) : null;
+      return {
+        shown: !!el && !el.hidden && el.textContent.includes("That spot is blocked."),
+        pos: cs && cs.position,
+        top: cs && cs.top,
+        bottom: cs && cs.bottom,
+        z: cs ? Number(cs.zIndex) : NaN,
+        hudZ: hudCs ? Number(hudCs.zIndex) : NaN,
+        attZ: attCs ? Number(attCs.zIndex) : NaN,
+      };
+    } finally {
+      if (el) {
+        clearTimeout(el._t);
+        el.hidden = true;
+        el.remove();
+      }
+    }
+  })()`);
+
+  check(
+    "online error notice (#netErr) is fixed at top above HUD and below attendance",
+    !!res && res.shown && res.pos === "fixed" && res.top === "16px" && res.bottom === "auto" &&
+      Number.isFinite(res.z) && Number.isFinite(res.hudZ) && res.z > res.hudZ &&
+      Number.isFinite(res.attZ) && res.z < res.attZ,
+    JSON.stringify(res)
+  );
 }
 
 w.addEventListener("load", async () => {
@@ -6405,7 +8467,7 @@ w.addEventListener("load", async () => {
     await step10RuleChecksCases();
     log("run 24: Step 11 scoring, shared standings places, and stat tie-order hints");
     await step11ScoringAndStandingsCases();
-    log("run 25: Step 12 SOP pile order, protoNameStore, Bots.devBuild, and ghostHop cleanup");
+    log("run 25: Step 12 no SOP pile code, shelter tray order, protoNameStore, Bots.devBuild, and ghostHop cleanup");
     await step12CleanupCases();
     log("run 26: Ready Check popup, #runAuto, Level 7 Graduation, and popup cleanup");
     await readyCheckCases();
@@ -6413,6 +8475,10 @@ w.addEventListener("load", async () => {
     await level5BlindBuildCases();
     log("run 28: Level 6 Bug Bash screen");
     await level6BugBashCases();
+    log("run 28b: Level 1 Fallout Shelter screen");
+    await level1ShelterCases();
+    log("run 28c: Level 1 Fallout Shelter tap handle (L and T bags, all 4 turns)");
+    await level1ShelterHandleCases();
     log("run 29: Step 2a team count, player look, non-pool roster/map, and Rook label");
     await step2aTeamCountCases();
     log("run 30: Step 2b team switch popup, gift auto-decline, A-17 live reads, and Stats Update copy");
@@ -6423,6 +8489,26 @@ w.addEventListener("load", async () => {
     await level7GauntletCases();
     log("run 31: Level 7 endings (Level 6 unlocks 7, win and lose cutscenes, ghosts, timeout, end screen)");
     await level7EndingCases();
+    log("run 32: 2-team Fallout Shelter own floors, mid-trial save/load, and Ready Check");
+    await shelterTwoTeamCases();
+    log("run 33: Arrival tutorial and Level 1 Briefing attendance and Ready lines");
+    await attendanceAndReadyCopyCases();
+    log("run 34: Open Floor floating gift banner and Kitchen sent status");
+    await openFloorGiftBannerCases();
+    log("run 35: Online audit fixes (attendance L0, team switch sig, #restart online, S.type sync, activity throttle)");
+    await onlineFixesNetCases();
+    log("run 36: Display fixes (attendance wording, sabotage drain, gift expiry, gift banner)");
+    await displayFixesCases();
+    log("run 37: Attendance popup stacking order above Ready Check and step dialogs");
+    await attendanceStackingCases();
+    log("run 38: Attendance check-in bug fixes (items 1, 4, 5, 6, 7 - solo and online)");
+    await attendanceCheckinBugFixesCases();
+    log("run 39: HUD strip team name and solo team switch");
+    await hudStripTeamCases();
+    log("run 40: Gift info line on Kitchen panel and open Gift Window");
+    await giftInfoLineCases();
+    log("run 41: online error notice (#netErr) position above HUD");
+    await netErrorPositionCases();
   } catch (e) { if (e !== null) errors.push(String(e.message || e)); }
   check("no console errors", !errors.length, errors.length ? [...new Set(errors)].join(" | ") : "none");
   console.log("");

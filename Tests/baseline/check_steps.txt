@@ -23,10 +23,6 @@ PASS  Advance past Stats Update  -> Stats Update is the last step. Call finishRo
 PASS  Start the next round before finishing this one  -> Finish this round first (finishRound).
 PASS  Finish the round before points are placed  -> P0 has not placed their points.
 PASS  Winners: 4 teams -> 2, 5 -> 3, 7 -> 4  -> 2,3,4
-PASS  SOP score: all 6 right, endless step out = 7
-PASS  SOP score: endless step included = right steps only
-PASS  SOP score: nothing placed = 0 (not counted as leaving it out)
-PASS  SOP ranks by score (7, 5, 3, 1) and the top 2 win  -> S1:7 S3:5 S0:3 S2:1
 PASS  AutoTrial: 4 teams, exactly 2 win
 PASS  Judged: 5 teams, 3 win; cutoff tie goes to more first places  -> A:9.6/2W C:9.6/1W E:6/1W D:6/0 B:4.8/1
 PASS  Sabotage on own team allowed before being caught
@@ -75,7 +71,6 @@ PASS  Grit 10, roll 0.51: no extra heart
 PASS  Initiative 5: 1st+2nd = (3+2) x 1.5 = 7.5, 3rd = 1 x 1.5 = 1.5  -> 7.5 / 1.5
 PASS  Influence: +1.5 and -1.5 (negative grit counts as 0)  -> 1.5 / -1.5
 PASS  AutoTrial: base is a whole number 0 to 7, score = base + influence
-PASS  SOP score includes influence: 5 + 1.5 = 6.5 beats 7 - 1.5 = 5.5  -> 6.5 / 5.5
 PASS  Switch to your own team  -> You are already on that team.
 PASS  Switch into a full team (5)  -> Team B is full (5 members).
 PASS  Switch out of a team of 3  -> Team C would drop below 3 members.
@@ -142,7 +137,7 @@ PASS  Status Stuck  -> Stuck
 PASS  Status Idle  -> Idle
 PASS  Status updates live (At risk back to Active)  -> Active
 PASS  Team wins update after every trial (2 winners each level)
-PASS  Team wins add up to 12 after 6 levels  -> Team B0:4 Team B1:6 Team B2:2
+PASS  Team wins add up to 12 after 6 levels  -> Team B0:2 Team B1:5 Team B2:5
 PASS  No level leaves submissions on the board now (Level 5 is Blind Build, Level 6 is Bug Bash)  -> 0 entries
 PASS  No submissions on the board at the start
 PASS  Default settings: 60 s idle, 15 s popup, 1 per round  -> {"idleMs":60000,"popupMs":15000,"maxPerRound":1}
@@ -218,17 +213,17 @@ PASS  Auto-place refused before Stats Update work is ready  -> Not allowed now. 
 PASS  Auto-place keeps the player's own pick and places the rest  -> {"collab":1,"composure":2,"grit":1} earned 4
 PASS  Stats Update: no Attendance popup or miss
 PASS  Round can finish after auto-place
-PASS  Paused steps are kept in Game: briefing, intermission, Glitch Report, Stats Update
+PASS  Paused steps are kept in Game: Glitch Report, Stats Update
 PASS  Glitch Report and Stats Update end on their own after 30 s
 PASS  New game starts in intermission (covers the intro), paused
 PASS  Gift during the briefing is refused  -> Not allowed now. Gifts happen in Open Floor or the Gift window; the game is in Briefing.
-PASS  Check during the briefing: nothing, however long
+PASS  Check during the briefing after Ready: paused, however long
 PASS  Leaving the briefing starts a fresh clock (resume time = Game's clock)  -> 2000 vs 2000
-PASS  Graduation: running for players with points to place, paused for players with 0  -> 3R 3R 3R 3R 3R 3R 3R 3R 3R 3R 0P 3R
+PASS  Graduation: running for players with points to place, paused for players with 0  -> 3R 0P 3R 3R 3R 3R 3R 3R 3R 3R 3R 3R
 PASS  Graduation: everyone paused once all points are placed
 PASS  Every step was visited, Levels 1 to 7  -> briefing,openFloor,trial,glitchReport,giftWindow,lockIn,statsUpdate,intermission,graduation
-PASS  Paused in every briefing, intermission, Glitch Report and Stats Update; running in every other step
-PASS  Level 7 opens with a briefing, everyone paused
+PASS  Paused in every Glitch Report and Stats Update; running for unready players in every other step
+PASS  Level 7 opens with a briefing, running for unready players
 PASS  Graduation step  -> graduation
 PASS  0 points to place: paused from the start of Graduation
 PASS  Players with points to place: running
@@ -239,7 +234,7 @@ PASS  Placed all points: no popup or glitch however long  -> glitches 0
 PASS  0 points to place: no popup or glitch however long
 PASS  After results(): everyone paused
 PASS  Endings locked at results(): no later change alters them
-PASS  Both kinds of ending were tested (some Graduated, some not)  -> R0:Contract renewed:false R1:Contract renewed:false R2:Contract renewed:false R3:Contract renewed:false R4:Graduated:true R5:Graduated:true R6:Graduated:true R7:Graduated:true
+PASS  Both kinds of ending were tested (some Graduated, some not)  -> R0:Contract renewed:false R1:Contract renewed:false R2:Contract renewed:false R3:Graduated:true R4:Graduated:true R5:Graduated:true R6:Graduated:true R7:Graduated:true
 PASS  Part 8: not idle at the start
 PASS  Part 8: a missed check-in sets idle
 PASS  Part 8: Team.active() leaves out idle players
@@ -305,7 +300,7 @@ PASS  Without onGift hook, human-to-bot gift stays pending  -> pending
 PASS  onGift uses g.rng in the same order as Bots.answer  -> accepted vs accepted
 PASS  Bots.hooks.onGift leaves a gift to a human pending  -> pending
 PASS  Human can answer the pending gift later  -> accepted
-PASS  submitSop saves board without closing SOP timer
+PASS  shelterPlace saves the move without closing the shelter timer
 PASS  skipAccusation validates without closing Glitch Report timer
 PASS  lockPoints saves player picks without closing Stats Update timer
 PASS  lockPoints on Graduation: once everyone has locked in, the Gauntlet starts on the same step
@@ -328,7 +323,7 @@ PASS  Ready: waiting on one player
 PASS  Ready: the last waiting player goes idle, the step advances  -> briefing
 PASS  Ready: bots ready as soon as the check opens  -> {"step":"intermission","readyCount":14,"total":16,"iAmReady":false}
 PASS  Ready: the bot hook draws no random numbers
-PASS  Ready: SOP trials have no check
+PASS  Ready: Fallout Shelter trials have no check
 PASS  Ready: Split Brief has no trialRun check
 PASS  Ready: setTrialForTest(AutoTrial) opens trialRun check
 PASS  Ready: runTrial direct call still works
@@ -339,5 +334,38 @@ PASS  Ready: jumpToLevel lands on briefing with bots ready and humans waiting  -
 PASS  Ready: closeSplitBrief opens trialPay
 PASS  Ready: closeMirror opens trialPay
 PASS  Ready: closeGeekWeek opens trialPay
+PASS  Rule 1: Level 0 Intermission before start() keeps attendance paused
+PASS  Rule 1: start() resumes attendance on Level 0 Intermission for unready humans
+PASS  Rule 1: no popup before 60 s after start()
+PASS  Rule 1: popup opens 60 s after start() for unready humans
+PASS  Rule 1: missed check-in on Intermission sets idle only (no glitch, no Glitching)
+PASS  Rule 1: Level 1 briefing opens with unready humans unpaused
+PASS  Rule 1: Briefing popup opens at 60 s
+PASS  Rule 1: missed check-in on Briefing sets idle only (no glitch, no Glitching, cap unused)
+PASS  Rule 1: Briefing miss did not use round cap (Open Floor miss still counts as pending glitch)
+PASS  Rule 1: post-round Intermission runs attendance for unready humans
+PASS  Rule 1: missed check-in on post-round Intermission sets idle only (no glitch, no Glitching)
+PASS  Rule 2: popup open before Ready
+PASS  Rule 2: clicking Ready pauses attendance and closes open popup cleanly
+PASS  Rule 2: Ready player gets no popup or miss while waiting; unready player still gets popup
+PASS  Rule 3: both earlier-Ready and last-Ready players get fresh 60 s clock on Open Floor
+PASS  Rule 3: no popup at 59 s after leaving Briefing
+PASS  Rule 3: popup opens at exactly 60 s after leaving Briefing
+PASS  Rule 3: Glitch Report pauses everyone
+PASS  Rule 3: leaving Glitch Report sets resumeAt = 245 s (not counted from t = 165 s)
+PASS  Rule 3: no popup at 59 s after Glitch Report ended
+PASS  Rule 3: popup opens at exactly 60 s after Glitch Report ended
+PASS  Rule 4: last waiting human goes idle on Intermission (bots ready) -> advances to Level 1 Briefing
+PASS  Rule 4: no human active on Briefing (bots ready) -> Ready Check passes and advances to Open Floor
+PASS  Rule 4: 0-bot game with all humans going idle advances Briefing -> Open Floor
+PASS  Rule 5: idle human is excluded from Ready Check total (14/15)
+PASS  Rule 5: input clears idle and restores human to Ready Check total (14/16)
+PASS  Rule 5: h2 Ready waits at 15/16 until returning h1 clicks Ready
+PASS  Rule 5: returning h1 clicking Ready completes 16/16 and advances to Open Floor
+PASS  Rule 6: Open Floor opens full 15 s popup at 60 s quiet (t = 95 s)
+PASS  Rule 6: switching Open Floor -> Trial keeps popup open with 10 s remaining and no glitch
+PASS  Rule 6: popup still open at 14 s (1 s left) in Trial with no glitch
+PASS  Rule 6: miss happens only after the full 15 s countdown completes in Trial
+PASS  Rule 6: answering popup in Trial closes it with no glitch
 
-341 passed, 0 failed
+369 passed, 0 failed

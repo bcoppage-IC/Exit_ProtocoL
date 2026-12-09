@@ -31,52 +31,41 @@
     return found ? found.label : step;
   }
 
-  function ownerSlotFor(slots, step) {
-    if (!Array.isArray(slots) || !slots.length || !step) return null;
-    if (step === "wrapUp") return slots[slots.length - 1];
-    return slots.find(s => Array.isArray(s.steps) && s.steps.includes(step)) || null;
+  /* One Setup player's step label for the crew checklist. */
+  function crewStepText(c) {
+    if (!c) return "";
+    if (c.finished) return "Done";
+    return STEP_LABELS[c.currentStep] || c.currentStep || "";
   }
 
-  function stepProgressText(setup, step) {
-    if (!setup || !step) return "";
-    if (step === "cables") return `${setup.cables.connected.length} of ${EP.MirrorData.ports.length} machines connected`;
-    if (step === "sound") {
-      const base = setup.sound.locked ? "Sound locked" : "Holding sound in the green zone (70–85)";
-      return setup.sound.feedbacks
-        ? `${base} · ${setup.sound.feedbacks} feedback reset${setup.sound.feedbacks === 1 ? "" : "s"}`
-        : base;
-    }
-    if (step === "mic") {
-      const len = (setup.mic.sequence && setup.mic.sequence.length) || EP.MirrorData.mic.roundLengths[setup.mic.round] || 3;
-      return `Round ${setup.mic.round + 1} of ${EP.MirrorData.mic.roundLengths.length} · ${setup.mic.index} of ${len}`;
-    }
-    if (step === "deck") {
-      if (setup.deck.grabbed) return "Signed deck found";
-      const n = setup.deck.filesTried.length;
-      return n ? `Searching shared drive (${n} wrong file${n === 1 ? "" : "s"} ruled out)` : "Searching shared drive for the signed deck";
-    }
-    if (step === "qa") return `Question ${Math.min(setup.qa.index + 1, EP.MirrorData.qaItems.length)} of ${EP.MirrorData.qaItems.length}`;
-    if (step === "wrapUp") return "Wrapping up the presentation…";
-    return "";
+  /* "Ana 3 of 5, Bo 5 of 5" for the whole Setup Crew. */
+  function crewProgressText(crew) {
+    if (!Array.isArray(crew) || !crew.length) return "No Setup players";
+    return crew.map(c => `${c.name} ${c.done} of ${c.total}`).join(", ");
   }
 
-  function setupProgressSig(st) {
+  /* Signature of the team's Setup progress plus the viewer's own run, so the screen redraws on change. */
+  function setupProgressSig(st, sv) {
     if (!st) return "";
-    return [
-      st.cables.connected.length,
-      st.cables.sparks,
-      st.sound.locked ? 1 : 0,
-      st.sound.feedbacks,
-      st.mic.round,
-      st.mic.index,
-      st.mic.wrongs,
-      st.deck.grabbed ? 1 : 0,
-      st.deck.filesTried.length,
-      st.qa.index,
-      st.qa.right,
-      st.qa.wrong,
-      st.qa.timeouts,
-    ].join(":");
+    sv = ownView(sv);
+    const crew = (st.crew || []).map(c => `${c.playerId}=${c.done}${c.finished ? "f" : ""}`).join(",");
+    const own = sv ? [
+      sv.currentStep,
+      sv.cables.connected.length,
+      sv.cables.sparks,
+      sv.sound.locked ? 1 : 0,
+      sv.sound.feedbacks,
+      sv.mic.round,
+      sv.mic.index,
+      sv.mic.wrongs,
+      sv.deck.grabbed ? 1 : 0,
+      sv.deck.filesTried.length,
+      sv.qa.index,
+      sv.qa.right,
+      sv.qa.wrong,
+      sv.qa.timeouts,
+    ].join(":") : "";
+    return [crew, st.allDone ? 1 : 0, st.wrappedUp ? 1 : 0, st.botHiccups, own].join("|");
   }
 
   function formatBoost(val) {
@@ -89,16 +78,28 @@
     return n.toFixed(1);
   }
 
+  /* Every Setup hiccup across the whole Setup Crew (bot hiccups plus each player's own mistakes). */
   function countSetupHiccups(setup) {
-    if (!setup) return 0;
-    return setup.botHiccups + setup.cables.sparks + setup.sound.feedbacks + setup.mic.wrongs +
-      setup.deck.filesTried.length + setup.qa.wrong + setup.qa.timeouts;
+    if (!setup || !Array.isArray(setup.runs)) return 0;
+    return setup.runs.reduce((sum, r) => sum + r.botHiccups + r.cables.sparks + r.sound.feedbacks + r.mic.wrongs +
+      r.deck.filesTried.length + r.qa.wrong + r.qa.timeouts, 0);
+  }
+
+  /* The view only when it is the viewer's own Setup run (dancers and watchers get null). */
+  function ownView(v) {
+    return v && v.isOwnRun ? v : null;
+  }
+
+  function crewDoneMap(st) {
+    const out = {};
+    for (const c of (st && st.crew) || []) out[c.playerId] = c.done;
+    return out;
   }
 
   function resetShowtimeState(m) {
     m.showtimeInit = false;
     m.lastStep = null;
-    m.lastOwnerId = null;
+    m.lastCrewDone = {};
     m.lastCompletedCount = 0;
     m.lastBotHiccups = 0;
     m.lastWrappedUp = false;
@@ -256,9 +257,8 @@ ${opts.sabotageAlert || ""}`;
       const totalSteps = EP.MirrorData.setupSteps.length;
       let setupSummary;
       if (setupRes) {
-        const stepsDone = setupRes.completedSteps.length;
         const hiccups = countSetupHiccups(setupRes);
-        setupSummary = `${stepsDone} of ${totalSteps} steps done${setupRes.wrappedUp ? " (wrapped up)" : ""} · ${hiccups} hiccup${hiccups === 1 ? "" : "s"}${setupRes.penalties > 0 ? ` (−${setupRes.penalties} attention)` : ""}${setupRes.qaRecovered > 0 ? ` · +${setupRes.qaRecovered} Q&A recovery` : ""}`;
+        setupSummary = `${crewProgressText(setupRes.crew)}${setupRes.wrappedUp ? " (wrapped up)" : ""} · ${hiccups} hiccup${hiccups === 1 ? "" : "s"}${setupRes.penalties > 0 ? ` (−${formatBoost(setupRes.penalties)} attention avg)` : ""}${setupRes.qaRecovered > 0 ? ` · +${formatBoost(setupRes.qaRecovered)} Q&A recovery avg` : ""}`;
       } else {
         setupSummary = `0 of ${totalSteps} steps done · 0 hiccups (lobby failed)`;
       }
@@ -420,7 +420,7 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
       } else {
         const setupRows = slots.map(slot => {
           const pl = playerById(MYTEAM, slot.playerId);
-          const stepText = slot.steps.map(k => STEP_LABELS[k] || k).join(", ");
+          const stepText = `All ${EP.MirrorData.setupSteps.length} steps`;
           return `<div class="mirror-slot" data-setup-slot="${slot.slotIndex}" data-player-id="${slot.playerId}">
   <span class="mirror-slot-who"><b>${slot.slotIndex + 1}. ${esc(slot.name)}</b>${slot.playerId === ME.id ? ' <span class="tag m">you</span>' : ""} ${statusBadge(pl)}</span>
   <span class="mirror-slot-steps">${esc(stepText)}</span>
@@ -438,11 +438,7 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
 
         let headline;
         if (myRole === "setup") {
-          const mySlot = slots.find(s => s.playerId === ME.id);
-          const mySteps = mySlot ? mySlot.steps.map(k => STEP_LABELS[k] || k).join(", ") : "";
-          headline = mySlot
-            ? `You drew Setup Crew (Slot ${mySlot.slotIndex + 1}: ${mySteps}).`
-            : "You drew Setup Crew.";
+          headline = `You drew Setup Crew. You run all ${EP.MirrorData.setupSteps.length} steps yourself, starting at showtime.`;
         } else if (myRole === "dance") {
           headline = "You drew Dance Crew.";
         } else {
@@ -485,12 +481,12 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
       ms.showtimeInit = true;
       ms.msg = "";
       if (setup) {
-        ms.lastStep = setup.currentStep;
-        ms.lastOwnerId = setup.currentPlayerId;
-        ms.lastCompletedCount = setup.completedSteps.length;
+        ms.lastStep = setupView ? setupView.currentStep : null;
+        ms.lastCrewDone = crewDoneMap(setup);
+        ms.lastCompletedCount = setupView ? setupView.completedSteps.length : 0;
         ms.lastBotHiccups = setup.botHiccups;
         ms.lastWrappedUp = setup.wrappedUp;
-        ms.lastProgressSig = setupProgressSig(setup);
+        ms.lastProgressSig = setupProgressSig(setup, setupView);
       }
       if (setupView) {
         ms.lastSoundSpikes = setupView.sound.spikesTriggered;
@@ -515,39 +511,58 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
 </div>`;
     };
 
-    const renderSetupFrameHTML = st => {
-      const rows = EP.MirrorData.setupSteps.map((step, idx) => {
-        const slot = ownerSlotFor(st.slots, step);
-        const ownerPlayer = slot ? playerById(MYTEAM, slot.playerId) : null;
-        const isDone = st.completedSteps.includes(step);
-        const isLive = !st.wrappedUp && st.currentStep === step;
+    /* Setup checklist. Crew rows show each Setup player's own progress ("Ana 3 of 5").
+       Step rows show the viewer's own 5 steps for a Setup player, or the whole crew for anyone else
+       (done = every Setup player finished it, live = someone is on it). */
+    const renderSetupFrameHTML = (st, viewArg = null) => {
+      const sv = ownView(viewArg === null ? G.mirrorSetupView(ME) : viewArg);
+      const crew = st.crew || [];
+      const total = EP.MirrorData.setupSteps.length;
+      const crewRows = crew.map(c => {
+        const pl = playerById(MYTEAM, c.playerId);
+        const stateKey = c.finished ? "done" : "live";
+        return `<div class="mirror-step-row mirror-crew-row ${c.finished ? "done" : "now"}" data-crew-player="${c.playerId}" data-crew-done="${c.done}" data-crew-state="${stateKey}">
+  <span class="mirror-step-name"><b>${esc(c.name)}</b>${c.playerId === ME.id ? ' <span class="tag m">you</span>' : ""} ${statusBadge(pl)}</span>
+  <span class="mirror-step-owner" data-crew-progress="${c.playerId}">${esc(c.name)} ${c.done} of ${c.total}</span>
+  <span class="mirror-step-state">${esc(crewStepText(c))}</span>
+</div>`;
+      }).join("");
+      const stepRows = EP.MirrorData.setupSteps.map((step, idx) => {
+        let isDone, isLive;
+        if (sv) {
+          isDone = sv.completedSteps.includes(step);
+          isLive = !st.wrappedUp && sv.currentStep === step;
+        } else {
+          isDone = st.completedSteps.includes(step);
+          isLive = !st.wrappedUp && crew.some(c => c.currentStep === step);
+        }
         const stateKey = isDone ? "done" : isLive ? "live" : "waiting";
         const stateLabel = isDone ? "Done" : isLive ? "Live now" : "Waiting";
-        return `<div class="mirror-step-row ${isDone ? "done" : isLive ? "now" : ""}" data-setup-step="${step}" data-step-owner="${slot ? slot.playerId : ""}" data-step-state="${stateKey}">
+        return `<div class="mirror-step-row ${isDone ? "done" : isLive ? "now" : ""}" data-setup-step="${step}" data-step-state="${stateKey}">
   <span class="mirror-step-name">${idx + 1}. ${esc(STEP_LABELS[step] || step)}</span>
-  <span class="mirror-step-owner">${slot ? esc(slot.name) : "Unassigned"}${slot && slot.playerId === ME.id ? ' <span class="tag m">you</span>' : ""} ${statusBadge(ownerPlayer)}</span>
   <span class="mirror-step-state">${stateLabel}</span>
 </div>`;
       }).join("");
-      const lastSlot = st.slots.length ? st.slots[st.slots.length - 1] : null;
-      const lastPlayer = lastSlot ? playerById(MYTEAM, lastSlot.playerId) : null;
-      const wrapRow = (st.currentStep === "wrapUp" || st.wrappedUp) && lastSlot
-        ? `<div class="mirror-step-row ${st.wrappedUp ? "done" : "now"}" data-setup-step="wrapUp" data-step-owner="${lastSlot.playerId}" data-step-state="${st.wrappedUp ? "done" : "live"}">
+      const wrapRow = (st.allDone || st.wrappedUp)
+        ? `<div class="mirror-step-row ${st.wrappedUp ? "done" : "now"}" data-setup-step="wrapUp" data-step-state="${st.wrappedUp ? "done" : "live"}">
   <span class="mirror-step-name">Wrap up</span>
-  <span class="mirror-step-owner">${esc(lastSlot.name)}${lastSlot.playerId === ME.id ? ' <span class="tag m">you</span>' : ""} ${statusBadge(lastPlayer)}</span>
+  <span class="mirror-step-owner">Any Setup player</span>
   <span class="mirror-step-state">${st.wrappedUp ? "Done" : "Live now"}</span>
 </div>`
         : "";
+      const finishedCount = crew.filter(c => c.finished).length;
       const hiccupCost = st.botHiccups * EP.MirrorData.bots.setupHiccupPenalty;
       const hiccupHTML = st.botHiccups > 0
-        ? `<div class="mirror-hiccup" id="mirrorSetupHiccups">${st.botHiccups === 1 ? `Setup hiccup: attention −${hiccupCost}` : `${st.botHiccups} setup hiccups: attention −${hiccupCost}`}</div>`
+        ? `<div class="mirror-hiccup" id="mirrorSetupHiccups">${st.botHiccups === 1 ? "1 setup hiccup" : `${st.botHiccups} setup hiccups`} (−${hiccupCost}, averaged across the crew)</div>`
         : "";
       return `<div class="panel" id="mirrorSetupFrame">
   <div class="row" style="justify-content:space-between">
-    <span class="label">Setup Crew · 5 steps in order</span>
-    <span class="counter" id="mirrorSetupCount">${st.completedSteps.length} of ${EP.MirrorData.setupSteps.length} done</span>
+    <span class="label">Setup Crew · everyone runs all ${total} steps</span>
+    <span class="counter" id="mirrorSetupCount">${finishedCount} of ${crew.length} finished</span>
   </div>
-  <div class="mirror-checklist">${rows}${wrapRow}</div>
+  <div class="mirror-checklist mirror-crew-checklist" id="mirrorCrewChecklist">${crewRows}</div>
+  <span class="label">${sv ? "Your steps" : "Crew steps"}</span>
+  <div class="mirror-checklist" id="mirrorStepChecklist">${stepRows}${wrapRow}</div>
   ${hiccupHTML}
 </div>`;
     };
@@ -576,15 +591,14 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
 </div>`;
     };
 
+    /* Shown to a Setup player who finished all 5 steps while the rest of the crew is still working. */
     const renderWaitingViewHTML = st => {
-      const curStep = st.currentStep;
-      const ownerSlot = ownerSlotFor(st.slots, curStep);
-      const ownerPlayer = ownerSlot ? playerById(MYTEAM, ownerSlot.playerId) : null;
-      const stepName = curStep === "wrapUp" ? "Wrap up" : (STEP_LABELS[curStep] || curStep);
+      const others = (st.crew || []).filter(c => c.playerId !== ME.id && !c.finished);
+      const who = others.map(c => `<b>${esc(c.name)}</b> (${esc(crewStepText(c))})`).join(", ");
       return `<div class="panel mirror-wait" id="mirrorWaitingView">
-  <span class="label">Waiting for your turn</span>
-  <p><b>${ownerSlot ? esc(ownerSlot.name) : "Teammate"}</b> ${statusBadge(ownerPlayer)} is working on <b>${esc(stepName)}</b> now.</p>
-  <p class="hint" id="mirrorWaitProgress">${esc(stepProgressText(st, curStep))} · ${st.completedSteps.length} of ${EP.MirrorData.setupSteps.length} steps done.</p>
+  <span class="label">Your steps are done</span>
+  <p>Waiting for the rest of the Setup Crew: ${who || "almost there"}.</p>
+  <p class="hint" id="mirrorWaitProgress">${esc(crewProgressText(st.crew))}. Wrap up opens when every Setup player is done.</p>
 </div>`;
     };
 
@@ -693,8 +707,8 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
       const totalQa = st.qa.order ? st.qa.order.length : EP.MirrorData.qaItems.length;
       return `<div class="panel" id="mirrorWrapUpStep">
   <span class="label">Wrap up · Presentation ready</span>
-  <p>The deck held. Medline is nodding. All ${EP.MirrorData.setupSteps.length} setup steps are done (${st.qa.right} of ${totalQa} Q&amp;A right).</p>
-  <p class="hint">Press the button below to lock in your team's Audience Attention and end the presentation.</p>
+  <p>The deck held. Medline is nodding. Every Setup player finished all ${EP.MirrorData.setupSteps.length} steps (you got ${st.qa.right} of ${totalQa} Q&amp;A right).</p>
+  <p class="hint">Any Setup player can press the button below. The first press locks in your team's Audience Attention and ends the presentation.</p>
   <div class="row"><button type="button" class="btn green" id="wrapUp">Wrap up the presentation</button></div>
 </div>`;
     };
@@ -704,12 +718,13 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
     const syncSetupSnapshots = (st, view = null) => {
       if (!st) return;
       const sv = view || G.mirrorSetupView(ME);
-      ms.lastStep = st.currentStep;
-      ms.lastOwnerId = st.currentPlayerId;
-      ms.lastCompletedCount = st.completedSteps.length;
+      const own = ownView(sv);
+      ms.lastStep = own ? own.currentStep : null;
+      ms.lastCrewDone = crewDoneMap(st);
+      ms.lastCompletedCount = own ? own.completedSteps.length : 0;
       ms.lastBotHiccups = st.botHiccups;
       ms.lastWrappedUp = st.wrappedUp;
-      ms.lastProgressSig = setupProgressSig(st);
+      ms.lastProgressSig = setupProgressSig(st, sv);
       if (sv) {
         ms.lastSoundSpikes = sv.sound.spikesTriggered;
         ms.lastSoundFeedbacks = sv.sound.feedbacks;
@@ -722,41 +737,33 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
     const checkSetupChange = (st, view = null) => {
       if (!st) return false;
       const sv = view || G.mirrorSetupView(ME);
+      const own = ownView(sv);
       const newHiccups = st.botHiccups - ms.lastBotHiccups;
-      const newCompleted = st.completedSteps.length > ms.lastCompletedCount;
-      const prevOwner = ms.lastOwnerId;
       const prevStep = ms.lastStep;
-      if (newCompleted || newHiccups > 0) {
-        const doneStep = st.completedSteps[st.completedSteps.length - 1];
-        const label = milestoneLabel(doneStep);
-        if (newHiccups > 0) {
-          ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.botSetupHiccup, { label });
-        } else if (prevOwner !== ME.id) {
-          ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.botSetupStep, { label });
-        } else if (doneStep === "sound" && sv && sv.sound.locked) {
-          const lvl = sv.sound.lockedLevel != null ? sv.sound.lockedLevel : sv.sound.level;
-          ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.soundLocked, { level: lvl });
-          if (st.currentPlayerId && st.currentPlayerId !== ME.id) {
-            const nextSlot = ownerSlotFor(st.slots, st.currentStep);
-            if (nextSlot) ms.msg += ` Handing off to ${nextSlot.name}.`;
-          }
-        }
+      const busyOwnStep = !!own && EP.MirrorData.setupSteps.includes(own.currentStep);
+      // A teammate on the Setup Crew finished a step. Setup players busy with their own step keep their own message.
+      const mover = (st.crew || []).find(c => c.playerId !== ME.id && c.done > (ms.lastCrewDone[c.playerId] || 0));
+      if (mover && !busyOwnStep) {
+        const label = milestoneLabel(EP.MirrorData.setupSteps[mover.done - 1]);
+        ms.msg = newHiccups > 0
+          ? formatMsg(EP.MirrorData.flavor.statusMessages.botSetupHiccup, { label })
+          : formatMsg(EP.MirrorData.flavor.statusMessages.botSetupStep, { label });
       }
-      if (sv && sv.sound.feedbacks > ms.lastSoundFeedbacks && prevOwner === ME.id) {
+      if (own && own.completedSteps.length > ms.lastCompletedCount &&
+          own.completedSteps[own.completedSteps.length - 1] === "sound" && own.sound.locked) {
+        const lvl = own.sound.lockedLevel != null ? own.sound.lockedLevel : own.sound.level;
+        ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.soundLocked, { level: lvl });
+      }
+      if (own && own.sound.feedbacks > ms.lastSoundFeedbacks) {
         ms.msg = EP.MirrorData.flavor.statusMessages.soundFeedback;
       }
-      if (sv && sv.qa.timeouts > ms.lastQaTimeouts && prevOwner === ME.id) {
+      if (own && own.qa.timeouts > ms.lastQaTimeouts) {
         ms.msg = EP.MirrorData.flavor.statusMessages.qaTimeout;
-        if (st.currentStep === "wrapUp" && st.currentPlayerId && st.currentPlayerId !== ME.id) {
-          const nextSlot = ownerSlotFor(st.slots, st.currentStep);
-          if (nextSlot) ms.msg += ` Handing off to ${nextSlot.name}.`;
-        }
       }
-      const sig = setupProgressSig(st);
+      const sig = setupProgressSig(st, sv);
       if (
-        st.currentStep !== prevStep ||
-        st.currentPlayerId !== prevOwner ||
-        st.completedSteps.length !== ms.lastCompletedCount ||
+        (own ? own.currentStep : null) !== prevStep ||
+        (own ? own.completedSteps.length : 0) !== ms.lastCompletedCount ||
         st.botHiccups !== ms.lastBotHiccups ||
         st.wrappedUp !== ms.lastWrappedUp ||
         sig !== ms.lastProgressSig
@@ -793,18 +800,18 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
       }
       bodyHTML = renderAttentionBarHTML() + renderSetupFrameHTML(setup) + msgHTML;
     } else if (myRole === "setup") {
+      // Every Setup player works through their own copy of the 5 steps, from showtime, with no waiting.
+      const sv = ownView(setupView);
+      const myStep = sv ? sv.currentStep : null;
       let stepPanelHTML;
-      if (setup.currentPlayerId === ME.id) {
-        if (setup.currentStep === "cables") stepPanelHTML = renderCablesStepHTML(setup);
-        else if (setup.currentStep === "sound") stepPanelHTML = renderSoundStepHTML(setupView);
-        else if (setup.currentStep === "mic") stepPanelHTML = renderMicStepHTML(setup, setupView);
-        else if (setup.currentStep === "deck") stepPanelHTML = renderDeckStepHTML(setup, setupView);
-        else if (setup.currentStep === "qa") stepPanelHTML = renderQaStepHTML(setup, setupView);
-        else stepPanelHTML = renderWrapUpStepHTML(setup);
-      } else {
-        stepPanelHTML = renderWaitingViewHTML(setup);
-      }
-      bodyHTML = renderAttentionBarHTML() + renderSetupFrameHTML(setup) + stepPanelHTML + renderDanceReadoutHTML(dance) + msgHTML;
+      if (myStep === "cables") stepPanelHTML = renderCablesStepHTML(sv);
+      else if (myStep === "sound") stepPanelHTML = renderSoundStepHTML(sv);
+      else if (myStep === "mic") stepPanelHTML = renderMicStepHTML(sv, sv);
+      else if (myStep === "deck") stepPanelHTML = renderDeckStepHTML(sv, sv);
+      else if (myStep === "qa") stepPanelHTML = renderQaStepHTML(sv, sv);
+      else if (myStep === "wrapUp") stepPanelHTML = renderWrapUpStepHTML(sv);
+      else stepPanelHTML = renderWaitingViewHTML(setup);
+      bodyHTML = renderAttentionBarHTML() + renderSetupFrameHTML(setup, setupView) + stepPanelHTML + renderDanceReadoutHTML(dance) + msgHTML;
     } else {
       bodyHTML = renderAttentionBarHTML() +
         `<div class="panel" id="mirrorInactiveNotice"><p>${statusBadge(ME)} You are ${esc(ME.boardStatus())} and watching Presentation Day.</p></div>` +
@@ -881,6 +888,12 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
       });
     };
 
+    /* The viewer's own Setup run, only while it is on the given step. */
+    const ownRunOn = step => {
+      const v = ownView(G.mirrorSetupView(ME));
+      return v && v.currentStep === step ? v : null;
+    };
+
     const bind = rootEl => {
       mountedRoot = rootEl;
 
@@ -888,9 +901,9 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
         btn.onclick = () => {
           G.activity(ME);
           if (G.mirrorPhase() !== "showtime" || G.didRun("runTrial")) { opts.onRender(); return; }
-          const st = G.mirrorSetupTeam(MYTEAM);
+          const st = ownRunOn("cables");
           const port = btn.dataset.cablePort;
-          if (!st || st.currentStep !== "cables" || st.currentPlayerId !== ME.id || st.cables.connected.includes(port)) {
+          if (!st || st.cables.connected.includes(port)) {
             opts.onRender();
             return;
           }
@@ -908,14 +921,9 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
             if (r.ok) {
               best.judged = "plug";
               best.judgedAt = ms.cables.tick;
-              const nextSt = G.mirrorSetupTeam(MYTEAM);
-              syncSetupSnapshots(nextSt);
+              syncSetupSnapshots(G.mirrorSetupTeam(MYTEAM));
               if (r.stepDone) {
                 ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.cableAllConnected, { machine: machineName });
-                if (r.nextPlayerId && r.nextPlayerId !== ME.id && nextSt) {
-                  const nextSlot = ownerSlotFor(nextSt.slots, r.nextStep);
-                  if (nextSlot) ms.msg += ` Handing off to ${nextSlot.name}.`;
-                }
               } else {
                 ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.cableConnected, { machine: machineName, left: r.remaining });
               }
@@ -939,8 +947,8 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
         btn.onclick = () => {
           G.activity(ME);
           if (G.mirrorPhase() !== "showtime" || G.didRun("runTrial")) { opts.onRender(); return; }
-          const st = G.mirrorSetupTeam(MYTEAM);
-          if (!st || st.currentStep !== "sound" || st.currentPlayerId !== ME.id || st.sound.locked) {
+          const st = ownRunOn("sound");
+          if (!st || st.sound.locked) {
             opts.onRender();
             return;
           }
@@ -967,22 +975,17 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
         btn.onclick = () => {
           G.activity(ME);
           if (G.mirrorPhase() !== "showtime" || G.didRun("runTrial")) { opts.onRender(); return; }
-          const st = G.mirrorSetupTeam(MYTEAM);
-          if (!st || st.currentStep !== "mic" || st.currentPlayerId !== ME.id || !st.mic.sequence) {
+          const st = ownRunOn("mic");
+          if (!st || !st.mic.length) {
             opts.onRender();
             return;
           }
           const micNum = Number(btn.dataset.mic);
           const r = G.mirrorMicTap(ME, micNum);
           if (r.ok) {
-            const nextSt = G.mirrorSetupTeam(MYTEAM);
-            syncSetupSnapshots(nextSt);
+            syncSetupSnapshots(G.mirrorSetupTeam(MYTEAM));
             if (r.stepDone) {
               ms.msg = EP.MirrorData.flavor.statusMessages.micDone;
-              if (r.nextPlayerId && r.nextPlayerId !== ME.id && nextSt) {
-                const nextSlot = ownerSlotFor(nextSt.slots, r.nextStep);
-                if (nextSlot) ms.msg += ` Handing off to ${nextSlot.name}.`;
-              }
             } else if (r.roundDone) {
               ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.micNextRound, { round: r.round + 1 });
             } else if (r.hit) {
@@ -1001,22 +1004,17 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
         btn.onclick = () => {
           G.activity(ME);
           if (G.mirrorPhase() !== "showtime" || G.didRun("runTrial")) { opts.onRender(); return; }
-          const st = G.mirrorSetupTeam(MYTEAM);
+          const st = ownRunOn("deck");
           const fileIdx = Number(btn.dataset.file);
-          if (!st || st.currentStep !== "deck" || st.currentPlayerId !== ME.id || st.deck.filesTried.includes(fileIdx)) {
+          if (!st || st.deck.filesTried.includes(fileIdx)) {
             opts.onRender();
             return;
           }
           const r = G.mirrorPickFile(ME, fileIdx);
           if (r.ok) {
-            const nextSt = G.mirrorSetupTeam(MYTEAM);
-            syncSetupSnapshots(nextSt);
+            syncSetupSnapshots(G.mirrorSetupTeam(MYTEAM));
             if (r.hit) {
               ms.msg = EP.MirrorData.flavor.statusMessages.deckGrabbed;
-              if (r.nextPlayerId && r.nextPlayerId !== ME.id && nextSt) {
-                const nextSlot = ownerSlotFor(nextSt.slots, r.nextStep);
-                if (nextSlot) ms.msg += ` Handing off to ${nextSlot.name}.`;
-              }
             } else {
               ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.deckWrong, { file: r.fileName });
             }
@@ -1031,8 +1029,8 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
         btn.onclick = () => {
           G.activity(ME);
           if (G.mirrorPhase() !== "showtime" || G.didRun("runTrial")) { opts.onRender(); return; }
-          const st = G.mirrorSetupTeam(MYTEAM);
-          if (!st || st.currentStep !== "qa" || st.currentPlayerId !== ME.id) {
+          const st = ownRunOn("qa");
+          if (!st) {
             opts.onRender();
             return;
           }
@@ -1055,8 +1053,8 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
         wrapBtn.onclick = () => {
           G.activity(ME);
           if (G.mirrorPhase() !== "showtime" || G.didRun("runTrial")) { opts.onRender(); return; }
-          const st = G.mirrorSetupTeam(MYTEAM);
-          if (!st || st.currentStep !== "wrapUp" || st.currentPlayerId !== ME.id) { opts.onRender(); return; }
+          const st = ownRunOn("wrapUp");
+          if (!st) { opts.onRender(); return; }
           const r = G.mirrorWrapUp(ME);
           if (!r.ok) ms.msg = r.reason || "";
           syncSetupSnapshots(G.mirrorSetupTeam(MYTEAM));
@@ -1118,17 +1116,18 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
         }
       }
 
-      if (myRole === "setup" && st && !st.wrappedUp && st.currentPlayerId === ME.id) {
-        if (st.currentStep === "cables") {
+      const own = ownView(sv);
+      if (myRole === "setup" && st && !st.wrappedUp && own) {
+        if (own.currentStep === "cables") {
           const C = EP.MirrorData.cables;
           const c = ms.cables;
           c.tick += 1;
-          const needed = EP.MirrorData.ports.filter(p => !st.cables.connected.includes(p));
+          const needed = EP.MirrorData.ports.filter(p => !own.cables.connected.includes(p));
           if (needed.length) {
-            const connectedCount = st.cables.connected.length;
+            const connectedCount = own.cables.connected.length;
             const gap = connectedCount >= 3 ? C.spawnGapFast : connectedCount >= 1 ? C.spawnGapMid : C.spawnGapInitial;
             if (c.tick >= c.nextSpawn) {
-              const next = G.mirrorNextCable(MYTEAM);
+              const next = G.mirrorNextCable(MYTEAM, ME);
               const chosen = next && next.ok ? next.port : needed[0];
               c.belt.push({ id: c.nextId++, port: chosen, t0: c.tick, judged: null, judgedAt: 0 });
               c.nextSpawn = c.tick + gap;
@@ -1138,7 +1137,7 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
                 item.judged = "past";
                 item.judgedAt = c.tick;
                 if (needed.includes(item.port)) {
-                  G.mirrorReturnCable(MYTEAM, item.port);
+                  G.mirrorReturnCable(MYTEAM, item.port, ME);
                   ms.msg = formatMsg(EP.MirrorData.flavor.statusMessages.cableMissed, { port: item.port });
                 }
               }
@@ -1148,24 +1147,24 @@ ${ms.msg ? `<div class="mmsg" id="mirrorMsg">&gt; ${esc(ms.msg)}</div>` : ""}`;
             if (lane) lane.innerHTML = rackLaneHTML();
             updateMsgEl();
           }
-        } else if (st.currentStep === "sound" && sv) {
+        } else if (own.currentStep === "sound") {
           if (sv.sound.spikesTriggered > ms.lastSoundSpikes) {
             ms.lastSoundSpikes = sv.sound.spikesTriggered;
             ms.msg = EP.MirrorData.flavor.statusMessages.soundSpike;
           }
           updateSoundUI(sv);
           updateMsgEl();
-        } else if (st.currentStep === "mic" && sv) {
+        } else if (own.currentStep === "mic") {
           if (ms.lastMicFlashing !== sv.mic.flashing) {
             ms.lastMicFlashing = sv.mic.flashing;
             updateMicUI(sv);
           }
-        } else if (st.currentStep === "deck" && sv) {
+        } else if (own.currentStep === "deck") {
           if (sv.deck.reshuffles !== ms.lastDeckReshuffles) {
             ms.lastDeckReshuffles = sv.deck.reshuffles;
             updateDeckOrderUI(sv.deck.fileOrder);
           }
-        } else if (st.currentStep === "qa" && sv) {
+        } else if (own.currentStep === "qa") {
           updateQaUI(sv);
         }
       }

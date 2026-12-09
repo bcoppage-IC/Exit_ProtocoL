@@ -1,6 +1,6 @@
 /* Level 4 Geek Week: timed fill-in-the-keyword SQL puzzles (replaces the Level 4 AutoTrial placeholder).
    Each player gets their own puzzle queue. The queue order comes from a pure hash of a saved seed
-   snapshot (like SopTrial.#pileSeed), so it costs zero Rng draws and Levels 1 to 3 stay identical.
+   snapshot (a pure hash of the saved seed), so it costs zero Rng draws and Levels 1 to 3 stay identical.
    Player score = puzzles solved. Team score = average solved across team members. Top half win.
    Ties break hidden: fewer team mistakes first, then a seeded draw.
    Rule code only. No screen code. Works in the browser and in Node. */
@@ -217,6 +217,6 @@ class GeekWeekTrial extends Trial {
   }
 }
 
-Trial.register("geekWeek", GeekWeekTrial);
+Trial.register("geekWeek", GeekWeekTrial, "GeekWeekTrial");
 
 export { GeekWeekTrial };
