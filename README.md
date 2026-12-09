@@ -105,6 +105,7 @@ Exit_ProtocoL separates an object-oriented rules engine in `rules/` (pure JavaSc
 
 - **Ben Coppage:** original title (*Performance_Review: Exit_ProtocoL*), first brainstorm, core game rules, points economy and balance testing, OOAD rules engine (`rules/`), Level 2 (*Split Brief*), OOAD rebuild of Level 3 (*The Mirror*), Screen State cleanup, Ready Check, team dealing and switching, Base44 multiplayer actor and network client, test suites and baselines, and code splits out of `game.js`.
 - **Hannah Ziegler:** Level 1 (*Fallout Shelter*), Level 3 (*The Mirror: Presentation Day* design and original prototype), Level 4 (*Geek Week*), Level 5 (*Blind Build*), Level 6 (*Bug Bash*), and Level 7 (*Graduation Gauntlet*, Host Marc, room puzzles, and ending cutscenes).
+  - Commits authored as `Kimi <kimi@moonshot.ai>` in the git history are Hannah Ziegler's work, made through her Kimi coding agent.
 - **Myia Mack:** original game concept, UI and art direction, the Pixel Intern character system, instructors, Floor 60 map, and the first playable prototype (`index.html`, `styles.css`, `game.js`, `pages/character-system.html`, `pages/character-concepts.html`).
 - **Kamouyon Vinson (KVeeIC):** original music tracks (OSTs), sound effects, mute button, and `sound.js` audio playback hooks.
 - **The Cycle 60 board game team:** design reviews and playtesting.
