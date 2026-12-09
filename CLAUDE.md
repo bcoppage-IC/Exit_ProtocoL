@@ -243,7 +243,7 @@ These rules are approved, but the code does not do them yet. Do not build them u
 
 - View privacy (per-player views).
 - Shared walking on Open Floor (players see each other walk): parked unless Ben approves a quick build. If built, it runs on its own channel, outside `Game` rules and the save.
-- Online bugs, not fixed yet (do not fix unless the task says so): an idle player lets a bots-only Ready pass (the fix touches idle and Ready rules and needs Ben's OK); reconnect and reload may be broken; joining the shared game from the plain site link (no `?room=`).
+- Online bugs, not fixed yet (do not fix unless the task says so): an idle player lets a bots-only Ready pass (the fix touches idle and Ready rules and needs Ben's OK); reconnect and reload may be broken; joining the shared game from the plain site link (no `?room=`); no lobby player cap: the actor lets anyone join the lobby before the game starts; at 34 or more humans, `Team.deal` needs 9 teams but has only 8 names, so the start fails for everyone; fix (cap number not decided): the actor rejects lobby joins past the cap with "Game full."
 - Host mode controls (replaced: no human host); difficulty dials (R6 cost 7); clue system and special abilities; engine auto-dials; no-repeat prompts across games (judged trials); Ollama prompt generation (judged trials).
 
 ## Known limits (do not try to fix now)

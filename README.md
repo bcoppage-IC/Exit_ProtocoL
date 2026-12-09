@@ -1,6 +1,6 @@
 # Exit_ProtocoL
 
-Exit_ProtocoL is a multiplayer browser game about the i.c.stars Cycle 60 journey across 7 levels, played by 16 to 24 Pixel Interns split into even teams of 3 to 5 (hidden bots fill empty seats up to 16). Each player picks a secret work style (Cooperative, Independent, or Contrarian), manages 5 attributes and 3 hearts across team trials, gifts, sabotage, and accusations, and works toward Graduation or a secret second path. Players who clear Level 7's Graduation Gauntlet exit the simulation; players who fall short or run out of time get "Contract renewed."
+Exit_ProtocoL is a multiplayer browser game about the i.c.stars Cycle 60 journey across 7 levels, played by 16 to 33 Pixel Interns split into teams of 3 to 5 (hidden bots fill empty seats when fewer than 16 humans join). Each player picks a secret work style (Cooperative, Independent, or Contrarian), manages 5 attributes and 3 hearts across team trials, gifts, sabotage, and accusations, and works toward Graduation or a secret second path. Players who clear Level 7's Graduation Gauntlet exit the simulation; players who fall short or run out of time get "Contract renewed."
 
 ## Play it
 
@@ -8,6 +8,7 @@ You can play solo in your browser or online with a group on Base44:
 
 - **Local / solo:** Open the game's plain site link with no `?room=` code, or download the repo and open `index.html` in Chrome or Edge (internet is needed to load fonts). Solo mode runs in your browser with hidden bots, no server, and no online lobby: the game starts as soon as you click Confirm Stats. Solo demo sign-in accepts any email ending in `@icstars.org` and join code `CYCLE60` (not case-sensitive).
 - **Online / Base44:** Online play uses the game's site link with `?room=CODE` added to the end (sample: `?room=TEST1`). Players get the site link and room code from the game organizer. Then they sign in with Google (a Google account is required, and the room code is saved in `sessionStorage` across the redirect) and enter a display name (2 to 16 characters, letters, numbers, and spaces). Next, they create a character and wait in the 120-second lobby. There is no human host: the first player to join starts the lobby timer, and unfinished characters auto-finish when it ends. Hidden bots fill empty seats up to 16, players are shuffled into even teams of 3 to 5, and the game runs on a Base44 actor (a small server process that hosts one shared game room).
+- **Player limit:** 16 to 33. With fewer than 16 humans, hidden bots fill the empty seats up to 16. The game makes one team for every 4 players (rounded, halves round up) and has 8 team names. At 34 or more players it needs a 9th team, so the game fails to start. The lobby does not turn away extra players yet. Live games so far have used 16 seats.
 
 ## How a round works
 
