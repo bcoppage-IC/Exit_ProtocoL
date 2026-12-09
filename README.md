@@ -6,8 +6,8 @@ Exit_ProtocoL is a multiplayer browser game about the i.c.stars Cycle 60 journey
 
 You can play solo in your browser or online with a group on Base44:
 
-- **Local / solo:** Open `[SITE URL]` (the plain site link with no `?room=` code), or download the repo and open `index.html` in Chrome or Edge (internet is needed to load fonts). Solo mode runs in your browser with hidden bots, no server, and no online lobby: the game starts as soon as you click Confirm Stats. Solo demo sign-in accepts any email ending in `@icstars.org` and join code `CYCLE60` (not case-sensitive).
-- **Online / Base44:** Open `[SITE URL]?room=TEST1` (replace `TEST1` with your room code). Logged-out players are sent to Base44 Google sign-in (a Google account is required; the room code is saved in `sessionStorage` across the redirect), then enter a display name (2 to 16 characters, letters, numbers, and spaces). There is no human host: the first player to join starts a 120-second lobby timer while everyone creates a character (unfinished characters auto-finish when the timer ends). Hidden bots fill empty seats up to 16, players are shuffled into even teams of 3 to 5, and the game runs on a Base44 actor (a small server process that hosts one shared game room).
+- **Local / solo:** Open the game's plain site link with no `?room=` code, or download the repo and open `index.html` in Chrome or Edge (internet is needed to load fonts). Solo mode runs in your browser with hidden bots, no server, and no online lobby: the game starts as soon as you click Confirm Stats. Solo demo sign-in accepts any email ending in `@icstars.org` and join code `CYCLE60` (not case-sensitive).
+- **Online / Base44:** Online play uses the game's site link with `?room=CODE` added to the end (sample: `?room=TEST1`). Players get the site link and room code from the game organizer. Then they sign in with Google (a Google account is required, and the room code is saved in `sessionStorage` across the redirect) and enter a display name (2 to 16 characters, letters, numbers, and spaces). Next, they create a character and wait in the 120-second lobby. There is no human host: the first player to join starts the lobby timer, and unfinished characters auto-finish when it ends. Hidden bots fill empty seats up to 16, players are shuffled into even teams of 3 to 5, and the game runs on a Base44 actor (a small server process that hosts one shared game room).
 
 ## How a round works
 
@@ -106,8 +106,8 @@ Exit_ProtocoL separates an object-oriented rules engine in `rules/` (pure JavaSc
 - **Ben Coppage:** original title (*Performance_Review: Exit_ProtocoL*), first brainstorm, core game rules, points economy and balance testing, OOAD rules engine (`rules/`), Level 2 (*Split Brief*), OOAD rebuild of Level 3 (*The Mirror*), Screen State cleanup, Ready Check, team dealing and switching, Base44 multiplayer actor and network client, test suites and baselines, and code splits out of `game.js`.
 - **Hannah Ziegler:** Level 1 (*Fallout Shelter*), Level 3 (*The Mirror: Presentation Day* design and original prototype), Level 4 (*Geek Week*), Level 5 (*Blind Build*), Level 6 (*Bug Bash*), and Level 7 (*Graduation Gauntlet*, Host Marc, room puzzles, and ending cutscenes).
 - **Myia Mack:** original game concept, UI and art direction, the Pixel Intern character system, instructors, Floor 60 map, and the first playable prototype (`index.html`, `styles.css`, `game.js`, `pages/character-system.html`, `pages/character-concepts.html`).
-- **KVeeIC:** original music tracks (OSTs), sound effects, mute button, and `sound.js` audio playback hooks.
+- **Kamouyon Vinson (KVeeIC):** original music tracks (OSTs), sound effects, mute button, and `sound.js` audio playback hooks.
 - **The Cycle 60 board game team:** design reviews and playtesting.
-- **Tools:** Claude Code, Antigravity, Base44.
+- **Tools:** Claude Code; Antigravity; Base44; Kimi (Moonshot AI), AI coding model used by Hannah Ziegler.
 
 All art is original. Story elements are inspired by *Death Parade* and *Severance*, with nothing copied from them.
